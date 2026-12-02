@@ -1836,8 +1836,10 @@ export function createEditor({
       if (name) name.textContent = on ? '한 번 더 눌러요' : layoutList().find((l) => l.id === tile.dataset.layout)?.name || '';
     }
     // 안내는 누른 템플릿이 든 묶음 바로 아래에 둔다(그 위의 것들이 밀리지 않아서, 같은 자리를 한 번 더 누를 수 있다).
+    // 틀을 옆으로 밀어 보는 줄에서는 그 줄 아래에 둔다: 줄 안에 두면 묶음의 너비에 갇혀 글이 줄 끝에서 잘린다.
     panel.querySelector('.fe-arm-note')?.remove();
-    panel.querySelector('.fe-layout.armed')?.parentElement.after(armNote());
+    const armedTiles = panel.querySelector('.fe-layout.armed')?.parentElement;
+    (armedTiles?.closest('.fe-shelf-strip') || armedTiles)?.after(armNote());
   }
 
   function setBg(id) {
@@ -4174,7 +4176,7 @@ export function createEditor({
         const node = el('section', { class: 'fe-template-section' },
           g.name ? el('div', { class: 'fe-head', text: g.name }) : null,
           el('div', { class: 'fe-layouts', role: 'group', 'aria-label': g.name ? `${g.name} 틀` : '틀' }, ...tiles.map(t => t.node)),
-          armed && g.list.some(l => l.id === armed) ? armNote() : null);
+          !inspector && armed && g.list.some(l => l.id === armed) ? armNote() : null);
         return { name: g.name, tiles, node };
       });
       // Filter in place, keeping keyboard focus, the query and thumbnail DOM.
@@ -4199,7 +4201,8 @@ export function createEditor({
       category.value = layoutGroup; filter();
       const filters = el('div', { class: 'fe-template-filters' }, search, category);
       if (inspector) return [el('div', { class: 'fe-shelf-actions' }, ...fromOutline, filters, result),
-        galleryStrip(el('div', { class: 'fe-shelf-templates', role: 'group', 'aria-label': '틀 미리보기' }, ...sections.map(g => g.node)))];
+        galleryStrip(el('div', { class: 'fe-shelf-templates', role: 'group', 'aria-label': '틀 미리보기' }, ...sections.map(g => g.node))),
+        armed && groups.some(g => g.list.some(l => l.id === armed)) ? armNote() : null];
       return [...fromOutline, filters, result, ...sections.map(g => g.node)];
     }
     if (tab === 'text') {

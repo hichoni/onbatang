@@ -65,10 +65,14 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .btn.cv-cta{width:auto;flex
  .cv-cover-stack{display:none}
 }
 @media(max-width:520px){
- body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-paths{display:grid;grid-template-columns:minmax(max-content,1.1fr) minmax(max-content,1fr) 44px;gap:5px}
- body.mc-app :is(#app,.cv-app-root)[data-view="home"] .btn.cv-cta{justify-content:center;gap:4px;padding:8px 7px;font-size:.875rem}
+ /* 시작 단추는 두 칸씩 놓고 더보기(···)는 마지막 줄 끝에 둔다. 단추 수는 쓰는 곳마다 달라서(원고로 이야기 · AI 발표 · 링크 관리)
+    칸 수를 못 박지 않는다: 셋을 가정한 격자에서는 넷째 단추부터 44px 칸에 들어가 화면 밖으로 밀려났다. */
+ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-paths{display:flex;flex-wrap:wrap;gap:6px}
+ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-paths>:is(.btn,.cv-home-menu[data-home-menu=import]){flex:1 1 40%;width:auto;min-width:0}
+ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-paths>.cv-home-menu[data-home-menu=more]{flex:0 0 44px}
+ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-paths>.btn{justify-content:center;gap:4px;padding:8px 7px;font-size:.875rem;line-height:1.2;text-align:center;white-space:normal;word-break:keep-all}
  .cv-home-menu>summary{padding:8px 7px;gap:5px;font-size:.875rem}
- .cv-home-menu[data-home-menu=import]>.cv-home-menu-items{left:auto;right:49px;max-width:calc(100% - 49px)}
+ .cv-home-menu[data-home-menu=import]>.cv-home-menu-items{left:0;right:auto;max-width:100%}
  .cv-home-menu[data-home-menu=more]>summary{border-color:transparent;background:transparent}
  .cv-home-menu[data-home-menu=more][open]>summary{background:#e3ede5}
  .cv-home-menu[data-home-menu=more] .cv-home-menu-label{display:none}
