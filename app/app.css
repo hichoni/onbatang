@@ -1061,6 +1061,9 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero-go { display: flex
 .onba-tour-steps i.done { background: #286f62; opacity: .45; }
 .onba-tour-steps i.now { position: relative; overflow: hidden; }
 .onba-tour-steps i.now::after { content: ''; position: absolute; inset: 0; background: #286f62; transform: scaleX(calc(1 - var(--onba-tour-left, 1))); transform-origin: left; }
+/* 직접 넘기는 동안(저절로 넘기기를 켜지 않았다): 지금 단계의 줄은 다 차 있고, 모래시계는 없다 */
+.onba-tour:not(.timed) .onba-tour-steps i.now::after { transform: none; }
+.onba-tour:not(.timed) .onba-tour-glasswrap { display: none; }
 .onba-tour-play { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: .8rem; }
 .onba-tour-play [data-timer] { flex: 1; color: #6a7872; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .onba-tour-glasswrap { display: inline-flex; color: #286f62; }
