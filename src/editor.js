@@ -19,6 +19,7 @@ import { designWeb, embedOf, blockedSite, isYouTubePage, webHost } from './web.j
 import { styleRuns, runsAll, dropRunKey, shiftRuns } from './runs.js';
 import { CHART_KINDS } from './chart.js';
 import { openChartDialog, chartKindIcon } from './chart-dialog.js';
+import { openTemplatePicker } from './template-picker.js';
 import { openMathDialog } from './math-dialog.js';
 // 부분 서식으로 입힐 수 있는 것: 도구 막대의 값 이름 → 구간의 열쇠(runs.js)
 const RUN_KEYS = [['bold', 'b'], ['italic', 'i'], ['under', 'u'], ['color', 'c']];
@@ -1792,7 +1793,8 @@ export function createEditor({
     press = null;
   }
 
-  function applyLayout(id) {
+  // sure: 큰 창에서 "이 틀로 바꾸기"로 고른 것(이미 한 번 확인했으니 한 번 더 누르게 하지 않는다)
+  function applyLayout(id, sure = false) {
     const layout = layoutList().find((l) => l.id === id);
     if (!layout) return;
     endEdit();
@@ -1800,7 +1802,7 @@ export function createEditor({
     // 올려 둔 사진은 템플릿을 바꿔도 남긴다(맨 아래에 깔린 채로). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
     const photos = items().filter((it) => it.t === 'image');
     const had = items().length > photos.length;
-    if (had && armed !== id) {
+    if (had && armed !== id && !sure) {
       armed = id;
       showArmed();
       return;
@@ -1842,6 +1844,21 @@ export function createEditor({
     panel.querySelector('.fe-arm-note')?.remove();
     const armedTiles = panel.querySelector('.fe-layout.armed')?.parentElement;
     (armedTiles?.closest('.fe-shelf-strip') || armedTiles)?.after(armNote());
+  }
+
+  let closePicker = null;
+  function openPicker() {
+    if (!card) return;
+    endEdit();
+    const decorated = () => items().some((it) => it.t !== 'image');
+    closePicker = openTemplatePicker({
+      groups: layoutGroups(), query: layoutQuery,
+      view: (l, mine) => designView({ bg: l.bg || card.bg, items: mine ? carryTitle(items(), layoutItems(l.id)).items : layoutItems(l.id) }),
+      note: (l) => (!decorated() ? '모든 글과 도형을 직접 고칠 수 있어요.'
+        : `${carryTitle(items(), layoutItems(l.id)).title ? '쓴 제목과 사진은 남아요.' : '꾸며 둔 글과 조각이 틀로 바뀌어요(사진은 남아요).'} 바꾼 뒤에도 실행 취소로 되돌릴 수 있어요.`),
+      applyText: decorated() ? '이 틀로 바꾸기' : '이 틀 쓰기',
+      onPick: (l) => applyLayout(l.id, true),
+    });
   }
 
   function setBg(id) {
@@ -4202,10 +4219,12 @@ export function createEditor({
       if (!groups.some(g => g.name === layoutGroup)) layoutGroup = '';
       category.value = layoutGroup; filter();
       const filters = el('div', { class: 'fe-template-filters' }, search, category);
-      if (inspector) return [el('div', { class: 'fe-shelf-actions' }, ...fromOutline, filters, result),
+      // 크게 보기: 작은 틀 줄 대신 큰 창에서 훑어보고 고른다(template-picker.js)
+      const bigger = el('button', { class: 'fe-template-bigger', type: 'button', dataset: { templatePicker: '' }, onClick: openPicker }, icon('template'), '크게 보기');
+      if (inspector) return [el('div', { class: 'fe-shelf-actions' }, ...fromOutline, filters, result, bigger),
         galleryStrip(el('div', { class: 'fe-shelf-templates', role: 'group', 'aria-label': '틀 미리보기' }, ...sections.map(g => g.node))),
         armed && groups.some(g => g.list.some(l => l.id === armed)) ? armNote() : null];
-      return [...fromOutline, filters, result, ...sections.map(g => g.node)];
+      return [...fromOutline, filters, el('div', { class: 'fe-template-count' }, result, bigger), ...sections.map(g => g.node)];
     }
     if (tab === 'text') {
       return [
@@ -5089,6 +5108,7 @@ export function createEditor({
     },
     /** 편집기를 치운다(열린 메뉴와 지켜보던 것들을 정리한다). 화면 조각은 프로젝트가 떼어 낸다. */
     destroy: () => {
+      closePicker?.();
       galleryObserver?.disconnect();
       setSelectionSurface(null);
       dismissCrop();

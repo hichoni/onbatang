@@ -80,7 +80,7 @@ test('home starts either a blank design or a selected PPT, then text openings su
   assert.equal(await gallery.getByLabel('빛이 움직이는 방향').inputValue(),'right');
   assert.doesNotMatch(await gallery.locator('.art').textContent(),/갤러리/);
   await page.goto(entry);
-  const create=page.getByRole('button',{name:'새 자료 만들기',exact:true});
+  const create=page.locator('.cv-cta');
   const importPpt=page.getByRole('button',{name:'PPT 가져오기',exact:true});
   await create.click();await page.locator('.cv-canvas .fe-stage').waitFor();
   assert.deepEqual(await page.locator('.fe-tool-groups .fe-tab>span:not(.fe-ic)').allTextContents(),['추가','자료','디자인']);
