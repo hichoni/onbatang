@@ -114,10 +114,17 @@ test('every show bar button stays on screen at any width', options, async t => {
     assert.ok(Math.abs((seen.bar.left + seen.bar.right) / 2 - width / 2) <= 2, `${width}px: the bar is centred (${seen.bar.left}–${seen.bar.right})`);
     if (process.env.NARROW_SHOT && (width === 1024 || width === 1920)) { await page.waitForTimeout(600); await shot(page, `show-${width}`); }
   }
-  // 넓은 화면에서는 전처럼 한 줄이다
-  await page.setViewportSize({width: 1920, height: 1080});
-  const tops = await page.evaluate(() => [...new Set([...document.querySelectorAll('.cv-show-bar button')].filter(el => el.getClientRects().length > 0).map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)))]);
-  assert.equal(tops.length, 1, 'one row on a wide screen');
+  // 넓은 화면과 노트북 너비(1280 · 1366px)에서는 한 줄이다. 단추가 하나 더 있어도(녹음 · 리모컨이 켜진 발표) 한 줄에 들어갈 만큼 남는다:
+  // 두 줄로 접히면 윗줄이 장면 위의 단추(시네마 "다음 구절")에 가린다.
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 720]]) {
+    await page.setViewportSize({width, height});
+    const row = await page.evaluate(() => {
+      const bar = document.querySelector('.cv-show-bar'), keys = [...bar.querySelectorAll('button')].filter(el => el.getClientRects().length > 0);
+      return {tops: [...new Set(keys.map(el => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)))], width: Math.round(bar.getBoundingClientRect().width)};
+    });
+    assert.equal(row.tops.length, 1, `${width}px: one row`);
+    assert.ok(row.width <= width - 16 - 110, `${width}px: the bar (${row.width}px) leaves room for one more button`);
+  }
   assert.deepEqual(errors, []);
 });
 

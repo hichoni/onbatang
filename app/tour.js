@@ -1,5 +1,6 @@
 // 온바탕 사용법 안내: 화면의 한 부분을 밝게 비추고(나머지는 어둡게), 옆의 안내 카드가 하나씩 설명한다.
-// 한 단계는 5초 뒤에 저절로 넘어가고(모래시계), 화면을 직접 만지면 잠시 멈춘다. 비춘 부분은 그대로 눌러 볼 수 있다.
+// 단계는 보는 사람이 "다음"을 눌러 넘긴다(읽는 빠르기는 사람마다 다르다). "저절로 넘기기"를 켜면 한 단계가 5초 뒤에 넘어가고(모래시계),
+// 그때 화면을 직접 만지면 잠시 멈춘다. 비춘 부분은 그대로 눌러 볼 수 있다.
 // 안내는 화면만 보여 준다. 그림을 저장하거나 바꾸지 않는다.
 import { el } from './ui.js';
 import { onbatangAsset } from './brand.js';
@@ -63,7 +64,7 @@ export function stopTour() { running?.(); running = null; }
 export function startTour({ steps, show = () => {}, title = '온바탕 둘러보기' }) {
   stopTour();
   if (!steps?.length) return () => {};
-  let index = 0, auto = true, remaining = STEP_MS, deadline = 0, timer = 0, target = null, closed = false, revision = 0, direction = 1;
+  let index = 0, auto = false, wanted = false, remaining = STEP_MS, deadline = 0, timer = 0, target = null, closed = false, revision = 0, direction = 1;
   const reduced = () => matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const before = document.activeElement;
   const ctl = new AbortController();
@@ -107,10 +108,13 @@ export function startTour({ steps, show = () => {}, title = '온바탕 둘러보
     const left = auto ? Math.max(0, deadline - performance.now()) : remaining;
     card.style.setProperty('--onba-tour-left', String(left / STEP_MS));
     card.classList.toggle('playing', auto);
+    card.classList.toggle('timed', wanted);   // 저절로 넘기기를 켠 적이 있다: 모래시계와 남은 시간을 보여 준다
     const label = card.querySelector('[data-timer]');
-    if (label) label.textContent = auto ? `${Math.ceil(left / 1000)}초 뒤 ${index === steps.length - 1 ? '마침' : '다음'}` : '잠시 멈춤';
+    if (label) label.textContent = auto ? `${Math.ceil(left / 1000)}초 뒤 ${index === steps.length - 1 ? '마침' : '다음'}` : wanted ? '잠시 멈춤' : '';
     const btn = card.querySelector('[data-auto]');
-    if (btn) { btn.textContent = auto ? 'Ⅱ 멈추기' : '▶ 이어 보기'; btn.setAttribute('aria-pressed', String(auto)); }
+    if (btn) { btn.textContent = auto ? 'Ⅱ 멈추기' : wanted ? '▶ 이어 보기' : '▶ 저절로 넘기기'; btn.setAttribute('aria-pressed', String(auto)); }
+    const hint = card.querySelector('[data-hint]');
+    if (hint) hint.textContent = wanted ? '한 단계에 5초 · 화면을 만지면 잠시 멈춰요' : '비춘 곳은 그대로 눌러 볼 수 있어요';
   };
   const pause = () => {
     if (auto) { remaining = Math.max(0, deadline - performance.now()); auto = false; }
@@ -119,7 +123,7 @@ export function startTour({ steps, show = () => {}, title = '온바탕 둘러보
   };
   const play = () => {
     clearInterval(timer);
-    auto = true;
+    auto = wanted = true;
     deadline = performance.now() + remaining;
     paintTimer();
     timer = setInterval(() => {
@@ -156,9 +160,9 @@ export function startTour({ steps, show = () => {}, title = '온바탕 둘러보
         el('span', { class: 'onba-tour-glasswrap', html: hourglass }),
         el('span', { 'data-timer': '' }),
         button('', { 'data-auto': '' }, () => (auto ? pause() : play())),
-        button('↺ 처음부터', { 'aria-label': '처음부터 다시 보기' }, () => { direction = 1; index = 0; auto = true; remaining = STEP_MS; paint(); })),
+        button('↺ 처음부터', { 'aria-label': '처음부터 다시 보기' }, () => { direction = 1; index = 0; auto = wanted; remaining = STEP_MS; paint(); })),
       el('div', { class: 'onba-tour-nav' },
-        el('small', { text: '한 단계에 5초 · 화면을 만지면 잠시 멈춰요' }),
+        el('small', { 'data-hint': '' }),
         button('이전', { disabled: index === 0 }, () => { direction = -1; index--; remaining = STEP_MS; paint(); }),
         button(last ? '마치기' : '다음 →', { class: 'primary' }, next)));
     remaining = STEP_MS;

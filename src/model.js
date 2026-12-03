@@ -1080,6 +1080,33 @@ export function layoutItems(id) {
   if (!layout) return [];
   return layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : it, { keepSpaces: true })).filter(Boolean);
 }
+/**
+ * 틀을 바꿀 때 이미 쓴 제목을 새 틀의 제목 자리로 옮긴다(틀을 고르느라 쓴 제목을 다시 쓰지 않게).
+ * - 쓴 제목: 지금 장에서 안내 글이 아닌 글 가운데 가장 큰 글. 길거나(40자 넘게) 여러 줄(3줄 넘게)이면 제목이 아니라고 보고 옮기지 않는다.
+ * - 제목 자리: 새 틀의 글 가운데 가장 큰 글(숫자 한 글자나 "?" 같은 꾸밈 글은 뺀다). 글꼴 · 색 · 자리는 새 틀의 것이다.
+ * - 새 틀의 제목이 두 줄로 나뉜 두 조각이면(주제 표지: 첫 줄 · 색을 넣은 둘째 줄) 쓴 제목은 첫 조각에 넣고 둘째 조각은 뺀다.
+ *   가장 큰 글이 멀리 떨어져 여럿이면(전 · 후를 견주는 장) 어느 것이 제목인지 알 수 없어 옮기지 않는다.
+ * 쓴 글의 크기가 같으면 위에 있는 글이 제목이다. 돌려주는 것: { items, title }(옮긴 것이 없으면 title 은 '').
+ */
+export function carryTitle(from, to, placeholders = placeholderTexts()) {
+  const words = (it) => String(it?.text || '').trim();
+  const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text');
+  const biggest = (list) => { const size = Math.max(...list.map((it) => it.size)); return list.filter((it) => it.size === size).sort((a, b) => a.y - b.y); };
+  const none = { items: to, title: '' };
+  const known = new Set(placeholders.map((text) => String(text).trim()));
+  const written = texts(from).filter((it) => words(it).length >= 2 && !known.has(words(it)));
+  const places = texts(to).filter((it) => words(it).length > 3);
+  if (!written.length || !places.length) return none;
+  const title = words(biggest(written)[0]);
+  if (title.length > 40 || title.split('\n').length > 3) return none;
+  const [slot, ...rest] = biggest(places);
+  // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 1.6배 안). 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
+  const aspect = config.aspect > 0 ? config.aspect : 1;
+  const split = rest.every((it, i) => !/\n/.test(words(it)) && (it.y - (rest[i - 1] || slot).y) / aspect <= slot.size * 1.6);
+  if (rest.length && (!split || /\n/.test(words(slot)))) return none;
+  // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
+  return { items: to.filter((it) => !rest.includes(it)).map((it) => { if (it !== slot) return it; const { runs, ...kept } = it; return { ...kept, text: title }; }), title };
+}
 /** 넣을 때 놓이는 안내 글들(템플릿·텍스트 종류·새 글상자). 숫자 한 글자 같은 것은 뺀다. "그대로 두었어요" 하고 알려 줄 때 쓴다. */
 export function placeholderTexts() {
   return [...new Set([

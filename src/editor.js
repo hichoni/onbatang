@@ -7,7 +7,7 @@ import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './docume
 import {
   COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, textLimit, newText, clip, DEFAULT_FONT,
   cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newMath, refitMath, newPhoto, moveItem, rotateItem,
-  designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
+  designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
   designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, regroup, newGroupId,
   styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT,
 } from './model.js';
@@ -1808,14 +1808,16 @@ export function createEditor({
     armed = null;
     remember();
     const first = layoutGroups()[0]?.name;
-    card.items = [...photos, ...layoutItems(id)].slice(0, settings().maxItems);
+    // 이미 쓴 제목은 새 틀의 제목 자리로 옮긴다(model.js 의 carryTitle).
+    const carried = carryTitle(items(), layoutItems(id));
+    card.items = [...photos, ...carried.items].slice(0, settings().maxItems);
     if (layout.bg) card.bg = layout.bg;
     listChanged(-1);
     // 배경이 바뀌어 묶음의 차례가 달라졌으면(그 테마가 맨 위로 온다) 칸을 맨 위부터 다시 그린다. 아니면 표시만 지운다.
     const reordered = layoutGroups()[0]?.name !== first;
     if (reordered) renderPanel({ top: true });
     else showArmed();
-    notify(had ? '틀로 바꿨어요. 실행 취소로 되돌릴 수 있어요.' : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
+    notify(had ? `틀로 바꿨어요.${carried.title ? ' 쓴 제목은 옮겨 두었어요.' : ''} 실행 취소로 되돌릴 수 있어요.` : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
     focusStage();
     // 템플릿 칸이 페이지와 함께 길게 스크롤되는 화면에서: 카드가 화면 밖에 있으면 바뀐 카드가 보이는 곳으로 간다.
     // 카드는 보이는데 묶음의 차례가 바뀌었고 칸의 머리가 위로 지나가 있으면, 칸의 머리(지금 테마의 묶음)로 간다.
@@ -1825,7 +1827,7 @@ export function createEditor({
   }
   // "한 번 더 눌러요" 표시를 제자리에서 바꾼다. 템플릿 칸을 통째로 다시 그리면 작은 그림 수십 장을 새로 그려야 해서 느리고,
   // 누른 단추가 새로 만들어져 글쇠로 누르던 초점도 사라진다.
-  const armNote = () => el('p', { class: 'fe-note strong fe-arm-note', text: '꾸며 둔 글과 조각이 틀로 바뀌어요(사진은 남아요). 바꾸려면 한 번 더 눌러요.' });
+  const armNote = () => el('p', { class: 'fe-note strong fe-arm-note', text: `꾸며 둔 글과 조각이 틀로 바뀌어요(${carryTitle(items(), layoutItems(armed)).title ? '쓴 제목과 ' : ''}사진은 남아요). 바꾸려면 한 번 더 눌러요.` });
   function showArmed() {
     const tiles = [...panel.querySelectorAll('.fe-layout')];
     if (tab !== 'layout' || !tiles.length) { renderPanel(); return; }
