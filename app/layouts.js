@@ -8,6 +8,12 @@ import { COLLECTION_LAYOUTS } from './design-collections.js';
 /** 템플릿 칸의 묶음 이름: 기본 템플릿 6종. 주제 테마는 테마마다 묶음 하나다(themes.js). */
 export const BASIC_GROUP = '기본 짜임';
 /** 편집기의 configure({ layouts }) 에 넘기는 목록. */
-export const SHARED_LAYOUTS = [...BASIC_LAYOUTS.map((l) => ({ ...l, group: BASIC_GROUP })), ...THEME_LAYOUTS, ...OCCASION_LAYOUTS, ...COLLECTION_LAYOUTS];
+// kind: 틀 크게 보기 창의 종류(첫 화면 "틀로 시작하기"의 칸 이름과 같다). set: 한 벌로 이어 쓰는 틀(표지 · 내용 …)이라 창에서 표지 하나로 보여 준다.
+export const SHARED_LAYOUTS = [
+  ...BASIC_LAYOUTS.map((l) => ({ ...l, group: BASIC_GROUP, kind: BASIC_GROUP })),
+  ...THEME_LAYOUTS.map((l) => ({ ...l, kind: '주제 테마', set: true })),
+  ...OCCASION_LAYOUTS.map((l) => ({ ...l, kind: '행사·연수' })),
+  ...COLLECTION_LAYOUTS.map((l) => ({ ...l, kind: '디자인 세트', set: true })),
+];
 /** 한 장에 놓는 요소 수. 주제 테마의 표지는 그림 묶음까지 서른 개쯤이라, 그 위에 더 놓을 수 있게 넉넉히 둔다. */
 export const MAX_CARD_ITEMS = 40;

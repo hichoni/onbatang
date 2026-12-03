@@ -521,7 +521,7 @@ function render() {
   // ① 대문: 왼쪽은 이름 · 한 줄 소개 · 만들 수 있는 것 · 시작 단추, 오른쪽은 꾸미는 화면을 본뜬 그림(실제 템플릿과 그림 묶음으로 그린다).
   const title = el('h1', { id: 'onba-title', class: 'cv-home-title' }, onbatangLogo());
   const start = el('button', { class: 'btn cv-cta cv-new-btn', type: 'button', disabled: loading || full, onClick: () => startNew() },
-    ic('plus'), el('span', { text: '새 자료 만들기' }));
+    ic('plus'), el('span', { text: '새 그림 만들기' }));
   const pptFile = importAction?.homeFile ? el('input', {type:'file', accept:'.pptx',hidden:true,
     'aria-label':'시작 화면에서 PPTX 선택', onChange:event=>{
       const file = event.target.files?.[0];
