@@ -523,6 +523,9 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 .cv-voice-rec[hidden] { display: none; }
 .cv-show-film.wait { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }      /* 누를 때 트는 영상이 기다리는 중 */      /* 영상 장면이 없는 장에서는 영상 단추를 감춘다 */
 .cv-show-key,.cv-show-count{white-space:nowrap;flex-shrink:0}
+/* 노트북 너비(1280 · 1366px)에서는 단추 사이를 조금 좁혀 한 줄에 둔다. 단추가 가장 많을 때(움직임 켜기 · 녹음 · 리모컨까지 17개)도
+   한 줄이라, 접힌 윗줄이 장면 위의 단추(시네마 "다음 구절" 등)에 가리지 않는다. 그보다 좁으면 두 줄로 접힌다. */
+@media(min-width:961px) and (max-width:1440px){.cv-show-bar{gap:5px}.cv-show-key{padding:4px 9px}}
 @media(max-width:640px){.cv-show-word{display:none}}      /* 휴대폰: 리모컨 · 질문 · 끝내기는 그림만(이름은 aria-label · title 에 있다) */
 @media(max-width:960px){.cv-show-bar{gap:6px;padding:8px;border-radius:18px}.cv-show-key{padding:8px 10px;min-height:44px}.cv-show-count{font-size:14px}}
 
