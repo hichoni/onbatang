@@ -70,8 +70,9 @@ test('the home screen lists a heavy device store as light cards and reads a whol
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => server.close(done)));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--enable-precise-memory-info']});
+  const {chromium, webkit} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+  const browser = process.env.MINICAN_BROWSER === 'webkit' ? await webkit.launch()
+    : await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--enable-precise-memory-info']});
   t.after(() => browser.close());
   const page = await (await browser.newContext({viewport: {width: 1280, height: 900}})).newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -146,6 +147,6 @@ test('the home screen lists a heavy device store as light cards and reads a whol
   await synced();
   assert.equal(await items().count(), 9);
   assert.deepEqual(await page.evaluate(() => [window.getAlls, window.pushed.length, window.asked.length]), [0, 0, 1]);
-  if (process.env.LIGHT_LIST_HEAP) console.log('heap MB after sync:', await page.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1048576)));
+  if (process.env.LIGHT_LIST_HEAP && process.env.MINICAN_BROWSER !== 'webkit') console.log('heap MB after sync:', await page.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1048576)));
   assert.deepEqual(errors, []);
 });
