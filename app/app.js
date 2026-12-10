@@ -295,6 +295,8 @@ async function syncAccountNow({ quiet = false, fresh = null } = {}) {
     changed = (out?.got || 0) + (out?.removed || 0) > 0;
     S.account = 'ok';
     if (gone.size && S.list) S.list = S.list.filter((r) => !gone.has(r.id));
+    // 읽을 수 없던 그림(listDesignIssues)을 계정의 것으로 덮어썼을 수 있다. 그때만 이 기기의 목록을 다시 읽어 그 알림을 고친다.
+    if (out?.got && listDesignIssues().length && !S.open) S.list = await listCards();
   } catch (ex) {
     console.warn(ex);
     S.account = quiet && S.account !== 'syncing' ? was : 'bad';
