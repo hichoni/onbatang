@@ -241,6 +241,10 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 .cv-deck { box-shadow: 4px 4px 0 -1px #fff, 4px 4px 0 0 var(--cv-line), 8px 8px 0 -1px #fff, 8px 8px 0 0 var(--cv-line); margin: 0 8px 8px 0; }
 .cv-deck:hover, .cv-deck:focus-within { box-shadow: 4px 4px 0 -1px #fff, 4px 4px 0 0 #b4bde8, 8px 8px 0 -1px #fff, 8px 8px 0 0 #b4bde8, var(--cv-shadow); }
 .cv-deck-badge { position: absolute; left: 8px; top: 8px; padding: 1px 8px; border-radius: 6px; background: #d24726; color: #fff; font-size: var(--cv-fs-xs); font-weight: 800; letter-spacing: .02em; }
+/* 계정에만 있는 그림(목록만 받았다): 내용은 고를 때 내려받는다. 작은 그림 자리에는 계정이 준 첫 장이나 이름 첫 글자. */
+.cv-cloud-cover { display: grid; place-items: center; width: 100%; height: 100%; border: 1px dashed #b4bde8; border-radius: 6px; background: #f4f6ff; color: #7c88c9; font-size: 2rem; font-weight: 800; }
+.cv-cloud-badge { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, .94); border: 1px solid #b4bde8; color: #3b4697; font-size: var(--cv-fs-xs); font-weight: 800; }
+.cv-cloud-badge svg { width: 14px; height: 14px; }
 .cv-deck-open { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; padding: 12px; border-radius: var(--cv-r-l); background: var(--cv-desk); }
 .cv-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(204px, 1fr)); gap: 16px; }
 .cv-item { display: grid; align-content: start; border: 1px solid var(--cv-line); border-radius: var(--cv-r-l); background: #fff; overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease; }

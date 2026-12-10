@@ -352,6 +352,49 @@ export function homeEntries(records, groups = []) {
 export const HOME_SORTS = Object.freeze([['recent', '최근 고친 순'], ['made', '만든 순'], ['name', '이름 순']]);
 export const HOME_KINDS = Object.freeze([['all', '전체'], ['ppt', 'PPT · PDF'], ['mine', '직접 만든 것']]);
 const squash = (text) => String(text || '').toLocaleLowerCase('ko').replace(/\s+/g, '');
+/**
+ * 계정이 목록으로만 알려 준 그림(app/sync.js 의 listed)을 정리한다. 첫 화면의 칸을 그리는 데 쓰는 것만 남긴다: 이름표 · 이름 · 고친 때 · 비율 · 가져온 종류 · 묶음.
+ * 내용(슬라이드)은 없다. 모양이 이상하면 null.
+ */
+export function cleanListed(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  if (!isDesignId(r.id) || !Number.isFinite(r.updatedAt) || r.updatedAt < 0) return null;   // 고친 때가 0 인 옛 기록도 계정에 있는 그림이다(mergeAccount 와 같은 기준)
+  let size = null;
+  try { if (r.size) size = cleanSize(r.size); } catch { size = null; }
+  const kind = ['pptx', 'pdf'].includes(r.source?.kind) ? r.source.kind : 'local';
+  return { id: r.id, listed: true, name: cleanName(r.name) || '이름 없는 그림', updatedAt: r.updatedAt,
+    ratio: size ? `${size.width}:${size.height}` : ratioOf(r.ratio).id, ...(size ? { size } : {}), source: { kind }, ...fileDeckOf(r.fileDeck) };
+}
+/**
+ * 계정에만 있는 그림들(cleanListed)의 칸. 한 자료의 파트들(같은 묶음 fileDeck, 없으면 번호 앞 이름이 같은 PPT 파트)은 한 칸으로 묶는다.
+ * 파트 번호가 겹치면 묶지 않는다. 돌려주는 것: [{ key, cloud: true, rows(파트 차례), name, ppt, updatedAt, createdAt }]
+ */
+export function cloudEntries(rows) {
+  const out = [], used = new Set();
+  const entry = (key, name, parts) => {
+    for (const r of parts) used.add(r.id);
+    const times = parts.map((r) => r.updatedAt).sort((a, b) => a - b);
+    out.push({ key: `c:${key}`, cloud: true, rows: parts, name, ppt: parts.length > 1 || isPpt(parts[0]), updatedAt: times[times.length - 1], createdAt: times[0] });
+  };
+  const gather = (keyOf) => {
+    const sets = new Map();
+    for (const r of rows || []) { const key = used.has(r.id) ? null : keyOf(r); if (key != null) (sets.get(key) || sets.set(key, []).get(key)).push(r); }
+    return sets;
+  };
+  for (const [id, parts] of gather((r) => r.fileDeck?.id)) {
+    if (parts.length < 2 || new Set(parts.map((r) => r.fileDeck.part)).size !== parts.length) continue;
+    parts.sort((a, b) => a.fileDeck.part - b.fileDeck.part);
+    const head = parts.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
+    entry(`f:${id}`, head.fileDeck.title || PART_NAME.exec(parts[0].name)?.[1] || parts[0].name, parts);
+  }
+  const partNo = (r) => Number(PART_NAME.exec(r.name)[2]);
+  for (const [name, parts] of gather((r) => (isPpt(r) ? PART_NAME.exec(r.name)?.[1] : null))) {
+    if (parts.length < 2 || new Set(parts.map(partNo)).size !== parts.length) continue;
+    entry(`p:${name}`, name, parts.sort((a, b) => partNo(a) - partNo(b)));
+  }
+  for (const r of rows || []) if (!used.has(r.id)) entry(r.id, r.name, [r]);
+  return out;
+}
 /** 거르고(kind · 이름 찾기) 늘어놓는다(sort). 날짜를 모르는 것은 뒤로, 같으면 이름 차례. */
 export function arrangeEntries(entries, { kind = 'all', sort = 'recent', query = '' } = {}) {
   const want = squash(query);

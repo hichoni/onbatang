@@ -6,7 +6,12 @@
 //   push(record) → 그 그림을 계정에 올린다(같은 이름표면 덮어쓴다)
 //   drop(id)     → 그 그림을 계정에서 지운다
 //   load(record) → (있으면) 이 기기에 적기 전에 그 기록을 완성한다(예: 계정에 따로 둔 사진을 받아 data 주소로 바꾼다)
+//   cover(목록 기록) → (있으면) 목록 기록의 첫 장을 사진까지 채워 돌려준다(첫 화면의 작은 그림). 없으면 이름만 보여 준다.
 // pull 이 주는 기록은 사진이 아직 없을 수 있으므로, 이 기기에 적기 직전에 load 를 거쳐 cleanRecord 로 정리한다.
+//
+// 목록 먼저: pull 은 { listed: true } 를 받는다. 이것을 아는 곳은 이 기기에 없는 그림의 내용을 받지 않고
+// listed: [{ id, updatedAt, name, ratio?, size?, source?, fileDeck? }] 로 이름표와 이름만 준다(내용은 load 가 받는다).
+// 그러면 첫 화면은 목록부터 보여 주고, 고른 그림만 내려받는다. 모르는 곳은 예전처럼 records 만 주고, 그때는 모두 받는다.
 import { cleanRecord, isDesignId } from './designs.js';
 
 /** A host may keep imported local materials out of an existing account store.
@@ -36,14 +41,20 @@ export async function eachAtOnce(items, limit, work) {
  * - 계정에만 있거나 계정 쪽이 더 새것 → 이 기기에 적는다
  * - 이 기기에만 있거나 이 기기 쪽이 더 새것 → 계정에 올린다
  * - 다른 기기에서 지운 그림 → 그 뒤에 이 기기에서 고친 것이 아니면 이 기기에서도 지운다
- * store: { list(), put(record), remove(id), got?(그림, 받은 수, 받을 수) } (이 기기의 저장소). 돌려주는 것: { got, sent, removed } 개수.
+ * - 계정이 목록으로만 알려 준 그림(listed)이 이 기기에 없으면 → 받지 않는다. 고를 때 takeListed 로 받는다
+ * store: { list(), put(record), remove(id), got?(그림, 받은 수, 받을 수), cloud?(목록 기록들) } (이 기기의 저장소).
+ * 돌려주는 것: { got, sent, removed } 개수. 받지 않고 둔 목록 기록이 있으면 cloud 로 함께 준다.
  */
 export async function mergeAccount(sync, store) {
-  const pulled = await sync.pull();
+  const pulled = await sync.pull({ listed: true });
   const local = await store.list();
   const localOnly = new Set(local.filter(r => !syncsRecord(sync, r)).map(r => r.id));
-  const remote = (Array.isArray(pulled?.records) ? pulled.records : [])
-    .filter((r) => r && isDesignId(r.id) && Number.isFinite(r.updatedAt) && !localOnly.has(r.id) && syncsRecord(sync, r));
+  const takes = (r) => r && isDesignId(r.id) && Number.isFinite(r.updatedAt) && !localOnly.has(r.id) && syncsRecord(sync, r);
+  const full = (Array.isArray(pulled?.records) ? pulled.records : []).filter(takes);
+  // 목록으로만 온 그림(내용은 아직 계정에 있다). 같은 그림이 내용째로도 왔으면 그쪽을 쓴다.
+  const whole = new Set(full.map((r) => r.id));
+  const listed = (Array.isArray(pulled?.listed) ? pulled.listed : []).filter((r) => takes(r) && !whole.has(r.id) && whole.add(r.id));
+  const remote = [...full, ...listed];
   const deleted = new Map((Array.isArray(pulled?.deleted) ? pulled.deleted : [])
     .filter((d) => d && typeof d.id === 'string' && Number.isFinite(d.at)).map((d) => [d.id, d.at]));
   const mine = new Map(local.filter(r => syncsRecord(sync, r)).map((r) => [r.id, r]));
@@ -59,7 +70,12 @@ export async function mergeAccount(sync, store) {
   const there = new Map(remote.map((r) => [r.id, r]));
   // 받을 그림은 몇 개씩 함께 받는다(새 기기에서 수십 개를 하나씩 받으면 사진마다 기다려 아주 오래 걸렸다).
   // store.got(그림 | null, 받은 수, 받을 수): 하나 받을 때마다 알린다(첫 화면이 받는 대로 보여 주고 몇 개째인지 알린다).
-  const wanted = remote.filter((r) => { const here = mine.get(r.id); return !here || r.updatedAt > here.updatedAt; });
+  // 목록으로만 온 그림은 이 기기에 없으면 받지 않고 알려만 준다(store.cloud, 돌려주는 cloud). 이 기기에 있던 그림이 계정에서 더 새로우면 받는다.
+  const cloud = listed.filter((r) => !mine.has(r.id));
+  if (cloud.length) out.cloud = cloud;
+  store.cloud?.(cloud);
+  const waits = new Set(cloud.map((r) => r.id));
+  const wanted = remote.filter((r) => { const here = mine.get(r.id); return !waits.has(r.id) && (!here || r.updatedAt > here.updatedAt); });
   let done = 0;
   if (wanted.length) store.got?.(null, 0, wanted.length);
   await eachAtOnce(wanted, PULL_AT_ONCE, async (r) => {
@@ -76,6 +92,22 @@ export async function mergeAccount(sync, store) {
     }
   }
   return out;
+}
+
+/**
+ * 목록으로만 알던 그림들(한 PPT 의 파트들)을 계정에서 받아 이 기기에 적는다. 몇 개씩 함께 받고, 하나 받을 때마다 step(받은 수, 받을 수)을 부른다.
+ * 돌려주는 것: 이 기기에 적은 기록들(rows 차례). 하나라도 못 받으면 그 오류로 끝난다(이미 적은 것은 이 기기에 남는다).
+ */
+export async function takeListed(sync, store, rows, step = () => {}) {
+  const saved = new Map();
+  let done = 0;
+  await eachAtOnce(rows, PULL_AT_ONCE, async (r) => {
+    const full = cleanRecord(sync.load ? await sync.load(r) : r);
+    if (!full || full.id !== r.id) throw Error('계정에서 그림을 받지 못했어요.');
+    saved.set(r.id, await store.put(full));
+    step(++done, rows.length);
+  });
+  return rows.map((r) => saved.get(r.id));
 }
 
 /**

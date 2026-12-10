@@ -63,7 +63,7 @@ import { fixWebmBlob } from './webm.js';
 import { createCamera, canRecord } from './camera.js';
 import {
   RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, ratioOf, newRecord, nextNumber,
-  isBlank, fileName, whenText, sortRecords, homeEntries, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
+  isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand,
   migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion,
 } from './designs.js';
@@ -81,7 +81,7 @@ import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import { stepOpenQuestion,cinemaRemoteState } from '../src/effect-player.js';
 import { withoutCinemaNotes } from '../src/cinema-layout.js';
 import { addVersion, listVersions, readVersion, dropHistory, pruneHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
-import { mergeAccount, createPusher, syncsRecord } from './sync.js';
+import { mergeAccount, takeListed, createPusher, syncsRecord } from './sync.js';
 
 let app = null;
 let onView = () => {};
@@ -122,6 +122,7 @@ const S = {
   error: '',                  // 이 창에서는 기기에 저장할 수 없다
   account: '',                // 계정과 맞추기: '' · 'syncing' · 'ok' · 'bad'
   pulling: null,              // 계정에서 그림을 받는 중이면 { done, total }
+  cloud: [],                  // 계정에만 있는 그림들(목록만 받았다, designs.js 의 cleanListed). 고르면 그때 내려받는다
 };
 let homeRail = null;
 /** 지금 무슨 화면인지 적어 둔다(app.css 가 이것을 보고 짜임을 바꾼다): 'home' · 'edit'. 들여 쓰는 곳에도 알린다(onView). */
@@ -203,6 +204,7 @@ function accountNote() {
   if (S.account === 'syncing') return S.pulling?.total
     ? [el('b', { text: `계정에서 그림을 받는 중이에요 (${S.pulling.done}/${S.pulling.total})` }), ' 받은 그림부터 바로 열 수 있어요.']
     : [el('b', { text: '계정과 맞추는 중이에요…' })];
+  if (S.cloud.length) return [el('b', { text: '내 계정에 저장돼요.' }), " '계정에 있어요' 표시가 붙은 그림은 누르면 내려받아요."];
   return [el('b', { text: '내 계정에 저장돼요.' }), videoMB() ? ` 다른 기기에서도 움직임까지 그대로 열려요. 바탕 영상도 한 개 ${videoMB()}MB까지 함께 올라가요.` : ' 다른 기기에서도 열려요. 바탕에 깐 영상은 이 기기에만 있어요.'];
 }
 // ---------- 시작 ----------
@@ -272,8 +274,15 @@ async function syncAccountNow({ quiet = false } = {}) {
     app.querySelector('.cv-account-text')?.replaceChildren(...accountNote());
     if (record && !paint) paint = setTimeout(() => { paint = 0; if (!S.open && S.account === 'syncing') render(); }, 700);
   };
+  // 계정에만 있는 그림은 목록만 받아 바로 보여 준다(내용은 고를 때 받는다).
+  const cloud = (rows) => {
+    const next = rows.map(cleanListed).filter(Boolean);
+    const same = JSON.stringify(next) === JSON.stringify(S.cloud);
+    S.cloud = next;
+    if (!same && !S.open && S.phase === 'home') render();
+  };
   try {
-    const out = await mergeAccount(sync, { list: listDesigns, put: putDesign, remove: removeDesign, got });
+    const out = await mergeAccount(sync, { list: listDesigns, put: putDesign, remove: removeDesign, got, cloud });
     changed = (out?.got || 0) + (out?.removed || 0) > 0;
     S.account = 'ok';
     if (!S.open && (!quiet || changed)) S.list = await listDesigns();
@@ -290,7 +299,7 @@ async function syncAccountNow({ quiet = false } = {}) {
 // 창으로 돌아올 때(보이게 될 때 · 초점을 받을 때)와 꾸미기를 마치고 내 그림으로 돌아올 때 부른다. 서버에 주기적으로 묻지는 않는다(계정 서버의 짐을 늘리지 않게).
 let resyncGap = 30000;
 function resync() {
-  if (!sync || S.error || S.open || S.phase !== 'home' || syncing || Date.now() - syncedAt < resyncGap) return;
+  if (!sync || S.error || S.open || S.phase !== 'home' || syncing || taking.size || Date.now() - syncedAt < resyncGap) return;
   if (document.visibilityState !== 'visible' || document.querySelector('.modal-backdrop')) return;
   void syncAccount({ quiet: true });
 }
@@ -508,6 +517,9 @@ function render() {
   // 한도는 칸 수로 센다: PPT 한 번 가져온 것은 파트가 몇 개든 한 칸이다.
   const entries = loading ? [] : homeEntries(list, homeGroups(list));
   const full = entries.length >= MAX_DESIGNS;
+  // 계정에만 있는 그림(목록만 받았다): 이 기기의 그림과 한 목록에 섞어 보여 준다. 한도에는 넣지 않는다(받을 때 센다).
+  const here = new Set(list.map((r) => r.id));
+  const away = loading ? [] : cloudEntries(S.cloud.filter((r) => !here.has(r.id)));
   // 주제 테마는 표지만 보여 준다(내용 장은 꾸미는 화면의 템플릿 칸에서 넣는다). 이름은 테마의 이름.
   const starts = startTab === 'theme'
     ? layoutList().filter((l) => l.cover && !l.occasion && !l.collection).map((l) => [l, l.group])
@@ -605,13 +617,13 @@ function render() {
   wasLoading = loading;
   const mine = el('section', { class: `cv-mine${arrive ? ' cv-arrive' : ''}` },
     el('div', { class: 'cv-sec-head' },
-      el('h2', { text: loading || !list.length ? '내 그림' : `내 그림 ${entries.length}개` }),
+      el('h2', { text: loading || !(list.length + away.length) ? '내 그림' : `내 그림 ${entries.length + away.length}개` }),
       loading ? null : el('div', { class: 'cv-account solo' },
         el('span', { class: 'cv-account-icon', 'aria-hidden': 'true' }, ic(sync ? 'cloud' : 'screen')),
         el('span', { class: 'cv-account-text' }, ...accountNote()))));
   if (loading) {
     mine.append(onbatangLoading({title:'내 그림을 불러오고 있어요',detail:sync?'이 기기와 계정의 저장 자료를 확인해요.':'이 기기에 저장된 그림을 확인해요.'}).node);
-  } else if (!list.length) {
+  } else if (!list.length && !away.length) {
     mine.append(el('div', { class: 'cv-state cv-empty', role: 'status' },
       el('span', { class: 'cv-state-icon', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')),
       el('b', { text: sync ? (S.account === 'syncing' ? '계정의 그림을 맞추는 중이에요…' : '저장된 그림이 없어요') : '이 기기에 저장된 그림이 없어요' }),
@@ -620,11 +632,11 @@ function render() {
   } else {
     const grid = el('div', { class: 'cv-list' });
     const paint = () => {
-      const shown = arrangeEntries(entries, homeView);
-      grid.replaceChildren(...shown.flatMap((e) => (e.deck ? deckCards(e, paint) : [itemCard(e.records[0])])));
+      const shown = arrangeEntries([...entries, ...away], homeView);
+      grid.replaceChildren(...shown.flatMap((e) => (e.cloud ? [cloudCard(e)] : e.deck ? deckCards(e, paint) : [itemCard(e.records[0])])));
       if (!shown.length) grid.append(el('p', { class: 'cv-list-none muted', role: 'status', text: '맞는 그림이 없어요. 찾는 말이나 거르기를 바꿔 보세요.' }));
     };
-    if (entries.length > 1) mine.append(homeTools(paint));
+    if (entries.length + away.length > 1) mine.append(homeTools(paint));
     mine.append(grid);
     paint();
   }
@@ -951,6 +963,84 @@ function deckCards(entry, paint) {
   if (!open) return [card];
   return [card, el('div', { class: 'cv-deck-open', role: 'group', 'aria-label': `${entry.name} 파트` }, ...entry.records.map((r) => itemCard(r)))];
 }
+// 계정에만 있는 그림(목록 먼저, sync.js): 이름과 고친 때만 알고 내용은 아직 계정에 있다. 고르면 그때 내려받아 이 기기에 적고 연다.
+// 작은 그림은 계정이 첫 장을 따로 주면(sync.cover) 그것으로, 아니면 이름 첫 글자로 그린다.
+const taking = new Map();          // 지금 내려받는 칸 → 받은 수(그동안은 다시 맞추지 않는다)
+const covers = new Map();          // 그림 이름표:고친 때 → 첫 장만 든 작은 기록 | null | 받는 중인 약속
+let coverLane = Promise.resolve();
+function cloudCover(row) {
+  const key = `${row.id}:${row.updatedAt}`;
+  if (covers.has(key)) return covers.get(key);
+  if (typeof sync?.cover !== 'function') { covers.set(key, null); return null; }
+  const job = coverLane = coverLane.then(async () => {
+    let mini = null;
+    try {
+      const slide = await sync.cover(row);
+      if (slide) mini = migrateRecord({ id: row.id, name: row.name, ratio: row.ratio, ...(row.size ? { size: row.size } : {}), slides: [slide], updatedAt: row.updatedAt });
+    } catch (error) { console.warn(error); }
+    covers.set(key, mini);
+    return mini;
+  });
+  covers.set(key, job);
+  return job;
+}
+function cloudThumb(entry) {
+  const cover = cloudCover(entry.rows[0]);
+  if (cover && typeof cover.then !== 'function') { try { return thumb(cover); } catch (error) { console.warn(error); } }
+  const blank = el('span', { class: 'cv-cloud-cover', 'aria-hidden': 'true', text: entry.name.slice(0, 1) });
+  if (cover) cover.then((mini) => { if (mini && blank.isConnected) { try { blank.replaceWith(thumb(mini)); } catch (error) { console.warn(error); } } });
+  return blank;
+}
+function cloudCard(entry) {
+  const rows = entry.rows, many = rows.length > 1;
+  const busy = (on) => { for (const b of [take, del, card.querySelector('.cv-thumb')]) if (b) b.disabled = on; };
+  const takingText = () => (many ? `받는 중 ${taking.get(entry.key) || 0}/${rows.length}` : '받는 중…');
+  const go = async () => {
+    if (S.open || moving || taking.has(entry.key)) return;
+    if (homeEntries(S.list || [], homeGroups(S.list || [])).length >= MAX_DESIGNS) { toast(`이 브라우저에는 그림을 ${MAX_DESIGNS}개까지 둘 수 있어요. 안 쓰는 그림을 지우고 다시 받아 주세요.`, 7000); return; }
+    // 받는 동안 첫 화면이 다시 그려져도(다른 맞추기) 그 칸의 단추에 몇 개째인지 이어서 적는다.
+    const label = (done) => { taking.set(entry.key, done); const now = app.querySelector(`.cv-cloud[data-cloud="${CSS.escape(entry.key)}"] .cv-item-open`); if (now) now.textContent = takingText(); };
+    label(0); busy(true);
+    let saved = null;
+    try { saved = await takeListed(sync, { put: putDesign }, rows, label); }
+    catch (ex) { console.warn(ex); toast('계정에서 받지 못했어요. 잠시 뒤 다시 눌러 주세요.', 5000); }
+    finally { taking.delete(entry.key); }
+    // 받은 것은 이 기기의 목록으로 옮긴다(일부만 받았으면 못 받은 파트만 계정 칸으로 남는다). 그사이 다른 그림을 꾸미고 있어도 목록에는 넣어 둔다.
+    try {
+      const stored = new Map((await listDesigns()).map((r) => [r.id, r])), got = new Set();
+      for (const r of rows) if (stored.has(r.id)) { upsert(stored.get(r.id)); got.add(r.id); }
+      S.cloud = S.cloud.filter((r) => !got.has(r.id));
+    } catch (ex) { console.warn(ex); }
+    if (S.open || S.phase !== 'home') return;
+    render();
+    if (saved?.[0]) openEntry(saved[0], app.querySelector(`.cv-item[data-id="${saved[0].id}"] .cv-item-open`));
+  };
+  const take = el('button', { class: 'btn btn-primary small cv-item-open', type: 'button', onClick: go }, '받아서 열기');
+  const del = el('button', { class: 'cv-item-del', type: 'button', title: many ? '이 PPT 의 파트를 계정에서 모두 지우기' : '이 그림을 계정에서 지우기', onClick: async () => {
+    if (del.dataset.armed !== '1') {
+      del.dataset.armed = '1'; relabel(del, many ? `${rows.length}개 파트 모두 지울까요?` : '한 번 더 누르면 지워져요'); del.classList.add('armed'); card.classList.add('arming');
+      setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; relabel(del, '지우기'); del.classList.remove('armed'); card.classList.remove('arming'); } }, 4000);
+      return;
+    }
+    busy(true);
+    const gone = new Set();
+    for (const r of rows) { try { await sync.drop(r.id); gone.add(r.id); } catch (ex) { console.warn(ex); } }
+    S.cloud = S.cloud.filter((r) => !gone.has(r.id));
+    toast(gone.size === rows.length ? (many ? `PPT 파트 ${gone.size}개를 계정에서 지웠어요.` : '그림을 계정에서 지웠어요.') : '계정에서 다 지우지 못했어요. 새로 고침하고 다시 해 봐요.', 4000);
+    if (!S.open && S.phase === 'home') render();
+  } }, ...face('trash', '지우기'));
+  const when = whenText(entry.updatedAt);
+  const kind = rows[0].source?.kind === 'pdf' ? 'PDF' : entry.ppt ? 'PPT' : '';
+  const card = el('article', { class: `cv-item cv-cloud${many ? ' cv-deck' : ''}`, dataset: { cloud: entry.key } },
+    el('button', { class: 'cv-thumb', type: 'button', 'aria-label': `${entry.name} 계정에서 받아서 열기`, onClick: go }, cloudThumb(entry),
+      el('span', { class: 'cv-cloud-badge' }, ic('cloud'), el('span', { text: '계정에 있어요' })), kind ? el('span', { class: 'cv-deck-badge', text: kind }) : null),
+    el('div', { class: 'cv-item-body' },
+      el('span', { class: 'cv-item-name', text: entry.name, title: entry.name }),
+      el('span', { class: 'cv-item-when' }, el('span', { text: many ? `파트 ${rows.length}개` : ratioOf(rows[0].ratio).name }), when ? el('span', { text: when }) : null),
+      el('div', { class: 'cv-item-row' }, take, del)));
+  if (taking.has(entry.key)) { take.textContent = takingText(); busy(true); }
+  return card;
+}
 // 그림 하나를 이 기기(와 계정)에서 지운다. 지웠으면 true.
 async function dropRecord(record) {
   try {
@@ -970,14 +1060,14 @@ async function dropRecord(record) {
 // 목록의 그림을 연다. 이 기기에 저장된 가장 새것을 읽는다(읽지 못하면 목록이 기억하는 것).
 async function openEntry(entry, btn) {
   if (S.open || moving) return;
-  btn.disabled = true;
+  if (btn) btn.disabled = true;      // 계정에서 방금 받은 그림은 거르기에 가려 칸이 없을 수 있다(cloudCard)
   let record = entry;
-  try { record = (await getDesign(entry.id)) || entry; } catch (ex) { console.warn(ex); toast(`열지 못했어요 (${ex.code || '저장소 오류'}). 원본은 그대로 남아 있어요.`); btn.disabled = false; return; }
+  try { record = (await getDesign(entry.id)) || entry; } catch (ex) { console.warn(ex); toast(`열지 못했어요 (${ex.code || '저장소 오류'}). 원본은 그대로 남아 있어요.`); if (btn) btn.disabled = false; return; }
   const ready = () => !S.open && S.phase === 'home';
   if (!ready()) return;
   upsert(record);
   // 목록의 그 작은 그림이 커지면서 꾸미는 화면의 그림이 된다.
-  transit(() => { if (ready()) openDesign(record, false); }, 'open', btn.closest('.cv-item')?.querySelector('.cv-thumb .fe-card'));
+  transit(() => { if (ready()) openDesign(record, false); }, 'open', btn?.closest('.cv-item')?.querySelector('.cv-thumb .fe-card'));
 }
 
 // ---------- 꾸미기 ----------
