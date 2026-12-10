@@ -23,7 +23,9 @@ test('목록으로만 온 그림은 이 기기에 없으면 받지 않고 알려
     push: async (r) => { sent.push(r.id); }, drop: async () => {},
   };
   const out = await mergeAccount(sync, { ...store, cloud: (rows) => told.push(rows.map((r) => r.id)) });
-  assert.deepEqual(asked, [{ listed: true }], '목록 먼저를 아는 곳인지 물어본다');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].listed, true, '목록 먼저를 아는 곳인지 물어본다');
+  assert.deepEqual(asked[0].local.map((r) => r.id), [a, b], '이 기기의 목록도 넘겨 준다(계정 쪽이 이 기기의 그림을 또 읽지 않게)');
   assert.deepEqual(loaded, [b], '이 기기에 있던 그림이 계정에서 더 새로우면 받는다');
   assert.equal(store.m.get(b).name, '계정 판');
   assert.deepEqual([store.m.has(c), store.m.has(d)], [false, false], '이 기기에 없는 그림은 받지 않는다');

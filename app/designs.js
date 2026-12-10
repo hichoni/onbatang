@@ -196,6 +196,8 @@ export function fileDeckOf(v) {
  */
 export function cleanRecord(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
+  // 첫 화면의 가벼운 기록(cardOf)은 그림이 아니다: 첫 장만 들었으므로 저장하거나 열면 나머지 장이 사라진다.
+  if (r.card === true) fail('CARD_RECORD', 'document', raw);
   if (r.id !== undefined && !isDesignId(r.id)) return null;
   if (r.schemaVersion !== undefined && r.schemaVersion !== SCHEMA_VERSION) fail('UNSUPPORTED_SCHEMA', 'schemaVersion', raw, { supported: SCHEMA_VERSION });
   const one = r.design && typeof r.design === 'object' && !Array.isArray(r.design) ? [r.design] : null;
@@ -284,6 +286,26 @@ export function dropPhoto(slides, url) {
 export function newRecord(ratio = DEFAULT_RATIO, n = 1, now = Date.now()) {
   return migrateRecord({ id: newDesignId(now), name: `그림 ${n}`, ratio: ratioOf(ratio).id, slides: [{ items: [] }], updatedAt: now });
 }
+// ---------- 첫 화면의 가벼운 기록(카드) ----------
+// 첫 화면은 그림마다 이름 · 고친 때 · 첫 장만 쓴다. 그림 전체(모든 장의 사진, 올린 HTML 원본)를 그림 수만큼 들고 있으면
+// 그림이 많은 기기에서 메모리가 기가 단위로 차고, 아이폰은 그 전에 탭이 죽는다. 그래서 목록은 카드로만 든다(store.js listCards).
+// 카드: 그림 기록에서 slides 를 첫 장 하나로 줄이고(올린 HTML 원본은 뺀다: 작은 그림은 표지 사진이나 파일 이름으로 그린다),
+// 올린 파일 목록 · 이야기 원고를 뺀 것. 대신 장 수(pages)와 딸린 영상 · 녹음 열쇠(videos · voices)를 적어 둔다. card: true.
+// 카드는 저장하거나 열 수 없다(cleanRecord 가 받지 않는다). 그림이 필요하면 이름표로 다시 읽는다(store.js getDesign).
+const CARD_HTML = '<!doctype html>';
+const coverSlide = (slide) => (typeof slide?.web?.html === 'string' ? { ...slide, web: { ...slide.web, html: CARD_HTML } } : slide);
+export const isCard = (record) => record?.card === true;
+export function cardOf(record) {
+  if (isCard(record)) return record;
+  const { slides, uploads, story, ...rest } = record;
+  const all = Array.isArray(slides) ? slides : [];
+  return { ...rest, slides: all.slice(0, 1).map(coverSlide), pages: all.length, videos: deckVideos(all), voices: deckVoices(all), card: true };
+}
+/** 그림(또는 카드)의 장 수 · 딸린 영상 열쇠 · 녹음 열쇠. */
+export const pagesOf = (record) => (isCard(record) ? record.pages : Array.isArray(record?.slides) ? record.slides.length : 0);
+export const videosOf = (record) => (isCard(record) ? record.videos : deckVideos(record?.slides));
+export const voicesOf = (record) => (isCard(record) ? record.voices : deckVoices(record?.slides));
+
 /** 최근에 고친 것부터. */
 export function sortRecords(list) {
   return list.slice().sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
@@ -309,7 +331,7 @@ export function homeEntries(records, groups = []) {
   const out = [];
   const deck = (key, name, parts, createdAt = 0) => ({
     key, deck: true, records: parts, name, ppt: true,
-    pages: parts.reduce((n, r) => n + r.slides.length, 0),
+    pages: parts.reduce((n, r) => n + pagesOf(r), 0),
     updatedAt: Math.max(...parts.map((r) => r.updatedAt || 0)),
     createdAt: createdAt || parts.map((r) => r.updatedAt).filter((t) => t > 0).sort((a, b) => a - b)[0] || 0,
   });
@@ -346,7 +368,7 @@ export function homeEntries(records, groups = []) {
       out.push(deck(`p:${key}:${k}`, PART_NAME.exec(set[0].name)[1], set.sort((a, b) => partNo(a) - partNo(b))));
     });
   }
-  for (const r of records) if (!used.has(r.id)) out.push({ key: `r:${r.id}`, deck: false, records: [r], name: r.name, pages: r.slides.length, updatedAt: r.updatedAt || 0, createdAt: createdOf(r), ppt: isPpt(r) });
+  for (const r of records) if (!used.has(r.id)) out.push({ key: `r:${r.id}`, deck: false, records: [r], name: r.name, pages: pagesOf(r), updatedAt: r.updatedAt || 0, createdAt: createdOf(r), ppt: isPpt(r) });
   return out;
 }
 export const HOME_SORTS = Object.freeze([['recent', '최근 고친 순'], ['made', '만든 순'], ['name', '이름 순']]);

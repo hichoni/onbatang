@@ -73,7 +73,7 @@ test('an account that lists first shows its drawings at once, downloads only the
   await open('/seed.html?s=x');
   await open('/device.html?s=first-b&listed=1&delay=300');
   await synced();
-  assert.deepEqual(await page.evaluate(() => window.asked), [{listed: true}]);
+  assert.deepEqual(await page.evaluate(() => window.asked.map(o => ({listed: o.listed, local: o.local.length}))), [{listed: true, local: 0}]);
   assert.deepEqual(await page.evaluate(() => window.loads), [], '목록을 보여 줄 때는 내용을 받지 않는다');
   assert.equal(await listed().count(), 2);
   assert.equal(await local().count(), 0);
