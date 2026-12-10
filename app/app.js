@@ -64,14 +64,14 @@ import { createCamera, canRecord } from './camera.js';
 import {
   RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, ratioOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
-  libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand,
+  libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
   migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion,
 } from './designs.js';
 import { saveVideo, listVideos, removeVideos, placeVideo } from './videos.js';
 import { saveVoice, loadVoice, listVoices, removeVoices } from './voices.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { listDesigns, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, getOriginalDesign } from './store.js';
+import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, getOriginalDesign } from './store.js';
 import { setupApp, useFonts, photoToData, BASIC_GROUP } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
@@ -209,6 +209,8 @@ function accountNote() {
 }
 // ---------- 시작 ----------
 /** 내 그림들을 이 기기에서 다시 모은다. */
+// S.list 는 그림 전체가 아니라 가벼운 기록(카드: 이름 · 고친 때 · 첫 장, designs.js cardOf)이다. 그림이 많아도 첫 화면이 메모리를 조금만 쓴다.
+// 그림을 열거나 복사하거나 올릴 때는 그 그림만 이 기기에서 다시 읽는다(getDesign).
 async function refresh() {
   const resume = S.phase === 'boot' && resumeOpen ? readOpen() : null;
   const copyAt = S.phase === 'boot' && copyLink ? copyParam() : '';
@@ -217,7 +219,7 @@ async function refresh() {
   render();
   if (S.phase === 'boot') { await recoverDrafts(); await loadFileFonts(); }
   try {
-    S.list = await listDesigns();
+    S.list = await listCards();
     S.error = '';
     // 이 기기에 없는 그림(다른 기기에서 지운 그림)의 버전 기록을 치운다. 읽지 못한 그림(listDesignIssues)의 기록은 둔다.
     if (S.phase === 'boot') pruneHistory([...S.list.map((r) => r.id), ...listDesignIssues().map((x) => x.id)]).catch((error) => console.warn(error));
@@ -229,16 +231,18 @@ async function refresh() {
   S.phase = 'home';
   // 복사 링크로 열었으면 그 자료를 이 브라우저에 사본으로 받아 바로 연다.
   // 여는 화면을 오래 붙잡지 않게 첫 화면을 먼저 그리고, 받는 동안은 따로 진행 화면을 띄운다.
-  if (copyAt) { render(); syncAccount(); openCopyLink(copyAt).catch((error) => console.warn(error)); return; }
+  // 방금 읽은 목록을 계정 맞추기가 그대로 쓴다(이 기기의 그림을 또 한 번 다 읽지 않게).
+  const fresh = S.error ? null : S.list;
+  if (copyAt) { render(); syncAccount({ fresh }); openCopyLink(copyAt).catch((error) => console.warn(error)); return; }
   // 같이 고치기 링크(?co=코드): 첫 화면을 그린 뒤 이름을 묻고 들어간다(시작한 사람의 그림을 이 기기에 사본으로 받아 함께 고친다).
-  if (coAt) { render(); syncAccount(); joinCo(coAt).catch((error) => console.warn(error)); return; }
+  if (coAt) { render(); syncAccount({ fresh }); joinCo(coAt).catch((error) => console.warn(error)); return; }
   // 새로 고침하기 전에 꾸미던 그림이 있으면 첫 화면을 거치지 않고 그 그림 · 그 장을 다시 연다.
-  const again = resume && S.list.find((r) => r.id === resume.id);
+  const again = resume && S.list.some((r) => r.id === resume.id) ? await getDesign(resume.id).catch((error) => { console.warn(error); return null; }) : null;
   if (again && !S.open) {
     try {
       openDesign(again, false);
       if (Number.isSafeInteger(resume.at) && resume.at > 0 && resume.at < S.open.slides.length) goSlide(S.open, resume.at);
-      syncAccount();
+      syncAccount({ fresh });
       return;
     } catch (ex) {
       console.warn(ex);
@@ -247,7 +251,7 @@ async function refresh() {
   }
   refreshHomeLinks(true);
   render();
-  syncAccount();
+  syncAccount({ fresh });
 }
 function refreshHomeLinks(force=false){
   if(!linkManagerAction?.refresh)return;
@@ -258,7 +262,8 @@ function refreshHomeLinks(force=false){
 // quiet: 새로 고침 없이 다시 맞출 때(resync). 받을 것이 생기기 전에는 '맞추는 중' 표시도, 첫 화면 다시 그리기도 하지 않고, 못 맞췄어도 표시를 바꾸지 않는다.
 let syncing = null, syncedAt = 0;
 function syncAccount(options) { return syncing ||= syncAccountNow(options).finally(() => { syncing = null; syncedAt = Date.now(); }); }
-async function syncAccountNow({ quiet = false } = {}) {
+// fresh: 방금 읽은 이 기기의 목록(카드). 있으면 다시 읽지 않고 그것으로 맞춘다.
+async function syncAccountNow({ quiet = false, fresh = null } = {}) {
   if (S.error) return;
   if (!sync) { await shareFileDecks(); return; }
   const was = S.account;
@@ -282,10 +287,14 @@ async function syncAccountNow({ quiet = false } = {}) {
     if (!same && !S.open && S.phase === 'home') render();
   };
   try {
-    const out = await mergeAccount(sync, { list: listDesigns, put: putDesign, remove: removeDesign, got, cloud });
+    // 이 기기의 그림은 카드로만 견준다. 계정에 올릴 그림은 그때 하나씩 읽고(get), 받은 그림은 받는 대로 목록에 더한다(got).
+    // 다른 기기에서 지워 이 기기에서도 지운 그림은 목록에서 뺀다. 그래서 맞춘 뒤에 이 기기의 그림을 다시 다 읽지 않는다.
+    const gone = new Set();
+    const remove = async (id) => { await removeDesign(id); gone.add(id); };
+    const out = await mergeAccount(sync, { list: async () => fresh || listCards(), get: getDesign, put: putDesign, remove, got, cloud });
     changed = (out?.got || 0) + (out?.removed || 0) > 0;
     S.account = 'ok';
-    if (!S.open && (!quiet || changed)) S.list = await listDesigns();
+    if (gone.size && S.list) S.list = S.list.filter((r) => !gone.has(r.id));
   } catch (ex) {
     console.warn(ex);
     S.account = quiet && S.account !== 'syncing' ? was : 'bad';
@@ -314,6 +323,7 @@ function pushed(id, ok) {
 /** 목록의 그 그림을 새 기록으로 바꿔 끼운다(없으면 맨 앞에 더한다). */
 function upsert(record) {
   if (!S.list) return;
+  record = cardOf(record);
   const at = S.list.findIndex((r) => r.id === record.id);
   if (at >= 0) S.list[at] = record; else S.list.unshift(record);
   S.list = sortRecords(S.list);
@@ -662,7 +672,7 @@ function render() {
     void listAiTasks(prefix).then(rows=>{if(!hero.isConnected)return;
       const jobs=el('section',{class:'onba-ai-home','aria-label':'AI-G 제작 중인 발표'});
       for(const {key,task} of rows){const id=key.slice(prefix.length,-5),record=S.list?.find(r=>r.id===id);if(!record)continue;
-        jobs.append(el('button',{class:'btn',type:'button',onClick:()=>{if(!S.open)openDesign(record,false);}},`${task.state==='ready'?'AI-G 결과 확인':'AI-G 작업 이어보기'} · ${record.name||'새 발표'}`));
+        jobs.append(el('button',{class:'btn',type:'button',onClick:()=>{void openEntry(record);}},`${task.state==='ready'?'AI-G 결과 확인':'AI-G 작업 이어보기'} · ${record.name||'새 발표'}`));
       }if(jobs.childElementCount)hero.append(jobs);
     }).catch(()=>{});
   }
@@ -709,12 +719,12 @@ function itemCard(record) {
   const copy = el('button', { class: 'btn small', type: 'button', disabled: homeEntries(S.list || [], groupsKnown).length >= MAX_DESIGNS, onClick: async () => {
     copy.disabled = true;
     try {
-      const made = await putDesign({ ...copyRecord(await getDesign(record.id) || record), updatedAt: Date.now() });
+      const made = await putDesign({ ...copyRecord(await getDesign(record.id)), updatedAt: Date.now() });
       upsert(made); if (accountFor(made)) pusher.queue(made); render();
     } catch (ex) { toast(`복사하지 못했어요 (${ex.code || '저장소 오류'}).`); copy.disabled = false; }
   } }, '복사');
   const busy = (on) => { for (const b of [edit, del, card.querySelector('.cv-thumb')]) if (b) b.disabled = on; };
-  const pages = record.slides.length;
+  const pages = pagesOf(record);
   const card = el('article', { class: 'cv-item', dataset: { id: record.id } },
     el('button', { class: 'cv-thumb', type: 'button', 'aria-label': `${record.name} 열기`, onClick: () => open(edit) }, thumb(record),
       pages > 1 ? el('span', { class: 'cv-pages', text: `${pages}장` }) : null),
@@ -1007,7 +1017,7 @@ function cloudCard(entry) {
     finally { taking.delete(entry.key); }
     // 받은 것은 이 기기의 목록으로 옮긴다(일부만 받았으면 못 받은 파트만 계정 칸으로 남는다). 그사이 다른 그림을 꾸미고 있어도 목록에는 넣어 둔다.
     try {
-      const stored = new Map((await listDesigns()).map((r) => [r.id, r])), got = new Set();
+      const stored = new Map((await listCards()).map((r) => [r.id, r])), got = new Set();
       for (const r of rows) if (stored.has(r.id)) { upsert(stored.get(r.id)); got.add(r.id); }
       S.cloud = S.cloud.filter((r) => !got.has(r.id));
     } catch (ex) { console.warn(ex); }
@@ -1052,17 +1062,23 @@ async function dropRecord(record) {
     return false;
   }
   if (S.list) S.list = S.list.filter((r) => r.id !== record.id);
-  tidyVideos(record.id, [], deckVideos(record.slides));      // 그 그림에 딸린 영상 파일도 이 기기에서 지운다
-  tidyVoices(record.id, [], deckVoices(record.slides));      // 녹음 파일도
+  tidyVideos(record.id, [], videosOf(record));      // 그 그림에 딸린 영상 파일도 이 기기에서 지운다
+  tidyVoices(record.id, [], voicesOf(record));      // 녹음 파일도
   dropHistory(record.id).catch((error) => console.warn(error));   // 그 그림의 버전 기록도
   return true;
 }
-// 목록의 그림을 연다. 이 기기에 저장된 가장 새것을 읽는다(읽지 못하면 목록이 기억하는 것).
+// 목록의 그림을 연다. 이 기기에 저장된 가장 새것을 읽는다. 목록은 첫 장만 든 카드라 그것으로는 열 수 없다:
+// 읽지 못했으면(다른 창에서 지운 그림) 알리고 목록을 다시 모은다. 그림 전체를 받았으면(방금 저장한 것) 그것을 연다.
 async function openEntry(entry, btn) {
   if (S.open || moving) return;
   if (btn) btn.disabled = true;      // 계정에서 방금 받은 그림은 거르기에 가려 칸이 없을 수 있다(cloudCard)
-  let record = entry;
-  try { record = (await getDesign(entry.id)) || entry; } catch (ex) { console.warn(ex); toast(`열지 못했어요 (${ex.code || '저장소 오류'}). 원본은 그대로 남아 있어요.`); if (btn) btn.disabled = false; return; }
+  let record = null;
+  try { record = (await getDesign(entry.id)) || (isCard(entry) ? null : entry); } catch (ex) { console.warn(ex); toast(`열지 못했어요 (${ex.code || '저장소 오류'}). 원본은 그대로 남아 있어요.`); if (btn) btn.disabled = false; return; }
+  if (!record) {
+    toast('이 그림이 이 기기에 없어요. 목록을 다시 불러올게요.', 4000);
+    if (!S.open && S.phase === 'home') refresh();
+    return;
+  }
   const ready = () => !S.open && S.phase === 'home';
   if (!ready()) return;
   upsert(record);
@@ -1707,11 +1723,14 @@ async function loadMaterialNavigation(O) {
 // 원본이 없는 기기의 PPT: 보기 · 고치기 · 발표는 모든 쪽으로 하고, 쪽 차례 바꾸기 · 활동 결과처럼 전체 자료에 고정 저장하는 일만 막는다.
 const LOOSE_NOTE='다른 기기에서 가져온 PPT라 이 기기에는 원본이 없어요. 모든 쪽을 보고 고칠 수 있어요(계정에 저장돼요). 쪽 차례 바꾸기 · 전체 자료 저장은 처음 기기에서 계정에 백업한 뒤 "내 클라우드"에서 열면 할 수 있어요.';
 async function looseDeck(O){
-  const list=await listDesigns(),entry=homeEntries(list,homeGroups(list)).find(e=>e.deck&&e.records.some(r=>r.id===O.record.id));
+  const list=await listCards(),entry=homeEntries(list,homeGroups(list)).find(e=>e.deck&&e.records.some(r=>r.id===O.record.id));
   if(!entry||entry.records.length<2)return null;
+  // 목록은 카드다: 이 묶음의 다른 파트만 이 기기에서 통째로 읽는다. 그사이 사라진 파트가 있으면 묶지 않는다.
+  const parts=[];
+  for(const r of entry.records){const whole=r.id===O.record.id?r:await getDesign(r.id);if(!whole)return null;parts.push(whole);}
   // 온바탕 파일로 연 PPT: 첫 기기의 쪽 차례를 쓰고, 쪽 차례 바꾸기도 이 기기에 적어 둔다(fileDeck).
   const file=fileDecks(list).find(d=>d.documents.includes(O.record.id)&&entry.records.every(r=>d.documents.includes(r.id)));
-  return {title:entry.name,documents:entry.records.map(r=>migrateRecord(r.id===O.record.id?{...O.record,slides:currentSlides(O)}:r)),materialRef:null,loose:true,...(file?{fileDeck:file.id,...(Array.isArray(file.pageOrder)?{pageOrder:file.pageOrder}:{})}:{})};
+  return {title:entry.name,documents:parts.map(r=>migrateRecord(r.id===O.record.id?{...O.record,slides:currentSlides(O)}:r)),materialRef:null,loose:true,...(file?{fileDeck:file.id,...(Array.isArray(file.pageOrder)?{pageOrder:file.pageOrder}:{})}:{})};
 }
 const LOOSE_PUBLIC='여러 파트로 나뉜 PPT라 쪽 차례 바꾸기는 한 파트 안에서만 돼요. 모든 쪽을 보고 고치는 것은 그대로 할 수 있어요.';
 const looseBlock=O=>{if(O.materialDeck?.loose){toast(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC,6500);return true;}return false;};
@@ -3504,8 +3523,8 @@ async function tidyVoices(designId, slides, more = []) {
   try {
     const files = await listVoices();
     if (!files.some((f) => f.design === designId) && !more.length) return;
-    const others = [...(await listDesigns()), ...(S.list || [])].filter((r) => r.id !== designId);
-    const gone = unusedVideos(files, designId, [...deckVoices(slides), ...others.flatMap((r) => deckVoices(r.slides))], more);
+    const others = [...(await listCards()), ...(S.list || [])].filter((r) => r.id !== designId);
+    const gone = unusedVideos(files, designId, [...deckVoices(slides), ...others.flatMap(voicesOf)], more);
     if (gone.length) await removeVoices(gone);
   } catch (ex) {
     console.warn(ex);
@@ -3515,8 +3534,8 @@ async function tidyVideos(designId, slides, more = []) {
   try {
     const files = await listVideos();
     if (!files.some((f) => f.design === designId) && !more.length) return;
-    const others = [...(await listDesigns()), ...(S.list || [])].filter((r) => r.id !== designId);
-    const gone = unusedVideos(files, designId, [...deckVideos(slides), ...others.flatMap((r) => deckVideos(r.slides))], more);
+    const others = [...(await listCards()), ...(S.list || [])].filter((r) => r.id !== designId);
+    const gone = unusedVideos(files, designId, [...deckVideos(slides), ...others.flatMap(videosOf)], more);
     if (!gone.length) return;
     await removeVideos(gone);
     for (const key of gone) dropScene(key);
@@ -3615,7 +3634,7 @@ async function importFromEditor(O) {
     }
     if (!await leaveEditor(O, { requireSaved: true })) throw new Error('EDITOR_SAVE_FAILED');
     left = true;
-    try { S.list = await listDesigns(); } catch { upsert(saved); }
+    try { S.list = await listCards(); } catch { upsert(saved); }
     S.phase = 'home'; render();
     await importAction.open(context);
   } catch (error) {
@@ -3663,9 +3682,10 @@ function copyParam() {
 async function openCopyLink(code) {
   const kit = await import('./copy-link.js');
   if (code === 'bad') { toast('링크 주소가 잘렸어요. 받은 링크를 통째로 다시 열어 주세요.', 6000); return false; }
-  const kept = kit.takenCopy(code).map((id) => S.list.find((r) => r.id === id)).filter(Boolean);
-  if (kept.length) {
-    try { openDesign(kept[0], false); toast('전에 이 링크로 받은 사본을 열었어요. 고친 것은 이 브라우저에 그대로 있어요. 새로 받으려면 내 그림에서 이 사본을 지우고 링크를 다시 열어요.', 7000); return true; }
+  const keptId = kit.takenCopy(code).find((id) => S.list.some((r) => r.id === id));
+  const kept = keptId ? await getDesign(keptId).catch((error) => { console.warn(error); return null; }) : null;
+  if (kept) {
+    try { openDesign(kept, false); toast('전에 이 링크로 받은 사본을 열었어요. 고친 것은 이 브라우저에 그대로 있어요. 새로 받으려면 내 그림에서 이 사본을 지우고 링크를 다시 열어요.', 7000); return true; }
     catch (error) { console.warn(error); }
   }
   render();
@@ -3680,10 +3700,11 @@ async function openCopyLink(code) {
     loading.update({ detail: '이 브라우저에 저장하고 있어요' });
     const { records, dropped } = await kit.placeVideos(kit.copyRecords(got.records), got.videos, saveVideo);
     if (!records.length) throw Error('copy_empty');
-    for (const record of records) await putDesign(record);
+    const saved = [];
+    for (const record of records) saved.push(await putDesign(record));
     kit.rememberCopy(code, records.map((r) => r.id));
-    S.list = await listDesigns();
-    const first = S.list.find((r) => r.id === records[0].id) || records[0];
+    S.list = await listCards();
+    const first = saved[0];
     app.inert = wasInert;
     if (!S.open) openDesign(first, false);
     const pages = records.reduce((n, r) => n + r.slides.length, 0);
@@ -3806,7 +3827,7 @@ async function coOpen(ctx, code, state, info) {
   const slides = state.slides.map(coSlide).filter((d) => d.id).slice(0, MAX_SLIDES);
   if (!slides.length) throw Error('받은 그림이 비어 있어요.');
   const keptId = coJoined(code);
-  const kept = keptId ? S.list?.find((r) => r.id === keptId) || await getDesign(keptId).catch(() => null) : null;
+  const kept = keptId ? await getDesign(keptId).catch(() => null) : null;
   if (!kept && homeEntries(S.list || [], homeGroups(S.list || [])).length >= MAX_DESIGNS) throw Error(`이 브라우저에는 그림을 ${MAX_DESIGNS}개까지 둘 수 있어요. 안 쓰는 그림을 지우고 링크를 다시 열어 주세요.`);
   const fresh = kept ? migrateRecord(kept) : newRecord('16:9');
   const title = Array.from(`(같이 고치기) ${String(info.name || '').trim() || '그림'}`).slice(0, MAX_NAME).join('');
@@ -3815,10 +3836,9 @@ async function coOpen(ctx, code, state, info) {
   let record;
   try { record = /^\d{1,9}:\d{1,9}$/.test(String(state.ratio)) ? migrateRecord({ ...draft, ratio: state.ratio, size: state.size }) : migrateRecord(draft); }
   catch { record = migrateRecord(draft); }
-  await putDesign(record);
+  const saved = await putDesign(record);
   coJoined(code, record.id);
-  try { S.list = await listDesigns(); } catch { /* 목록은 다음에 다시 읽는다 */ }
-  const saved = S.list?.find((r) => r.id === record.id) || record;
+  try { S.list = await listCards(); } catch { /* 목록은 다음에 다시 읽는다 */ }
   if (S.open) await leaveEditor(S.open);
   openDesign(saved, false);
   const O = S.open;
@@ -4341,8 +4361,8 @@ async function closeDesign(O, btn = null) {
   }
   if (btn) btn.disabled = true;
   await leaveEditor(O);
-  // 이 기기의 그림 목록은 다시 읽는다(싸다).
-  try { S.list = await listDesigns(); } catch { /* 저장소를 못 쓰는 창: 기억하고 있는 목록을 그대로 쓴다 */ }
+  // 이 기기의 그림 목록은 다시 읽는다(그림을 하나씩 읽어 카드로 줄인다).
+  try { S.list = await listCards(); } catch { /* 저장소를 못 쓰는 창: 기억하고 있는 목록을 그대로 쓴다 */ }
   // 꾸미는 중이라 계정 맞추기 때 건너뛴 묶음 올리기를 마저 한다(shareFileDecks). 대개 할 것이 없어 곧 끝난다.
   void shareFileDecks();
   // 꾸미던 그림이 작아지면서 목록의 그 그림 자리로 돌아간다(저장되지 않은 빈 그림이면 그냥 사라진다).
@@ -4885,7 +4905,7 @@ async function openOnbatangFile(file) {
   catch (error) { console.warn(error); loading.node.remove(); app.inert = wasInert; toast(FILE_ERRORS[error?.code] || '온바탕 파일을 열지 못했어요. 다시 해 주세요.', 7000); return false; }
   loading.node.remove(); app.inert = wasInert;
   try {
-    const list = S.list || await listDesigns(), here = new Set(list.map((r) => r.id));
+    const list = S.list || await listCards(), here = new Set(list.map((r) => r.id));
     const clash = got.records.filter((r) => here.has(r.id)).length;
     const title = got.deck?.title || got.title || got.records[0].name;
     if (clash) {
@@ -4918,10 +4938,10 @@ async function openOnbatangFile(file) {
       if (accountFor(saved)) pusher.queue(saved);
     }
     if (deck) keepFileDeck(deck);
-    S.list = await listDesigns();
+    S.list = await listCards();
     loading.node.remove(); app.inert = wasInert;
     if (S.open) return true;
-    openDesign(S.list.find((r) => r.id === made[0].id) || made[0], false);
+    openDesign(made[0], false);
     const pages = made.reduce((n, r) => n + r.slides.length, 0);
     toast(`'${title}' ${pages}쪽을 고친 그대로 열었어요${got.videos.length ? `(바탕 영상 ${got.videos.length}개 포함)` : ''}.`, 6000);
     return true;
@@ -5014,7 +5034,7 @@ async function openPresentationMaker(O=null,mode='ai') {
  try {
   await presentationAction.open({mode,html:O?.editor.getDesign().web?.html||'',onCreate:async({html,title})=>{
    if(namespace!==storageName())throw Error('보관함이 바뀌었어요. 다시 열어주세요.');
-   const all=await listDesigns();if(homeEntries(all,homeGroups(all)).length>=MAX_DESIGNS)throw Error('보관함이 가득 찼어요. 공간을 비운 뒤 다시 저장해주세요.');
+   const all=await listCards();if(homeEntries(all,homeGroups(all)).length>=MAX_DESIGNS)throw Error('보관함이 가득 찼어요. 공간을 비운 뒤 다시 저장해주세요.');
    const {readHtmlFile}=await import('./html-import.js');
    const record=await readHtmlFile(new File([html],(String(title||'AI 발표').replace(/[\\/:*?"<>|]/g,'').slice(0,80)||'AI 발표')+'.html',{type:'text/html'}));
    if(namespace!==storageName())throw Error('보관함이 바뀌었어요. 다시 열어주세요.');
@@ -5040,7 +5060,7 @@ async function importHtml(file) {
     const record = await readHtmlFile(file);
     const saved = await putDesign(record); upsert(saved);
     if (accountFor(saved)) pusher.queue(saved);
-    S.list = await listDesigns();
+    S.list = await listCards();
     app.inert = wasInert; loading.node.remove();
     if (!S.open) openDesign(saved, false);
     toast('HTML을 열었어요. 바로 조작하고, 위의 ‘글 수정’에서 글과 글꼴·굵기·크기·색깔을 바꿀 수 있어요.', 4500);
@@ -5115,11 +5135,12 @@ async function importPdf(file) {
     }
     loading.update({ detail: '이 브라우저에 저장하고 있어요', completed: choice.pages.length, total: choice.pages.length });
     const records = kit.pdfRecords({ filename: file.name, pages, notes: choice.notes, now: Date.now() });
-    for (const record of records) { const saved = await putDesign(record); upsert(saved); if (accountFor(saved)) pusher.queue(saved); }
-    S.list = await listDesigns();
+    const made = [];
+    for (const record of records) { const saved = await putDesign(record); made.push(saved); upsert(saved); if (accountFor(saved)) pusher.queue(saved); }
+    S.list = await listCards();
     busy(false);
     if (S.open) return true;
-    openDesign(S.list.find((r) => r.id === records[0].id) || records[0], false);
+    openDesign(made[0], false);
     toast(`PDF ${pages.length}쪽을 가져왔어요${records.length > 1 ? `(파트 ${records.length}개)` : ''}. 쪽 그림은 잠겨 있어 위에 글 · 펜을 얹을 수 있어요.`, 6500);
     return true;
   } catch (error) {

@@ -12,6 +12,8 @@
 // 목록 먼저: pull 은 { listed: true } 를 받는다. 이것을 아는 곳은 이 기기에 없는 그림의 내용을 받지 않고
 // listed: [{ id, updatedAt, name, ratio?, size?, source?, fileDeck? }] 로 이름표와 이름만 준다(내용은 load 가 받는다).
 // 그러면 첫 화면은 목록부터 보여 주고, 고른 그림만 내려받는다. 모르는 곳은 예전처럼 records 만 주고, 그때는 모두 받는다.
+// pull 은 { local } 로 이 기기의 목록도 받는다(store.list 가 준 것 그대로). 이 기기의 그림과 견줘 받을 것을 정하는 곳은
+// 이것을 쓰면 이 기기의 그림을 한 번 더 읽지 않아도 된다.
 import { cleanRecord, isDesignId } from './designs.js';
 
 /** A host may keep imported local materials out of an existing account store.
@@ -42,12 +44,17 @@ export async function eachAtOnce(items, limit, work) {
  * - 이 기기에만 있거나 이 기기 쪽이 더 새것 → 계정에 올린다
  * - 다른 기기에서 지운 그림 → 그 뒤에 이 기기에서 고친 것이 아니면 이 기기에서도 지운다
  * - 계정이 목록으로만 알려 준 그림(listed)이 이 기기에 없으면 → 받지 않는다. 고를 때 takeListed 로 받는다
- * store: { list(), put(record), remove(id), got?(그림, 받은 수, 받을 수), cloud?(목록 기록들) } (이 기기의 저장소).
+ * store: { list(), get?(id), put(record), remove(id), got?(그림, 받은 수, 받을 수), cloud?(목록 기록들) } (이 기기의 저장소).
+ *   list 는 그림 전체가 아니라 가벼운 기록(이름표 · 고친 때 · 이름 …, designs.js cardOf)을 줘도 된다. 그때는 get 이 있어야 한다:
+ *   계정에 올릴 그림은 올리기 직전에 get 으로 하나씩 읽는다(모든 그림을 한꺼번에 들고 있지 않게).
  * 돌려주는 것: { got, sent, removed } 개수. 받지 않고 둔 목록 기록이 있으면 cloud 로 함께 준다.
  */
 export async function mergeAccount(sync, store) {
-  const pulled = await sync.pull({ listed: true });
+  // 이 기기의 목록은 한 번만 읽어 계정에도 넘겨 준다(그림이 많으면 읽는 데 오래 걸린다).
   const local = await store.list();
+  const pulled = await sync.pull({ listed: true, local });
+  // 목록을 읽은 뒤에 이 기기에서 고쳤을 수 있다. 지우거나 덮어쓰기 직전에는 그 그림을 다시 읽어 고친 때를 확인한다(get 이 있을 때).
+  const now = async (id, here) => (store.get ? await store.get(id) : here);
   const localOnly = new Set(local.filter(r => !syncsRecord(sync, r)).map(r => r.id));
   const takes = (r) => r && isDesignId(r.id) && Number.isFinite(r.updatedAt) && !localOnly.has(r.id) && syncsRecord(sync, r);
   const full = (Array.isArray(pulled?.records) ? pulled.records : []).filter(takes);
@@ -62,6 +69,8 @@ export async function mergeAccount(sync, store) {
   for (const [id, at] of deleted) {
     const here = mine.get(id);
     if (here && here.updatedAt <= at && !remote.some((r) => r.id === id)) {
+      const live = await now(id, here);
+      if (live && live.updatedAt > at) { mine.set(id, { id, updatedAt: live.updatedAt }); continue; }   // 그사이 고쳤다: 지우지 않고 아래에서 다시 올린다
       await store.remove(id);
       mine.delete(id);
       out.removed++;
@@ -80,14 +89,21 @@ export async function mergeAccount(sync, store) {
   if (wanted.length) store.got?.(null, 0, wanted.length);
   await eachAtOnce(wanted, PULL_AT_ONCE, async (r) => {
     const full = cleanRecord(sync.load ? await sync.load(r) : r);
+    // 받는 사이에 이 기기에서 더 늦게 고쳤으면 덮지 않는다(아래에서 이 기기의 것을 올린다).
+    const live = full && mine.has(r.id) ? await now(r.id, null) : null;
+    if (live && live.updatedAt >= r.updatedAt) { mine.set(r.id, { id: r.id, updatedAt: live.updatedAt }); store.got?.(null, ++done, wanted.length); return; }
     const saved = full ? await store.put(full) : null;
-    if (saved) { mine.set(r.id, saved); out.got++; }
+    // 받은 그림은 이름표와 고친 때만 기억한다(받은 그림들을 끝까지 통째로 들고 있지 않게).
+    if (saved) { mine.set(r.id, { id: saved.id, updatedAt: saved.updatedAt }); out.got++; }
     store.got?.(saved, ++done, wanted.length);
   });
   for (const here of mine.values()) {
     const r = there.get(here.id);
     if (!r || here.updatedAt > r.updatedAt) {
-      await sync.push(here);
+      // 올릴 그림은 이 기기에 저장된 것을 지금 읽는다. 그사이 지워졌으면 건너뛴다.
+      const whole = store.get ? await store.get(here.id) : here;
+      if (!whole) continue;
+      await sync.push(whole);
       out.sent++;
     }
   }

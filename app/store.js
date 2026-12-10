@@ -1,6 +1,6 @@
 // 미니캔의 그림들을 이 기기(브라우저의 IndexedDB)에 저장한다. 서버로는 아무것도 보내지 않는다.
 // 저장소의 이름은 미니캔을 들여 쓰는 곳이 정할 수 있다(setStorageName). 영상 파일(videos.js)은 그 이름 뒤에 '-videos' 를 붙인 저장소에 둔다.
-import { migrateRecord, sortRecords, DocumentError } from './designs.js';
+import { migrateRecord, sortRecords, cardOf, DocumentError } from './designs.js';
 
 let NAME = 'minican';
 let dbJob = null;
@@ -80,6 +80,29 @@ export async function listDesigns() {
     }
   }
   return sortRecords(records);
+}
+/**
+ * 이 기기의 그림들을 가벼운 기록(카드, designs.js cardOf)으로 돌려준다(최근에 고친 것부터). 첫 화면과 계정 맞추기가 쓴다.
+ * 그림을 한 번에 하나씩만 읽어 카드로 줄인다. 한꺼번에 읽으면(listDesigns) 모든 장의 사진과 올린 HTML 원본까지 메모리에 올라,
+ * 그림이 많은 기기에서는 기가 단위로 차고 아이폰은 그 전에 탭이 죽었다. 그림 전체가 필요하면 getDesign 으로 하나만 읽는다.
+ * 모양이 이상한 것 · 읽을 수 없는 것은 listDesigns 처럼 빼고 listDesignIssues 에 남긴다.
+ */
+export async function listCards() {
+  const found = [], cards = [];
+  for (const key of await read((s) => s.getAllKeys())) {
+    let raw;
+    try { raw = await read((s) => s.get(key)); }
+    catch (one) { if (!lostFile(one)) throw one; found.push({ id: String(key), name: '', code: 'unreadable' }); continue; }
+    if (raw === undefined) continue;          // 읽는 사이에 지워진 그림
+    if (raw?.id && raw.schemaVersion === undefined) legacy.add(raw.id);
+    try { cards.push(cardOf(migrateRecord(raw))); }
+    catch (error) {
+      if (!(error instanceof DocumentError)) throw error;
+      found.push({ id: raw?.id, name: raw?.name, code: error.code, path: error.path });
+    }
+  }
+  issues = found;
+  return sortRecords(cards);
 }
 /** 그림 하나(없으면 null). */
 export async function getDesign(id) {

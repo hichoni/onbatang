@@ -97,7 +97,7 @@ test('앱은 sync 가 있으면 저장 뒤에 계정으로 올리고, 지울 때
   const app = readFileSync(new URL('../app/app.js', import.meta.url), 'utf8');
   assert.match(app, /if \(accountFor\(kept\)\) pusher\.queue\(kept\);/);
   assert.match(app, /if \(pusher\) pusher\.cancel\(record\.id\);\n\s+if \(sync && syncsRecord\(sync, record\)\) sync\.drop\(record\.id\)/);
-  assert.match(app, /render\(\);\n  syncAccount\(\);\n\}/);
+  assert.match(app, /render\(\);\n  syncAccount\(\{ fresh \}\);\n\}/);
   assert.match(app, /\['pull', 'push', 'drop'\]\.every/);
 });
 
