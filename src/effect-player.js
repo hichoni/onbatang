@@ -4,6 +4,16 @@ import {cinemaEnd} from './cinema-layout.js';
 import { mountMotionStudy } from './motion-study.js';
 import {mountCinemaSteps,cinemaStepState,cinemaStepPreview} from './cinema-step-player.js';
 
+// 열려 있는 판(구절 공개 · 질문 판)의 자리: [그 장의 여는 것 가운데 몇 번째, 단계]. 없으면 null.
+export const OPEN_PANEL = '[data-cinema-steps]:not([inert]),[data-question-panel]:not([inert])';
+export const panelOpeners = (card) => [...card.querySelectorAll('[data-effect-trigger][aria-expanded]')];
+export function panelMark(card) {
+  const panel = card?.querySelector(OPEN_PANEL);
+  if (!panel) return null;
+  const opener = panelOpeners(card).findIndex((n) => n.getAttribute('aria-expanded') === 'true'), step = Number(panel.dataset.step);
+  return opener >= 0 && Number.isSafeInteger(step) ? [opener, step] : null;
+}
+
 const cinemaPreviews=new WeakMap();
 export function cinemaRemoteState(stage){
   const panel=stage?.querySelector('[data-cinema-steps]:not([inert])');

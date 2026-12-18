@@ -7,7 +7,7 @@ import { liveBackdrops, leaveLooks } from '../src/live.js';
 import { playDesign, playTransition, morphs } from '../src/motion.js';
 import { scenePlayer } from '../src/scene.js';
 import { cleanDesign } from '../src/model.js';
-import { stepOpenQuestion } from '../src/effect-player.js';
+import { stepOpenQuestion, OPEN_PANEL, panelOpeners, panelMark } from '../src/effect-player.js';
 import { connectHtmlPresentation } from '../src/html-presentation.js';
 
 /**
@@ -66,22 +66,13 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     tubes.get(card)?.forEach((p) => p.destroy()); tubes.delete(card);
     card.remove();
   };
-  // 열려 있는 판(구절 공개 · 질문 판)의 자리: [그 장의 여는 것 가운데 몇 번째, 단계]. 없으면 null.
-  const PANEL = '[data-cinema-steps]:not([inert]),[data-question-panel]:not([inert])';
-  const openers = (card) => [...card.querySelectorAll('[data-effect-trigger][aria-expanded]')];
-  const panelMark = (card) => {
-    const panel = card?.querySelector(PANEL);
-    if (!panel) return null;
-    const opener = openers(card).findIndex((n) => n.getAttribute('aria-expanded') === 'true'), step = Number(panel.dataset.step);
-    return opener >= 0 && Number.isSafeInteger(step) ? [opener, step] : null;
-  };
   // 판을 그 자리로: 다른 판이면 그 여는 것을 누르고, 단계가 같아질 때까지 판의 단추를 누른다(재생 중인 구절은 먼저 완성된다).
   const panelSeek = (card, want) => {
     const have = panelMark(card);
-    if (!want) { if (have) card.querySelector(PANEL).querySelector('.cs-close,[data-question-close]')?.click(); return; }
-    if (!have || have[0] !== want[0]) { const opener = openers(card)[want[0]]; if (!opener) return; opener.click(); }
+    if (!want) { if (have) card.querySelector(OPEN_PANEL).querySelector('.cs-close,[data-question-close]')?.click(); return; }
+    if (!have || have[0] !== want[0]) { const opener = panelOpeners(card)[want[0]]; if (!opener) return; opener.click(); }
     for (let tries = 0; tries < 420; tries++) {
-      const panel = card.querySelector(PANEL), step = Number(panel?.dataset.step);
+      const panel = card.querySelector(OPEN_PANEL), step = Number(panel?.dataset.step);
       if (!panel || !Number.isSafeInteger(step) || step === want[1]) return;
       // 질문 판은 마지막 단계에서 "다음"이 처음으로 돌아간다: 거기서 멈춘다.
       if (step < want[1] && panel.dataset.last === 'true') return;
