@@ -10,6 +10,8 @@ import {resolve, extname, sep} from 'node:path';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
+// MINICAN_BROWSER=webkit 이면 Playwright WebKit 으로 돈다(그 밖에는 Chromium 채널).
+const onWebkit = process.env.MINICAN_BROWSER === 'webkit';
 const slides = [
   {id: 'pfollow001', bg: '#ffffff', items: [{id: 'efollow001', t: 'text', text: '첫 장', x: 50, y: 50, w: 60, size: 8}]},
   {id: 'pfollow002', bg: '#ffffff', items: [
@@ -53,14 +55,18 @@ if(query.get('more')){
     {id:'pfollowlast1',bg:'#ffffff',items:[{id:'efollowlast1',t:'text',text:'마지막 장',x:50,y:50,w:60,size:8}]}];
 }
 await putDesign(record);
-window.follow={opened:[],updates:0,shown:0,hidden:0,closed:[],ctx:null,asked:[]};
-window.remote={hidden:0};
+window.follow={opened:[],updates:0,shown:0,hidden:0,closed:[],ctx:null,asked:[],visible:false};
+window.remote={opened:0,hidden:0,visible:false};
+// late=remote|follow: 그 창은 window.release() 를 부를 때까지 열리는 중이다(호스트가 늦게 여는 것).
+const late=query.get('late'),wait=kind=>late===kind?new Promise(done=>{window.release=done;}):null;
 const showFollow={
   saved:id=>{window.follow.asked.push(id);return mode==='saved';},
   open:async ctx=>{window.follow.opened.push({designId:ctx.designId,title:ctx.title,quiet:ctx.quiet,buttonClass:ctx.buttonClass,records:typeof ctx.records,root:ctx.root.classList.contains('cv-show')});window.follow.ctx=ctx;
-    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;},hide:()=>{window.follow.hidden++;},close:arg=>{window.follow.closed.push(arg||null);}};},
+    await wait('follow');window.follow.visible=!ctx.quiet;
+    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;window.follow.visible=true;},hide:()=>{window.follow.hidden++;window.follow.visible=false;},close:arg=>{window.follow.closed.push(arg||null);window.follow.visible=false;}};},
 };
-const showRemote={open:async()=>({update(){},show(){},hide:()=>{window.remote.hidden++;},close(){}})};
+const showRemote={open:async()=>{window.remote.opened++;await wait('remote');window.remote.visible=true;
+  return {update(){},show(){window.remote.visible=true;},hide:()=>{window.remote.hidden++;window.remote.visible=false;},close(){window.remote.visible=false;}};}};
 await startMinican({storage:'follow-fixture',showRemote,...(mode==='plain'?{}:{showFollow})});
 // 같은 자료를 재생기로도 붙여 둔다: 발표 화면의 자리를 재생기에 넣어 같은 자리가 되는지 본다.
 const player=mountPlayer(document.querySelector('#mirror'),{slides:record.slides,aspect:16/9});
@@ -81,8 +87,8 @@ async function open(t, query = '') {
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => server.close(done)));
-  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required']});
+  const {chromium, webkit} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+  const browser = onWebkit ? await webkit.launch() : await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required']});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -223,6 +229,35 @@ test('one panel at a time, and the show closes follow without ending it', option
   assert.deepEqual(errors, []);
 });
 
+// 한 창이 늦게 열리는 동안 다른 단추를 누르면: 나중에 부른 창만 보이고, 늦게 열린 창은 숨은 채로 이어진다.
+test('a remote that opens late stays hidden behind follow pressed meanwhile', options, async t => {
+  const {page, errors, button} = await open(t, '?mode=follow&late=remote');
+  await page.locator('[data-show-remote]').click();
+  await page.waitForFunction(() => window.remote.opened === 1);
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1 && window.follow.visible);
+  await page.evaluate(() => window.release());
+  await page.waitForFunction(() => window.remote.hidden >= 1, null, {timeout: 3000}).catch(() => {});
+  assert.deepEqual(await page.evaluate(() => ({remote: window.remote.visible, follow: window.follow.visible})), {remote: false, follow: true});
+  assert.deepEqual(errors, []);
+});
+
+test('a follow that opens late stays hidden behind the remote pressed meanwhile', options, async t => {
+  const {page, errors, button} = await open(t, '?mode=follow&late=follow');
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  await page.locator('[data-show-remote]').click();
+  await page.waitForFunction(() => window.remote.opened === 1 && window.remote.visible);
+  await page.evaluate(() => window.release());
+  await page.waitForFunction(() => window.follow.hidden >= 1, null, {timeout: 3000}).catch(() => {});
+  assert.deepEqual(await page.evaluate(() => ({remote: window.remote.visible, follow: window.follow.visible})), {remote: true, follow: false});
+  // 함께 보기는 이어진다: 단추는 켜진 모양이고, 다시 누르면 함께 보기 창이 보이고 리모컨 창이 숨는다.
+  assert.match(await button.textContent(), /함께 보기 QR/);
+  await button.click();
+  assert.deepEqual(await page.evaluate(() => ({remote: window.remote.visible, follow: window.follow.visible})), {remote: false, follow: true});
+  assert.deepEqual(errors, []);
+});
+
 test('a saved session reopens quietly when the show starts', options, async t => {
   const {page, errors, recordId, button, follow} = await open(t, '?mode=saved');
   await page.waitForFunction(() => window.follow.opened.length === 1);
@@ -246,7 +281,8 @@ test('a one-slide HTML deck reports its scene', options, async t => {
   assert.deepEqual(errors, []);
 });
 
-test('a waiting background film and a question panel: the show and the player land on the same place', options, async t => {
+// 바탕 영상을 저절로 트는 것은 Chromium 의 --autoplay-policy 값에 기대고, 시험 영상은 vp8 이다: WebKit 에는 그 값이 없고 vp8 을 못 틀 수 있다.
+test('a waiting background film and a question panel: the show and the player land on the same place', {...options, skip: options.skip || (onWebkit && 'WebKit: no --autoplay-policy flag and the vp8 test film may not play')}, async t => {
   const {page, errors, count, button, sync, updates} = await open(t, '?mode=follow&more=1');
   await button.click();
   await page.waitForFunction(() => window.follow.opened.length === 1);

@@ -2840,13 +2840,16 @@ async function present(O) {
     else if (cmd.action === 'black') tools?.handle({ key: 'b', code: 'KeyB' });
     else if (cmd.action === 'state') tellRemote();
   };
+  // 마지막으로 부른 창('remote' · 'follow'): 늦게 열린 창은 이것이 자기가 아니면 숨은 채로 이어진다(창은 한 번에 하나만 보인다).
+  let front = '';
   const openRemote = async () => {
     if (!showRemote || closed) return;
+    front = 'remote';
     if (remote) { follow?.hide?.(); remote.show?.(); return; }   // 창은 한 번에 하나만 보인다(함께 보기 창은 숨길 뿐 이어진다)
     if (remoteJob) return;
     follow?.hide?.();
     warmRemotePreviews();
-    try { remoteJob = showRemote.open({ state: remoteState, command: remoteCommand, root: overlay }); remote = await remoteJob; if (closed) { remote?.close?.(); remote = null; } else tellRemote(); }
+    try { remoteJob = showRemote.open({ state: remoteState, command: remoteCommand, root: overlay }); remote = await remoteJob; if (closed) { remote?.close?.(); remote = null; } else { if (front !== 'remote') remote?.hide?.(); tellRemote(); } }
     catch (error) { toast(String(error?.message || '휴대폰 리모컨을 열지 못했어요.').slice(0, 200), 4500); }
     finally { remoteJob = null; }
   };
@@ -2877,6 +2880,7 @@ async function present(O) {
   // quiet: 발표를 시작할 때 저절로 다시 켜는 것(호스트가 창을 띄우지 않는다).
   const openFollow = async (quiet = false) => {
     if (!showFollow || closed) return;
+    if (!quiet) front = 'follow';
     if (follow) { remote?.hide?.(); follow.show?.(); return; }   // 창은 한 번에 하나만 보인다(리모컨 창은 숨길 뿐 이어진다)
     if (followJob) return;
     if (!quiet) remote?.hide?.();
@@ -2888,7 +2892,7 @@ async function present(O) {
         records: () => linkRecordsFromEditor(O), place: followPlace, root: overlay, quiet, buttonClass: 'cv-show-key', notify: (text) => toast(text, 4500), onEnd });
       mine = await followJob;
       if (closed) mine?.close?.({ keep: true });
-      else if (mine && !ended) { follow = mine; watchFollow(true); paintFollow(); tellFollow(); }
+      else if (mine && !ended) { if (front && front !== 'follow') mine.hide?.(); follow = mine; watchFollow(true); paintFollow(); tellFollow(); }
     } catch (error) { console.warn(error); if (!quiet && error?.message) toast(String(error.message).slice(0, 200), 4500); }
     finally { followJob = null; }
   };
