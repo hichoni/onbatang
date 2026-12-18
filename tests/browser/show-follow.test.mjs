@@ -1,0 +1,236 @@
+// Local-only browser contract for a host "함께 보기" (GBE-AI Lab 보기 링크로 참가자 휴대폰이 발표를 따라온다): startMinican({ showFollow }).
+// The show reports where it is in the same terms as the player's mark() (app/player.js): a mirror player seeks to the
+// reported place and must land on the same place. The bar gets 함께 보기 next to 휴대폰 리모컨; one host window at a time.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {resolve, extname, sep} from 'node:path';
+
+const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
+const slides = [
+  {id: 'pfollow001', bg: '#ffffff', items: [{id: 'efollow001', t: 'text', text: '첫 장', x: 50, y: 50, w: 60, size: 8}]},
+  {id: 'pfollow002', bg: '#ffffff', items: [
+    {id: 'efollow002', t: 'text', text: '둘째 장', x: 50, y: 25, w: 60, size: 8},
+    {id: 'efollow003', t: 'text', text: '하나', x: 50, y: 55, w: 60, size: 5, aw: true},
+    {id: 'efollow004', t: 'text', text: '둘', x: 50, y: 80, w: 60, size: 5, aw: true}]},
+  // 구절 공개(하나씩) + 눌러 나오는 글: tests/browser/player-seek.test.mjs 의 "panels" 장과 같다.
+  {id: 'pfollow003', bg: '#ffffff', items: [
+    {id: 'eseek00006', t: 'text', text: '점 관찰\n픽셀 연결\n그림 완성', x: 50, y: 40, w: 80, size: 5, color: '#24634e',
+      effect: {id: 'beatintro', reveal: 'step', when: 'press', sceneTracks: [{key: 'phrase1', start: 400, duration: 200}, {key: 'phrase2', start: 0, duration: 200}, {key: 'phrase3', start: 800, duration: 200}]}},
+    {id: 'eseek00007', t: 'text', text: '정답', x: 50, y: 85, w: 60, size: 5, aw: true}]},
+  {id: 'pfollow004', bg: '#ffffff', items: [{id: 'efollow005', t: 'text', text: '넷째 장', x: 50, y: 50, w: 60, size: 8}]},
+];
+// 장면 단위로 넘기는 한 장짜리 HTML 발표(tests/browser/html-deck-player.test.mjs 의 deck).
+const deck = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#123;color:#fff}</style><button id="advance">다음</button><p id="cue"></p><script>
+let index=0;const cues=Array.from({length:5},(_,i)=>({title:'장면 '+(i+1),notes:'원고 '+(i+1)+'\\n지금 말씀'}));
+function go(i){index=Math.max(0,Math.min(4,i));document.getElementById('cue').textContent=cues[index].title;dispatchEvent(new Event('onbatang:change'));}
+window.onbatangPresentation={getState:()=>({index,total:5,title:cues[index].title,notes:cues[index].notes,cues}),go};
+document.getElementById('advance').onclick=()=>go(index+1);
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){window.ownKeys=(window.ownKeys||0)+1;go(index+1);}});go(0);
+</script>`;
+const deckSlides = [{id: 'pfollowdeck1', web: {html: deck, filename: 'deck.html'}, items: []}];
+const json = value => JSON.stringify(value).replaceAll('</', '<\\/');
+const html = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/app.css"><link rel="stylesheet" href="/app/player.css"><body class="mc-app">
+<div id="mirror" style="position:fixed;left:0;top:0;width:320px;height:180px;overflow:hidden;z-index:-1;--ob-player-height:180px"></div><main id="app"></main><script type="module">
+import {startMinican,openSavedDesign} from '/app/app.js';import {newRecord} from '/app/designs.js';import {putDesign,setStorageName} from '/app/store.js';import {mountPlayer} from '/app/player.js';
+try{localStorage.setItem('onbatang-tour-seen-v1:editor','1');localStorage.setItem('onbatang-tour-seen-v1:news-0.45','1');}catch{}
+const query=new URLSearchParams(location.search),mode=query.get('mode')||'follow';
+setStorageName('follow-fixture');
+const record=newRecord('16:9');record.name='함께 보는 발표';
+record.slides=query.get('deck')?${json(deckSlides)}:${json(slides)};
+await putDesign(record);
+window.follow={opened:[],updates:0,shown:0,hidden:0,closed:[],ctx:null,asked:[]};
+window.remote={hidden:0};
+const showFollow={
+  saved:id=>{window.follow.asked.push(id);return mode==='saved';},
+  open:async ctx=>{window.follow.opened.push({designId:ctx.designId,title:ctx.title,quiet:ctx.quiet,buttonClass:ctx.buttonClass,records:typeof ctx.records,root:ctx.root.classList.contains('cv-show')});window.follow.ctx=ctx;
+    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;},hide:()=>{window.follow.hidden++;},close:arg=>{window.follow.closed.push(arg||null);}};},
+};
+const showRemote={open:async()=>({update(){},show(){},hide:()=>{window.remote.hidden++;},close(){}})};
+await startMinican({storage:'follow-fixture',showRemote,...(mode==='plain'?{}:{showFollow})});
+// 같은 자료를 재생기로도 붙여 둔다: 발표 화면의 자리를 재생기에 넣어 같은 자리가 되는지 본다.
+const player=mountPlayer(document.querySelector('#mirror'),{slides:record.slides,aspect:16/9});
+window.sync=()=>{const p=window.follow.ctx.place(),at=record.slides.findIndex(s=>s.id===p.id);player.seek({...p,at});return {p,m:player.mark()};};
+await openSavedDesign(record.id);window.recordId=record.id;window.ready=true;
+</script>`;
+
+async function open(t, query = '') {
+  const server = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, 'http://x').pathname;
+      if (path === '/fixture.html') { res.setHeader('Content-Type', 'text/html'); return res.end(html); }
+      const f = resolve(root, '.' + decodeURIComponent(path));
+      if (!f.startsWith(root + sep)) throw Error('path');
+      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'})[extname(f)] || 'application/octet-stream');
+      res.end(await readFile(f));
+    } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => server.close(done)));
+  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}});
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/fixture.html${query}`);
+  await page.waitForFunction(() => window.ready).catch(e => { console.log('errors', errors); throw e; });
+  const recordId = await page.evaluate(() => window.recordId);
+  // 발표를 시작한다.
+  await page.locator('.cv-show-btn').click();
+  const count = page.locator('.cv-show-count');
+  await count.waitFor();
+  return {
+    page, errors, recordId, count,
+    button: page.locator('[data-show-follow]'),
+    sync: () => page.evaluate(() => window.sync()),
+    follow: () => page.evaluate(() => window.follow),
+    updates: () => page.evaluate(() => window.follow.updates),
+  };
+}
+
+test('no showFollow, no button', options, async t => {
+  const {page, errors} = await open(t, '?mode=plain');
+  assert.equal(await page.locator('[data-show-remote]').count(), 1);
+  assert.equal(await page.locator('[data-show-follow]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('the show reports the same place a player would mark', options, async t => {
+  const {page, errors, recordId, count, button, sync, follow, updates} = await open(t, '?mode=follow');
+  // 발표를 시작할 때 이 자료의 함께 보기를 켜 두었는지 한 번 묻고, 아니면 아무것도 열지 않는다.
+  assert.deepEqual((await follow()).asked, [recordId]);
+  assert.deepEqual((await follow()).opened, []);
+  // 단추 자리: 리모컨 단추 뒤, 질문 반응 단추 앞(이 틀에는 질문 반응이 없다).
+  assert.equal(await page.evaluate(() => document.querySelector('[data-show-remote]').nextElementSibling?.hasAttribute('data-show-follow')), true);
+  assert.match(await button.textContent(), /^함께 보기$/);
+  assert.equal(await button.getAttribute('title'), '참가자 휴대폰이 발표를 따라와요(QR 을 찍어요)');
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await button.click();
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length >= 1);
+  assert.deepEqual(await page.evaluate(() => window.follow.opened), [{designId: recordId, title: '함께 보는 발표', quiet: false, buttonClass: 'cv-show-key', records: 'function', root: true}]);
+  assert.match(await button.textContent(), /함께 보기 QR/);
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  assert.equal(await button.evaluate(b => b.classList.contains('on')), true);
+  assert.equal((await page.evaluate(() => window.follow.ctx.records())).at(0).id, recordId);
+  // 첫 장
+  assert.deepEqual((await sync()).p, {id: 'pfollow001', still: false, steps: 0});
+  // 둘째 장 → 요소 하나 → 요소 둘
+  for (const steps of [0, 1, 2]) {
+    const before = await updates();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await count.textContent(), '2 / 4');
+    assert.ok(await updates() > before, `the host hears the turn to step ${steps}`);
+    const {p, m} = await sync();
+    assert.deepEqual(p, {id: 'pfollow002', still: false, steps});
+    assert.equal(m.at, 1); assert.equal(m.steps, p.steps); assert.equal(m.still, false);
+  }
+  // 셋째 장으로 갔다가 돌아오면 모든 요소가 나온 채로 열린다.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await count.textContent(), '3 / 4');
+  assert.deepEqual((await sync()).p, {id: 'pfollow003', still: false, steps: 0});
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await count.textContent(), '2 / 4');
+  {
+    const {p, m} = await sync();
+    assert.deepEqual(p, {id: 'pfollow002', still: true, steps: 0});
+    assert.equal(m.at, 1); assert.equal(m.still, true); assert.equal(m.steps, 0);
+  }
+  // 셋째 장의 구절 공개 판: 연 판의 자리가 그대로 재생기의 자리가 된다.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await count.textContent(), '3 / 4');
+  const before = await updates();
+  await page.locator('.cv-show-stage [data-effect-trigger][aria-expanded]').first().click();
+  await page.waitForFunction(() => document.querySelector('.cv-show-stage [data-cinema-steps]:not([inert])')?.dataset.busy === 'false');
+  await page.waitForFunction(n => window.follow.updates > n, before);
+  const opened = Number(await page.evaluate(() => document.querySelector('.cv-show-stage [data-cinema-steps]:not([inert])').dataset.step));
+  await page.locator('.cv-show-stage [data-cinema-steps]:not([inert]) .cs-next').click();
+  await page.waitForFunction(n => document.querySelector('.cv-show-stage [data-cinema-steps]:not([inert])')?.dataset.step === String(n), opened + 1);
+  {
+    const {p, m} = await sync();
+    assert.equal(p.id, 'pfollow003');
+    assert.deepEqual(p.panel, [0, opened + 1]);
+    assert.equal(m.at, 2);
+    assert.deepEqual(m.panel, p.panel);
+  }
+  // 판을 닫으면 자리에서 판이 빠지고 재생기의 판도 닫힌다.
+  await page.locator('.cv-show-stage [data-cinema-steps]:not([inert]) .cs-close').click();
+  await page.waitForFunction(() => !document.querySelector('.cv-show-stage [data-cinema-steps]:not([inert])'));
+  {
+    const {p, m} = await sync();
+    assert.equal(p.id, 'pfollow003'); assert.equal(p.panel, undefined);
+    assert.equal(m.at, 2); assert.equal(m.panel, undefined);
+  }
+  // 전체 보기(G)에서 넷째 장을 고른다.
+  await page.locator('.cv-show').focus();
+  await page.keyboard.press('g');
+  await page.locator('.ost-tile').nth(3).click();
+  await page.waitForFunction(() => document.querySelector('.cv-show-count')?.textContent === '4 / 4');
+  {
+    const {p, m} = await sync();
+    assert.equal(p.id, 'pfollow004');
+    assert.equal(m.at, 3);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('one panel at a time, and the show closes follow without ending it', options, async t => {
+  const {page, errors, button, follow, updates} = await open(t, '?mode=follow');
+  const remoteButton = page.locator('[data-show-remote]');
+  await remoteButton.click();
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  assert.ok((await page.evaluate(() => window.remote.hidden)) >= 1, 'opening follow hides the remote window');
+  await remoteButton.click();
+  assert.ok((await follow()).hidden >= 1, 'showing the remote hides the follow window');
+  const remoteHidden = await page.evaluate(() => window.remote.hidden);
+  await button.click();
+  assert.ok((await follow()).shown >= 1, 'pressing 함께 보기 QR shows the follow window again');
+  assert.ok((await page.evaluate(() => window.remote.hidden)) > remoteHidden, 'and hides the remote window');
+  assert.equal((await follow()).opened.length, 1, 'no second follow');
+  // 호스트가 함께 보기를 끝냈다: 단추는 처음 모양, 더는 알리지 않는다.
+  await page.evaluate(() => window.follow.ctx.onEnd());
+  assert.match(await button.textContent(), /^함께 보기$/);
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await button.evaluate(b => b.classList.contains('on')), false);
+  const quiet = await updates();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.cv-show-count').textContent(), '2 / 4');
+  assert.equal(await updates(), quiet, 'an ended follow hears nothing');
+  // 다시 켜고 Esc 로 발표를 끝내면 함께 보기는 끝내지 않고 닫기만 한다.
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 2);
+  assert.match(await button.textContent(), /함께 보기 QR/);
+  await page.locator('.cv-show').focus();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.follow.closed.length >= 1);
+  assert.deepEqual((await follow()).closed.at(-1), {keep: true});
+  assert.equal(await page.locator('.cv-show').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('a saved session reopens quietly when the show starts', options, async t => {
+  const {page, errors, recordId, button, follow} = await open(t, '?mode=saved');
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  assert.equal((await page.evaluate(() => window.follow.opened))[0].quiet, true);
+  assert.deepEqual((await follow()).asked, [recordId]);
+  assert.match(await button.textContent(), /함께 보기 QR/);
+  assert.deepEqual(errors, []);
+});
+
+test('a one-slide HTML deck reports its scene', options, async t => {
+  const {page, errors, button} = await open(t, '?mode=follow&deck=1');
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  await page.waitForFunction(() => window.follow.ctx.place().cue === 0);
+  assert.deepEqual(await page.evaluate(() => window.follow.ctx.place()), {id: 'pfollowdeck1', still: false, steps: 0, cue: 0});
+  const before = await page.evaluate(() => window.follow.updates);
+  await page.locator('.cv-show').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => window.follow.ctx.place().cue === 1);
+  assert.ok(await page.evaluate(() => window.follow.updates) > before, 'a scene change is told');
+  assert.deepEqual(errors, []);
+});
