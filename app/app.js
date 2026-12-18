@@ -78,7 +78,7 @@ import { openMotionSetPanel } from './motion-set-panel.js';
 import {openSlideFlowPanel} from './slide-flow-panel.js';
 import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
-import { stepOpenQuestion,cinemaRemoteState } from '../src/effect-player.js';
+import { stepOpenQuestion,cinemaRemoteState,panelMark } from '../src/effect-player.js';
 import { withoutCinemaNotes } from '../src/cinema-layout.js';
 import { addVersion, listVersions, readVersion, dropHistory, pruneHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
 import { mergeAccount, takeListed, createPusher, syncsRecord } from './sync.js';
@@ -97,6 +97,7 @@ let copyAction = null;             // 내보내기의 "링크 공유": 받은 �
 let copyLink = null;               // 공용 온바탕: 복사 링크(?copy=코드)를 받는 곳(app/copy-link.js). 없으면 링크를 열지 않는다.
 let showRemote = null;             // 발표의 휴대폰 리모컨(호스트가 연결 · QR 을 맡는다). 없으면 단추도 없다.
 let showAudience = null;           // 발표의 실시간 질문 · 반응(호스트가 연결 · QR · 질문 판을 맡는다). 없으면 단추도 없다.
+let showFollow = null;             // 발표의 함께 보기(참가자 휴대폰이 보기 링크로 발표를 따라온다. 호스트가 링크 · QR · 통로를 맡는다). 없으면 단추도 없다.
 let wallAction = null;             // 한바탕 장(호스트가 한바탕 만들기 · 목록 · 발표의 실시간 판을 맡는다, app/wall.js). 없으면 넣기 단추가 없고 발표는 표지만 보인다.
 let coEdit = null;                 // 같이 고치기의 통로 { open(code) → { send, on, close, qr? }, link?(code) }(app/co-edit.js). 없으면 단추도 없다.
 let accountBridge = null;          // 공용 온바탕: GBE-AI Lab 계정으로 이어 쓰기(연결 창 주소 등). 계정 저장(sync)이 있으면 쓰지 않는다.
@@ -2790,6 +2791,8 @@ async function present(O) {
   let pixel=null;
   let tools = null;          // 발표 도구(검은 화면 · 펜 · 레이저 · 전체 보기 · 발표자 화면 …, show-tools.js)
   let parts = null;          // 지금 장의 요소 움직임(조종기)
+  // 지금 자리(함께 보기가 알린다. 재생기의 mark() 와 같은 뜻): 이 장이 모든 요소가 나온 채로 열렸나 · 이 장이 열린 뒤 넘긴 걸음 수.
+  let steps = 0, still = false;
   let turning = null;        // 틀고 있는 전환 효과
   let leaving = null;        // 나가는 중인 장(전환이 끝나면 뗀다)
   let leavingLooks = 0;      // 글자 효과가 사라지는 동안 기다리는 다음 장(setTimeout)
@@ -2837,14 +2840,61 @@ async function present(O) {
     else if (cmd.action === 'black') tools?.handle({ key: 'b', code: 'KeyB' });
     else if (cmd.action === 'state') tellRemote();
   };
+  // 마지막으로 부른 창('remote' · 'follow'): 늦게 열린 창은 이것이 자기가 아니면 숨은 채로 이어진다(창은 한 번에 하나만 보인다).
+  let front = '';
   const openRemote = async () => {
     if (!showRemote || closed) return;
-    if (remote) { remote.show?.(); return; }
+    front = 'remote';
+    if (remote) { follow?.hide?.(); remote.show?.(); return; }   // 창은 한 번에 하나만 보인다(함께 보기 창은 숨길 뿐 이어진다)
     if (remoteJob) return;
+    follow?.hide?.();
     warmRemotePreviews();
-    try { remoteJob = showRemote.open({ state: remoteState, command: remoteCommand, root: overlay }); remote = await remoteJob; if (closed) { remote?.close?.(); remote = null; } else tellRemote(); }
+    try { remoteJob = showRemote.open({ state: remoteState, command: remoteCommand, root: overlay }); remote = await remoteJob; if (closed) { remote?.close?.(); remote = null; } else { if (front !== 'remote') remote?.hide?.(); tellRemote(); } }
     catch (error) { toast(String(error?.message || '휴대폰 리모컨을 열지 못했어요.').slice(0, 200), 4500); }
     finally { remoteJob = null; }
+  };
+  // 함께 보기(호스트 · GBE-AI Lab 보기 링크): 참가자 휴대폰이 이 발표의 자리를 따라온다. 참가자는 넘길 수 없다.
+  // 자리는 재생기(app/player.js)의 mark() 와 같은 뜻이다: 지금 장의 id · 모든 요소가 나온 채로 열렸나 · 넘긴 걸음 · HTML 장면 · 열린 판.
+  let follow = null, followJob = null, followWatch = null;
+  const followDesignId = () => (O.materialDeck ? O.materialDeck.documents[0].id : O.record.id);   // 링크 공유(openCopyFromEditor)와 같다: 첫 파트
+  const followPlace = () => {
+    const cue = htmlPresentation?.state?.index, panel = panelMark(remoteCueView?.isConnected ? remoteCueView : null);
+    return { id: slides[i]?.id, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}), ...(panel ? { panel } : {}) };
+  };
+  // 호스트는 자리가 같으면 보내지 않는다(여러 번 불러도 된다).
+  const tellFollow = () => { if (!follow || closed) return; try { follow.update?.(); } catch (error) { console.warn(error); } };
+  stage.addEventListener('onbatang-cinema-change', () => queueMicrotask(tellFollow));
+  // 질문 판은 판 안의 단추 · 키보드로도 넘어간다(go 를 거치지 않는다): 함께 보기가 켜져 있는 동안만 지켜본다(재생기와 같다).
+  const watchFollow = (on) => {
+    followWatch?.disconnect(); followWatch = null;
+    if (!on || typeof MutationObserver !== 'function') return;
+    followWatch = new MutationObserver(tellFollow);
+    followWatch.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-step', 'aria-expanded'] });
+  };
+  const paintFollow = () => {
+    if (!followBtn) return;
+    followBtn.classList.toggle('on', !!follow);
+    followBtn.setAttribute('aria-pressed', String(!!follow));
+    followBtn.replaceChildren(ic('link'), word(follow ? '함께 보기 QR' : '함께 보기'));
+  };
+  // quiet: 발표를 시작할 때 저절로 다시 켜는 것(호스트가 창을 띄우지 않는다).
+  const openFollow = async (quiet = false) => {
+    if (!showFollow || closed) return;
+    if (!quiet) front = 'follow';
+    if (follow) { remote?.hide?.(); follow.show?.(); return; }   // 창은 한 번에 하나만 보인다(리모컨 창은 숨길 뿐 이어진다)
+    if (followJob) return;
+    if (!quiet) remote?.hide?.();
+    let mine = null, ended = false;
+    // 호스트가 함께 보기를 끝냈다(끝내기 · 준비하다 닫음 · 다시 켜지 못함): 조종기를 버리고 단추를 처음 모양으로.
+    const onEnd = () => { ended = true; if (!mine || follow !== mine) return; follow = null; watchFollow(false); paintFollow(); };
+    try {
+      followJob = showFollow.open({ designId: followDesignId(), title: O.materialDeck?.title || O.record.name,
+        records: () => linkRecordsFromEditor(O), place: followPlace, root: overlay, quiet, buttonClass: 'cv-show-key', notify: (text) => toast(text, 4500), onEnd });
+      mine = await followJob;
+      if (closed) mine?.close?.({ keep: true });
+      else if (mine && !ended) { if (front && front !== 'follow') mine.hide?.(); follow = mine; watchFollow(true); paintFollow(); tellFollow(); }
+    } catch (error) { console.warn(error); if (!quiet && error?.message) toast(String(error.message).slice(0, 200), 4500); }
+    finally { followJob = null; }
   };
   // 실시간 질문 · 반응(호스트 · GBE-AI Lab): 학생은 다른 QR(리모컨과 다른 통로)로 들어와 반응 · 질문만 보낸다. 장을 넘길 수는 없다.
   let audience = null, audienceJob = null;
@@ -2929,6 +2979,7 @@ async function present(O) {
     mine.layer?.classList.remove('fe-standby');
     mine.play({ from: mine.from });
     markFilm();
+    steps += 1; tellFollow();         // 한 걸음(→ · K · 리모컨 모두 이 길을 지난다)
     return true;
   };
   // 지금 장의 영상을 준비하고, 장이 열리면 바로 트는 영상은 delay(ms) 뒤에 처음부터 튼다. 영상 장면이 없는 장이면 단추를 감춘다.
@@ -3048,7 +3099,7 @@ async function present(O) {
     const pill = el('div', { class: 'cv-web-pill', role: 'group', 'aria-label': html ? 'HTML 자료' : '웹사이트' });
     const status = el('div', { class: 'cv-web-status', role: 'status' });
     const frame = blocked ? null : webFrame(site);
-    if(htmlDeck&&html&&frame)htmlPresentation=connectHtmlPresentation(frame,{onState:state=>{if(closed)return;count.textContent=state?`${state.index+1} / ${state.total}`:`${i+1} / ${slides.length}`;tools?.changed();tellRemote();},onKey:key=>tools?.handle(key)});
+    if(htmlDeck&&html&&frame)htmlPresentation=connectHtmlPresentation(frame,{onState:state=>{if(closed)return;count.textContent=state?`${state.index+1} / ${state.total}`:`${i+1} / ${slides.length}`;tools?.changed();tellRemote();tellFollow();},onKey:key=>tools?.handle(key)});
     const host = el('section', { class: 'cv-show-web', dataset: { mode, showWeb: '' } }, ...(frame ? [frame] : []), status, pill);
     web = { url, html, host, frame, pill, mode, slow: 0, keep: !blocked && site.keep === true };
     if (web.keep) {
@@ -3072,7 +3123,13 @@ async function present(O) {
     }
     overlay.insertBefore(host, stage.nextSibling);
   };
+  // 장을 그리면 자리를 새로 센다: 앞 장으로 돌아오면(앞서 보이던 장이 있을 때) 모든 요소가 나온 채로 열린다(drawPage 의 playDesign still 과 같다).
+  // 어느 길로 끝나든 함께 보기에 한 번 알린다.
   const draw = (dir = 0) => {
+    steps = 0; still = dir < 0 && !!stage.firstElementChild;
+    try { drawPage(dir); } finally { tellFollow(); }
+  };
+  const drawPage = (dir) => {
     pixel?.destroy();pixel=null;
     dropWeb();
     settle();
@@ -3093,6 +3150,7 @@ async function present(O) {
     // 한바탕 장은 호스트가 판을 그릴 때만 활동 자리로 연다. 아니면(공용 온바탕) 표지(참여 주소 · 코드)를 보통 장처럼 보여 준다.
     if(design.activity&&(design.activity.kind!=='wall'||wallAction)){
       for(const n of [...stage.children])drop(n);film?.pause();for(const p of tube)p.pause();film=null;tube=[];markFilm();parts=null;
+      still=false;   // 활동 장은 늘 처음 모습으로 연다
       const host=el('section',{class:'cv-show-activity',dataset:{pixelApp:''}});stage.append(host);
       // 한바탕: 판은 호스트가 그린다. 판 안의 단추를 눌러도 발표의 넘기기 글쇠는 그대로 듣는다(data-wall).
       if(design.activity.kind==='wall'){
@@ -3166,10 +3224,10 @@ async function present(O) {
       parts?.finish();
       // 누를 때 트는 바탕 영상이 기다리고 있으면 그것부터 튼다(PowerPoint 의 "클릭할 때"처럼 영상도 발표의 한 차례다).
       if (startWaitingFilm()) return;
-      if (parts?.next()) { voice?.step(); return; }        // 녹음 중이면 누른 때를 적는다(영상에서 그때 나온다)
+      if (parts?.next()) { steps += 1; voice?.step(); tellFollow(); return; }        // 녹음 중이면 누른 때를 적는다(영상에서 그때 나온다)
       // 아직 틀지 않은 유튜브 영상이 있으면 그것을 튼다(영상도 발표의 한 차례다).
       const waiting = tube.find((p) => !p.started);
-      if (waiting) { waiting.play(); return; }
+      if (waiting) { steps += 1; waiting.play(); tellFollow(); return; }
     }
     const to = i + step;
     if (to < 0) return;
@@ -3233,6 +3291,8 @@ async function present(O) {
     closed=true;clearTimeout(leavingLooks);leavingLooks=0;pixel?.destroy();pixel=null;dropWeb();closeKeptWeb();
     try { remote?.close?.(); } catch (error) { console.warn(error); } remote = null;
     try { audience?.close?.(); } catch (error) { console.warn(error); } audience = null; quizListeners.clear();
+    // 함께 보기는 끝내지 않는다: 통로만 닫고 열쇠는 이 탭에 남긴다(같은 자료의 발표를 다시 시작하면 이어서 켠다).
+    try { follow?.close?.({ keep: true }); } catch (error) { console.warn(error); } follow = null; watchFollow(false);
     tools?.destroy();tools=null;
     settle();
     parts?.stop();parts=null;
@@ -3282,18 +3342,22 @@ async function present(O) {
   const word = (text) => el('span', { class: 'cv-show-word', text });
   const remoteBtn = showRemote ? btn([ic('screen'), word('휴대폰 리모컨')], '휴대폰으로 장 넘기기(QR 을 찍어요)', openRemote) : null;
   if (remoteBtn) remoteBtn.dataset.showRemote = '';
+  const followBtn = showFollow ? btn([ic('link'), word('함께 보기')], '참가자 휴대폰이 발표를 따라와요(QR 을 찍어요)', () => openFollow()) : null;
+  if (followBtn) { followBtn.dataset.showFollow = ''; followBtn.setAttribute('aria-pressed', 'false'); }
   const audienceBtn = showAudience ? btn([ic('people'), word('질문 · 반응')], '학생이 QR 로 반응 · 질문을 보내요', openAudience) : null;
   // 녹음: 이 브라우저가 녹음할 수 있고 저장할 그림이 있을 때만(발표를 끝내면 장마다 저장할지 묻는다).
   const voiceBtn = canRecordVoice() ? btn([ic('record'), word('녹음')], '목소리 녹음하며 발표: 영상으로 내려받으면 목소리가 함께 들어가요 (V)', toggleVoice) : null;
   if (voiceBtn) { voiceBtn.dataset.showVoice = ''; voiceBtn.setAttribute('aria-pressed', 'false'); }
   overlay.append(voiceBadge);
   if (audienceBtn) audienceBtn.dataset.showAudience = '';
-  overlay.querySelector('.cv-show-bar').append(...tools.buttons, ...(voiceBtn ? [voiceBtn] : []), ...(remoteBtn ? [remoteBtn] : []), ...(audienceBtn ? [audienceBtn] : []), btn([ic('close'), word('끝내기')], '발표 끝내기 (Esc)', close));
+  overlay.querySelector('.cv-show-bar').append(...tools.buttons, ...(voiceBtn ? [voiceBtn] : []), ...(remoteBtn ? [remoteBtn] : []), ...(followBtn ? [followBtn] : []), ...(audienceBtn ? [audienceBtn] : []), btn([ic('close'), word('끝내기')], '발표 끝내기 (Esc)', close));
   overlay.addEventListener('pointermove', takeKeys);       // 웹사이트를 조작하다 마우스가 사이트 밖으로 나오면 글쇠를 돌려받는다
   O.htmlPresenting = true; O.htmlWorkspace?.destroy(); // 발표 뒤에서 같은 HTML의 소리와 동작이 겹치지 않게 한다.
   document.body.append(overlay);
   document.body.classList.add('modal-open');
   draw();
+  // 이 탭에서 이 자료의 함께 보기를 켜 두었으면(발표를 Esc 로 끝냈어도) 창 없이 다시 켠다.
+  if (showFollow) { let saved = false; try { saved = showFollow.saved?.(followDesignId()) === true; } catch { saved = false; } if (saved) openFollow(true); }
   document.addEventListener('keydown', onKey, true);
   // 마우스 휠: 아래로 굴리면 다음, 위로 굴리면 앞(PowerPoint 처럼). 화살표 글쇠와 같은 길(전체 보기 · 비교 · 펜도 같다)로 넘긴다.
   // 마우스는 한 칸에 한 차례. 트랙패드처럼 잘게 잇따르는 신호는 모아서 한 차례로 치고, 손을 뗀 뒤(잠깐 조용해진 뒤)에 다음 차례를 받는다.
@@ -5517,6 +5581,7 @@ function readOpen() {
  *   한바탕 장(app/wall.js). activityAuthoring 과 함께 있을 때 "한바탕 넣기"가 보이고, 발표에서는 mount 가 그 자리에 실시간 판을 그린다. 없으면 표지(주소 · 코드)만.
  * - phoneRemote: {url?}; 공용 온바탕이 켠다. showRemote 가 없으면 GBE-AI Lab의 리모컨 판(onbatang-remote-relay.html)을 발표 화면에 작은 창으로 띄워 휴대폰으로 넘긴다(app/phone-remote.js).
  * - showRemote: {open({state(),command(cmd),root})→{update(state),show?(),close()}}; 발표 막대의 "휴대폰 리모컨". cmd: {action:'next'|'prev'|'go'(at)|'black'|'state'}. 기본값은 숨김.
+ * - showFollow: {saved(designId)→boolean, open({designId,title,records(),place(),root,quiet,buttonClass,notify(text),onEnd()})→{update(),show(),hide(),close({keep})}}; 발표 막대의 "함께 보기"(참가자 휴대폰이 발표를 따라온다). place(): {id,still,steps,cue?,panel?}(재생기 mark() 와 같은 뜻). 발표를 끝내면 close({keep:true}), 발표를 시작할 때 saved 가 true 면 open({quiet:true}). 기본값은 숨김.
  * - coEdit: {open(code)→{send(message),on(fn)→끊기,close(),qr?(url)→svg},link?(code)}; 편집기 위 막대의 "같이 고치기"(실시간으로 여럿이 고친다. app/co-edit.js).
  *   code 는 40자리 무작위 값이다. link 가 없으면 이 주소에 ?co=코드 를 붙인다. 주소의 ?co=코드 를 열면 그 모임에 들어간다. 기본값은 숨김.
  * - coRelay: {url?}; 공용 온바탕이 켠다. coEdit 이 없으면 GBE-AI Lab의 다리(onbatang-co-relay.html)를 보이지 않는 작은 창으로 띄워 통로로 쓴다(app/co-relay.js).
@@ -5526,7 +5591,7 @@ function readOpen() {
  * - linkManagerAction: {open({opener,designIds?,title?,onCreate?}),status?(designIds),links?(designIds),setEnabled?({designIds,key,enabled}),subscribe?(listener),refresh?({force})}; 계정 링크 관리. status는 {state,label,detail}, links는 {key,url,label,enabled,pending?} 목록이다. setEnabled는 선택한 링크만 변경하며 결과·실패 재조회 후 알린다. 자료 카드는 묶음의 모든 id를 넘긴다.
  * - shareAction: {label,title?,open({designId,flush(),goTo(slideIndex,{upload})}),saved?(record)}; 편집기 위 막대의 공유 단추(GBE-AI Lab의 보기 전용 링크). saved 는 이 기기에 저장할 때마다 불린다(링크에 반영은 호스트가 모아서). 기본값은 숨김.
  */
-export function startMinican({ root = document.getElementById('app'), fonts = [], titleFont = '', storage = 'minican', onView: view = null, brand: mark = null, onBrandClick: hostHome = null, sync: account = null, resyncGap: resyncWait = 30000, importAction: importing = null, materialAction: material = null, lessonAction: lesson = null, accountAction: accountLibrary = null, cloudAction: cloudLibrary = null, shareAction: sharing = null, linkManagerAction: managingLinks = null, copyAction: copying = null, copyLink: copyIntake = null, accountBridge: bridging = null, showRemote: remoting = null, phoneRemote: phoning = null, coEdit: coing = null, coRelay: relaying = null, showAudience: audiencing = null, wallAction: walling = null, materialNavigation: navigation = null, appMaker: maker = null, activityAuthoring: authoring = false, presentationAction: presenting = null, resume = false, embed = null, syncDelay = null } = {}) {
+export function startMinican({ root = document.getElementById('app'), fonts = [], titleFont = '', storage = 'minican', onView: view = null, brand: mark = null, onBrandClick: hostHome = null, sync: account = null, resyncGap: resyncWait = 30000, importAction: importing = null, materialAction: material = null, lessonAction: lesson = null, accountAction: accountLibrary = null, cloudAction: cloudLibrary = null, shareAction: sharing = null, linkManagerAction: managingLinks = null, copyAction: copying = null, copyLink: copyIntake = null, accountBridge: bridging = null, showRemote: remoting = null, phoneRemote: phoning = null, coEdit: coing = null, coRelay: relaying = null, showAudience: audiencing = null, showFollow: following = null, wallAction: walling = null, materialNavigation: navigation = null, appMaker: maker = null, activityAuthoring: authoring = false, presentationAction: presenting = null, resume = false, embed = null, syncDelay = null } = {}) {
   if (app) throw new Error('minican already started');
   if (!root) throw new Error('minican root');
   app = root;
@@ -5558,6 +5623,7 @@ export function startMinican({ root = document.getElementById('app'), fonts = []
   // 공용 온바탕: 호스트의 리모컨이 없으면 GBE-AI Lab의 리모컨 판(로그인 없음)을 작은 창으로 띄운다(app/phone-remote.js).
   else if (phoning && typeof phoning === 'object' && !embed) { const opts = typeof phoning.url === 'string' ? { url: phoning.url } : {}; showRemote = { open: async (context) => (await import('./phone-remote.js')).createPhoneRemote(opts).open(context) }; }
   if (audiencing && typeof audiencing.open === 'function') showAudience = audiencing;
+  if (following && typeof following.open === 'function') showFollow = following;
   if (walling && ['create', 'list', 'mount'].every((k) => typeof walling[k] === 'function')) wallAction = walling;
   // 같이 고치기: 호스트의 통로가 없으면 공용 온바탕은 GBE-AI Lab의 다리(로그인 없음)를 쓴다(app/co-relay.js).
   if (coing && typeof coing.open === 'function' && !embed) coEdit = { open: coing.open, ...(typeof coing.link === 'function' ? { link: coing.link } : {}) };

@@ -87,7 +87,8 @@ test('저장하는 모양: 이름표 · 시작 시각 · 바로 틀기만 남기
 
 test('발표: 스페이스 바가 아직 틀지 않은 영상을 틀고, 틀고 있으면 멈추기 · 다시 틀기를 한다', () => {
   const app = readFileSync(new URL('../app/app.js', import.meta.url), 'utf8');
-  assert.match(app, /const waiting = tube\.find\(\(p\) => !p\.started\);\n      if \(waiting\) \{ waiting\.play\(\); return; \}/);
+  // 튼 것은 발표의 한 걸음이다(함께 보기의 자리가 센다).
+  assert.match(app, /const waiting = tube\.find\(\(p\) => !p\.started\);\n      if \(waiting\) \{ steps \+= 1; waiting\.play\(\); tellFollow\(\); return; \}/);
   assert.match(app, /if \(e\.key === ' ' && tubeNow\(\)\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); tubeNow\(\)\.toggle\(\); return; \}/);
   const render = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8');
   assert.match(render, /postMessage\(JSON\.stringify\(\{ event: 'command', func, args \}\), YT_ORIGIN\)/, '조종 신호는 유튜브(nocookie)에만 보낸다');

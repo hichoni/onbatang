@@ -209,6 +209,12 @@ export function guestRecords(records) {
   const ranges = pieceRanges(out, { maxParts: GUEST_MAX_PARTS, cap: GUEST_PART_MAX_BYTES });
   return { records: out, parts: takeRanges(out, ranges), bytes: out.map(bytesOf).reduce((a, b) => a + b, 0), videos, big: ranges.some((p) => p.bytes > GUEST_PART_MAX_BYTES) };
 }
+/** 보기 링크로 틀 장: 모든 파트의 장을 차례로 잇고 빈 값과 숨긴 장을 뺀다. 하나도 안 남으면 숨긴 장까지 모두. */
+export function playSlides(records) {
+  const all = (Array.isArray(records) ? records : []).flatMap((record) => (Array.isArray(record?.slides) ? record.slides : [])).filter(Boolean);
+  const shown = all.filter((slide) => slide.hidden !== true);
+  return shown.length ? shown : all;
+}
 const GUEST_MESSAGES = {
   onbatang_guest_limit: `링크는 하루에 ${GUEST_PER_DAY}개까지 만들 수 있어요. 내일 다시 하거나, 내려받기의 "온바탕 파일"로 보내 주세요.`,
   onbatang_guest_busy: '지금은 7일 링크가 너무 많아 새로 만들 수 없어요. 내려받기의 "온바탕 파일"로 보내 주세요.',
