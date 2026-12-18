@@ -16,8 +16,11 @@ import { connectHtmlPresentation } from '../src/html-presentation.js';
  *   cue: HTML 발표면 { index, total, title, notes, nextTitle }, 아니면 null.
  * onKey({ key, code }): HTML 발표 안에서 누른 넘기기 키(연결된 뒤에는 HTML 이 아니라 여기로 온다). 없으면 next · prev 로 넘긴다.
  * 돌려주는 것: { at, total, next(), prev(), go(n), mark(), seek(place), destroy() } · next() · prev() 는 움직였으면 true.
- * mark(): 지금 자리 { at, still(모든 요소가 나온 채로 열렸나), steps(이 장이 열린 뒤 장 안에서 넘긴 걸음), cue?(HTML 발표의 장면) }.
+ * mark(): 지금 자리 { at, still(모든 요소가 나온 채로 열렸나), steps(이 장이 열린 뒤 넘긴 걸음: 바탕 영상 틀기 · 누를 때 나오는 것 · 유튜브),
+ *   cue?(HTML 발표의 장면), panel?([그 장에서 몇 번째 여는 것, 단계]: 열려 있는 구절 공개 · 질문 판) }.
+ *   판은 걸음으로 세지 않는다(판 안의 단추 · 키보드로도 넘기고, 재생 중에 누르면 그 구절을 완성할 뿐이라 걸음 수로는 자리를 알 수 없다).
  * seek(place): mark() 가 적은 자리로 간다. 장 안 걸음만 넘기고 장은 넘기지 않는다(넘길 것이 모자라면 거기서 멈춘다). 유튜브는 틀지 않는다.
+ *   판은 그 자리의 것을 열어 그 단계로 맞추고, 자리에 판이 없으면 열린 판을 닫는다.
  * HTML 발표 장에서는 next() · prev() 가 장면부터 넘기고, 첫 · 끝 장면에서 장을 넘긴다. 불러오는 동안(최대 15초)은 장을 넘기지 않는다.
  */
 export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = () => {}, onKey = null, edge = 1920 } = {}) {
@@ -63,12 +66,42 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     tubes.get(card)?.forEach((p) => p.destroy()); tubes.delete(card);
     card.remove();
   };
+  // 열려 있는 판(구절 공개 · 질문 판)의 자리: [그 장의 여는 것 가운데 몇 번째, 단계]. 없으면 null.
+  const PANEL = '[data-cinema-steps]:not([inert]),[data-question-panel]:not([inert])';
+  const openers = (card) => [...card.querySelectorAll('[data-effect-trigger][aria-expanded]')];
+  const panelMark = (card) => {
+    const panel = card?.querySelector(PANEL);
+    if (!panel) return null;
+    const opener = openers(card).findIndex((n) => n.getAttribute('aria-expanded') === 'true'), step = Number(panel.dataset.step);
+    return opener >= 0 && Number.isSafeInteger(step) ? [opener, step] : null;
+  };
+  // 판을 그 자리로: 다른 판이면 그 여는 것을 누르고, 단계가 같아질 때까지 판의 단추를 누른다(재생 중인 구절은 먼저 완성된다).
+  const panelSeek = (card, want) => {
+    const have = panelMark(card);
+    if (!want) { if (have) card.querySelector(PANEL).querySelector('.cs-close,[data-question-close]')?.click(); return; }
+    if (!have || have[0] !== want[0]) { const opener = openers(card)[want[0]]; if (!opener) return; opener.click(); }
+    for (let tries = 0; tries < 420; tries++) {
+      const panel = card.querySelector(PANEL), step = Number(panel?.dataset.step);
+      if (!panel || !Number.isSafeInteger(step) || step === want[1]) return;
+      // 질문 판은 마지막 단계에서 "다음"이 처음으로 돌아간다: 거기서 멈춘다.
+      if (step < want[1] && panel.dataset.last === 'true') return;
+      const button = panel.querySelector(step < want[1] ? '.cs-next,[data-question-next]' : '.cs-back,[data-question-back]');
+      if (!button || button.disabled) return;
+      button.click();
+    }
+  };
+  const cleanPanel = (raw) => Array.isArray(raw) && raw.length === 2 && Number.isSafeInteger(raw[0]) && raw[0] >= 0 && raw[0] < 200 && Number.isSafeInteger(raw[1]) && raw[1] >= 0 && raw[1] <= 200 ? raw : null;
+  let panelSeen = 'null';
   const settle = () => { turning?.finish(); turning = null; if (leaving) drop(leaving); leaving = null; };
   // left: 이 장에 남은 누를 것(누를 때 나오는 요소 + 기다리는 바탕 영상).
   const tell = () => {
     const s = decks.get(cards().at(-1))?.state, cue = s ? { index: s.index, total: s.total, title: s.title, notes: s.notes || s.cues[s.index]?.notes || '', nextTitle: s.cues[s.index + 1]?.title || '' } : null;
+    panelSeen = JSON.stringify(panelMark(cards().at(-1)));
     try { onChange({ at, total: pages.length, left: (parts?.left?.() || 0) + (waiting ? 1 : 0), cue }); } catch (error) { console.warn(error); }
   };
+  // 판은 판 안의 단추 · 키보드로도 넘어간다(next() 를 거치지 않는다): 판의 자리가 바뀌면 알린다.
+  const panelWatch = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (alive && JSON.stringify(panelMark(cards().at(-1))) !== panelSeen) tell(); }) : null;
+  panelWatch?.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-step', 'aria-expanded'] });
   // 지금 장의 HTML 발표 장면을 넘긴다. 넘겼거나(불러오는 중이면 기다리며) 장을 넘기지 말아야 하면 true.
   const stepDeck = (delta) => {
     const deck = decks.get(cards().at(-1));
@@ -144,7 +177,7 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     cue(n) { const deck = decks.get(cards().at(-1)); if (!deck?.state) return false; deck.go(n); tell(); return true; },
     next() {
       if (!alive || !pages.length) return false;
-      if (stepOpenQuestion(stage, 1)) return stepped(1);
+      if (stepOpenQuestion(stage, 1)) { tell(); return true; }
       if (stepDeck(1)) { tell(); return true; }
       if (stepShown()) return stepped(1);
       if (at >= pages.length - 1) return false;
@@ -158,7 +191,7 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     },
     prev() {
       if (!alive) return false;
-      if (stepOpenQuestion(stage, -1)) return stepped(-1);
+      if (stepOpenQuestion(stage, -1)) { tell(); return true; }
       if (stepDeck(-1)) { tell(); return true; }
       if(at<=0)return false;
       clearTimeout(outro); outro = 0;
@@ -181,7 +214,8 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
       // 바로 옆 장은 전환 효과로(다음 장으로 · 모두 나온 앞 장으로), 그 밖에는 바로 연다. 같은 장에서 뒤로 가려면 다시 연다.
       if (to !== at) { const dir = to === at + 1 && !calm ? 1 : to === at - 1 && calm ? -1 : 0; at = to; draw(dir, calm); }
       else if (calm !== still || steps > want) draw(0, calm);
-      while (steps < want && (stepOpenQuestion(stage, 1) || stepShown(false))) steps++;
+      while (steps < want && stepShown(false)) steps++;
+      panelSeek(cards().at(-1), cleanPanel(place.panel));
       if (Number.isSafeInteger(place.cue) && place.cue >= 0) {
         const deck = decks.get(cards().at(-1));
         if (deck?.state) { if (deck.state.index !== place.cue) deck.go(place.cue); }
@@ -191,11 +225,12 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
       return true;
     },
     mark() {
-      const cue = decks.get(cards().at(-1))?.state?.index;
-      return { at, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}) };
+      const card = cards().at(-1), cue = decks.get(card)?.state?.index, panel = panelMark(card);
+      return { at, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}), ...(panel ? { panel } : {}) };
     },
     destroy() {
       alive = false;
+      panelWatch?.disconnect();
       clearTimeout(outro);
       for (const t of timers) clearTimeout(t);
       settle(); parts?.stop(); parts = null;

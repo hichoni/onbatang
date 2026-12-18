@@ -16,6 +16,11 @@ const slides = [
     {id: 'eseek00003', t: 'text', text: '둘', x: 50, y: 80, w: 60, size: 5, aw: true}]},
   {id: 'pseek00002', bg: '#fff4e6', tr: 'slide', items: [{id: 'eseek00004', t: 'text', text: '둘째 장', x: 50, y: 50, w: 60, size: 8}]},
   {id: 'pseek00003', bg: '#e7f5ff', items: [{id: 'eseek00005', t: 'text', text: '셋째 장', x: 50, y: 50, w: 60, size: 8}]},
+  // 구절 공개(하나씩) + 눌러 나오는 글
+  {id: 'pseek00004', bg: '#ffffff', items: [
+    {id: 'eseek00006', t: 'text', text: '점 관찰\n픽셀 연결\n그림 완성', x: 50, y: 40, w: 80, size: 5, color: '#24634e',
+      effect: {id: 'beatintro', reveal: 'step', when: 'press', sceneTracks: [{key: 'phrase1', start: 400, duration: 200}, {key: 'phrase2', start: 0, duration: 200}, {key: 'phrase3', start: 800, duration: 200}]}},
+    {id: 'eseek00007', t: 'text', text: '정답', x: 50, y: 85, w: 60, size: 5, aw: true}]},
 ];
 const html = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/player.css">
 <body style="margin:0;background:#222"><main id="stage" style="--ob-player-height:600px"></main><script type="module">
@@ -111,5 +116,46 @@ test('seek: goes to a marked place, reopens a slide to step back, and never turn
   assert.deepEqual(await mark(), {at: 0, still: false, steps: 2});
   await page.evaluate(() => window.player.next());
   assert.deepEqual(await mark(), {at: 1, still: false, steps: 0});
+  assert.deepEqual(errors, []);
+});
+
+test('panels: an open phrase panel is marked by its place, not counted as steps, and seek opens it at that phrase', options, async t => {
+  const {page, errors, mark, left, seek} = await open(t);
+  const step = () => page.evaluate(() => document.querySelector('#stage [data-cinema-steps]')?.dataset.step ?? null);
+  await page.evaluate(() => window.player.go(3));
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 0});
+  // next(): 기다리던 구절 공개를 연다. 판은 걸음으로 세지 않고 자리로 적는다.
+  await page.evaluate(() => window.player.next());
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 0, panel: [0, 1]});
+  // 판 안의 단추 · 키보드로 넘긴 것도 알린다(player.next 를 거치지 않는다).
+  await page.waitForFunction(() => document.querySelector('#stage [data-cinema-steps]').dataset.busy === 'false');
+  const before = await page.evaluate(() => window.changes.length);
+  await page.evaluate(() => document.querySelector('#stage .cs-next').click());
+  await page.waitForFunction(n => window.changes.length > n, before);
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 0, panel: [0, 2]});
+  // 다른 장에서 한 번에: 재생 중인 구절을 완성하느라 걸음을 잃지 않는다(늦게 온 사람).
+  await page.evaluate(() => window.player.go(0));
+  assert.equal(await seek({at: 3, still: false, steps: 0, panel: [0, 3]}), true);
+  assert.equal(await step(), '3');
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 0, panel: [0, 3]});
+  assert.equal(await left(), 1, 'the click reveal has not come out');
+  // 뒤로 · 닫기
+  await seek({at: 3, still: false, steps: 0, panel: [0, 1]});
+  assert.equal(await step(), '1');
+  await seek({at: 3, still: false, steps: 0});
+  assert.equal(await step(), null, 'no panel in the place closes the open one');
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 0});
+  // 판을 닫은 뒤의 next(): 이제 눌러 나오는 글 = 한 걸음
+  await page.evaluate(() => window.player.next());
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 1});
+  // 걸음만 있는 자리는 판을 열지 않는다(발표자가 직접 눌러 연 판의 단계가 요소를 먼저 꺼내지 않는다).
+  await page.evaluate(() => window.player.go(0));
+  await seek({at: 3, still: false, steps: 1});
+  assert.equal(await step(), null);
+  assert.equal(await left(), 0);
+  // 틀린 판 자리는 없는 것으로
+  for (const panel of [[99, 1], [0], 'x', [0, -1], [1.5, 1]]) assert.equal(await seek({at: 3, still: false, steps: 1, panel}), true);
+  assert.equal(await step(), null);
+  assert.deepEqual(await mark(), {at: 3, still: false, steps: 1});
   assert.deepEqual(errors, []);
 });
