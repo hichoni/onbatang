@@ -15,12 +15,14 @@ import { connectHtmlPresentation } from '../src/html-presentation.js';
  * onChange({ at, total, left, cue }): 장이 바뀌거나 누를 때 나오는 것이 나올 때마다(left: 이 장에 남은 누를 것).
  *   cue: HTML 발표면 { index, total, title, notes, nextTitle }, 아니면 null.
  * onKey({ key, code }): HTML 발표 안에서 누른 넘기기 키(연결된 뒤에는 HTML 이 아니라 여기로 온다). 없으면 next · prev 로 넘긴다.
- * 돌려주는 것: { at, total, next(), prev(), go(n), destroy() } · next() · prev() 는 움직였으면 true.
+ * 돌려주는 것: { at, total, next(), prev(), go(n), mark(), seek(place), destroy() } · next() · prev() 는 움직였으면 true.
+ * mark(): 지금 자리 { at, still(모든 요소가 나온 채로 열렸나), steps(이 장이 열린 뒤 장 안에서 넘긴 걸음), cue?(HTML 발표의 장면) }.
+ * seek(place): mark() 가 적은 자리로 간다. 장 안 걸음만 넘기고 장은 넘기지 않는다(넘길 것이 모자라면 거기서 멈춘다). 유튜브는 틀지 않는다.
  * HTML 발표 장에서는 next() · prev() 가 장면부터 넘기고, 첫 · 끝 장면에서 장을 넘긴다. 불러오는 동안(최대 15초)은 장을 넘기지 않는다.
  */
 export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = () => {}, onKey = null, edge = 1920 } = {}) {
   const pages = slides.map((s) => cleanDesign(s, { keepSpaces: true }));
-  let at = 0, parts = null, turning = null, leaving = null, film = null, waiting = null, tube = [], timers = [], alive = true, outro = 0;
+  let at = 0, parts = null, turning = null, leaving = null, film = null, waiting = null, tube = [], timers = [], alive = true, outro = 0, steps = 0, still = false, wantCue = null;
   const shown = new WeakMap(), films = new WeakMap(), tubes = new WeakMap(), decks = new WeakMap();
   stage.classList.add('ob-player');
   stage.style.setProperty('--ob-player-ratio', String(aspect));
@@ -34,7 +36,13 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     if (frame) {
       try {
         const deck = connectHtmlPresentation(frame, {
-          onState: () => { if (cards().at(-1) === card) tell(); },
+          onState: () => {
+            if (cards().at(-1) !== card) return;
+            // seek() 가 연결되기 전에 받은 장면: 연결되면 그때 간다.
+            const mine = decks.get(card);
+            if (wantCue !== null && mine?.state) { const n = wantCue; wantCue = null; if (mine.state.index !== n) mine.go(n); }
+            tell();
+          },
           onKey: (key) => { if (cards().at(-1) !== card) return; if (onKey) onKey(key); else deckKey(key); },
         });
         deck.since = Date.now();
@@ -95,7 +103,21 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     const autos = tube.filter((p) => p.auto);
     if (autos.length) timers.push(setTimeout(() => { for (const p of autos) if (!p.started) p.play(); }, delay + 400));
   };
-  function draw(dir) {
+  // 장 안에서 한 걸음 넘겼다(장은 그대로): 걸음을 세고 알린다.
+  const stepped = (delta) => { steps = Math.max(0, steps + delta); tell(); return true; };
+  // 이 장에서 기다리는 것 하나를 넘긴다: 바탕 영상 틀기 → 누를 때 나오는 것 → 유튜브. 넘겼으면 true.
+  const stepShown = (tubes = true) => {
+    settle();
+    parts?.finish();
+    if (waiting) { const w = waiting; waiting = null; w.layer.classList.remove('fe-standby'); w.player.play({ from: w.from }); return true; }
+    if (parts?.next()) return true;
+    const tubeWaiting = tubes && tube.find((p) => !p.started);
+    if (tubeWaiting) { tubeWaiting.play(); return true; }
+    return false;
+  };
+  // calm: 모든 요소가 나온 채로 연다(기본: 앞 장으로 돌아올 때).
+  function draw(dir, calm = dir < 0) {
+    steps = 0; still = calm; wantCue = null;
     settle();
     parts?.stop({ freeze: true }); // 실제 보이던 자세를 다음 장으로 잇는다
     const design = pages[at], card = view(design), old = cards().at(-1) || null;
@@ -103,7 +125,7 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     stage.append(card);
     if (!dir || !old) {
       for (const n of cards()) if (n !== card) drop(n);
-      parts = playDesign(card, design, { delay: 250 });
+      parts = playDesign(card, design, { delay: 250, still: calm });
       startMedia(card, design, 250);
     } else {
       // 다음 장으로: 그 장의 전환 효과. 앞 장으로: 방금 보던 장이 들어올 때의 전환을 거꾸로(발표 화면과 같다).
@@ -111,7 +133,7 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
       startMedia(card, design, turn.ms);
       if (turn.ms) { turning = turn; leaving = old; turn.done.then(() => { if (turning === turn) settle(); }); }
       else drop(old);
-      parts = playDesign(card, design, { delay: turn.ms, still: dir < 0 });
+      parts = playDesign(card, design, { delay: turn.ms, still: calm });
     }
     tell();
   }
@@ -122,14 +144,9 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     cue(n) { const deck = decks.get(cards().at(-1)); if (!deck?.state) return false; deck.go(n); tell(); return true; },
     next() {
       if (!alive || !pages.length) return false;
-      if(stepOpenQuestion(stage,1))return true;
+      if (stepOpenQuestion(stage, 1)) return stepped(1);
       if (stepDeck(1)) { tell(); return true; }
-      settle();
-      parts?.finish();
-      if (waiting) { const w = waiting; waiting = null; w.layer.classList.remove('fe-standby'); w.player.play({ from: w.from }); tell(); return true; }
-      if (parts?.next()) { tell(); return true; }
-      const tubeWaiting = tube.find((p) => !p.started);
-      if (tubeWaiting) { tubeWaiting.play(); return true; }
+      if (stepShown()) return stepped(1);
       if (at >= pages.length - 1) return false;
       // 글자 효과의 사라지는 움직임: 효과 글이 한 번 사라진 뒤에 넘긴다(이어 움직이기 전환이면 건너뛴다). 그사이 또 넘기면 바로.
       if (outro) { clearTimeout(outro); outro = 0; }
@@ -141,7 +158,7 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     },
     prev() {
       if (!alive) return false;
-      if(stepOpenQuestion(stage,-1))return true;
+      if (stepOpenQuestion(stage, -1)) return stepped(-1);
       if (stepDeck(-1)) { tell(); return true; }
       if(at<=0)return false;
       clearTimeout(outro); outro = 0;
@@ -154,6 +171,28 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
       clearTimeout(outro); outro = 0;
       const dir = to > at ? 1 : -1;
       at = to; draw(dir); return true;
+    },
+    seek(place) {
+      if (!alive || !pages.length || !place) return false;
+      const to = place.at, calm = place.still === true;
+      if (!Number.isSafeInteger(to) || to < 0 || to >= pages.length) return false;
+      const want = Math.max(0, Math.min(999, Math.trunc(Number(place.steps)) || 0));
+      clearTimeout(outro); outro = 0;
+      // 바로 옆 장은 전환 효과로(다음 장으로 · 모두 나온 앞 장으로), 그 밖에는 바로 연다. 같은 장에서 뒤로 가려면 다시 연다.
+      if (to !== at) { const dir = to === at + 1 && !calm ? 1 : to === at - 1 && calm ? -1 : 0; at = to; draw(dir, calm); }
+      else if (calm !== still || steps > want) draw(0, calm);
+      while (steps < want && (stepOpenQuestion(stage, 1) || stepShown(false))) steps++;
+      if (Number.isSafeInteger(place.cue) && place.cue >= 0) {
+        const deck = decks.get(cards().at(-1));
+        if (deck?.state) { if (deck.state.index !== place.cue) deck.go(place.cue); }
+        else if (deck) wantCue = place.cue;
+      }
+      tell();
+      return true;
+    },
+    mark() {
+      const cue = decks.get(cards().at(-1))?.state?.index;
+      return { at, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}) };
     },
     destroy() {
       alive = false;
