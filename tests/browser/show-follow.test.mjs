@@ -31,16 +31,27 @@ window.onbatangPresentation={getState:()=>({index,total:5,title:cues[index].titl
 document.getElementById('advance').onclick=()=>go(index+1);
 document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){window.ownKeys=(window.ownKeys||0)+1;go(index+1);}});go(0);
 </script>`;
+// 질문 판(단서 카드): 질문 → 힌트 둘 → 정답.
+const clueSlide = {id: 'pfollowclue1', bg: '#ffffff', items: [
+  {id: 'efollowclue1', t: 'text', text: '픽셀 한 칸', x: 50, y: 50, w: 60, size: 6, effect: {id: 'cluecard', when: 'press', prompt: '화면을 확대하면 무엇이 보일까요?', hints: ['작은 네모예요.', '색 하나를 담아요.']}}]};
 const deckSlides = [{id: 'pfollowdeck1', web: {html: deck, filename: 'deck.html'}, items: []}];
 const json = value => JSON.stringify(value).replaceAll('</', '<\\/');
 const html = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/app.css"><link rel="stylesheet" href="/app/player.css"><body class="mc-app">
 <div id="mirror" style="position:fixed;left:0;top:0;width:320px;height:180px;overflow:hidden;z-index:-1;--ob-player-height:180px"></div><main id="app"></main><script type="module">
-import {startMinican,openSavedDesign} from '/app/app.js';import {newRecord} from '/app/designs.js';import {putDesign,setStorageName} from '/app/store.js';import {mountPlayer} from '/app/player.js';
+import {startMinican,openSavedDesign} from '/app/app.js';import {newRecord} from '/app/designs.js';import {putDesign,setStorageName} from '/app/store.js';import {mountPlayer} from '/app/player.js';import {saveVideo} from '/app/videos.js';
 try{localStorage.setItem('onbatang-tour-seen-v1:editor','1');localStorage.setItem('onbatang-tour-seen-v1:news-0.45','1');}catch{}
 const query=new URLSearchParams(location.search),mode=query.get('mode')||'follow';
 setStorageName('follow-fixture');
 const record=newRecord('16:9');record.name='함께 보는 발표';
 record.slides=query.get('deck')?${json(deckSlides)}:${json(slides)};
+if(query.get('more')){
+  // 누를 때 트는 바탕 영상 + 눌러 나오는 글, 질문 판(단서 카드), 글 하나.
+  const blob=await (await fetch('/tests/fixtures/vp8-opus.webm')).blob();
+  const key=await saveVideo({blob:new Blob([blob],{type:'video/webm'}),design:record.id,seconds:1});
+  record.slides=[{id:'pfollowfilm1',bg:'#000000',video:{src:key,dur:1},items:[{id:'efollowfilm1',t:'text',text:'영상 위의 글',x:50,y:20,w:60,size:6,color:'#ffffff'},{id:'efollowfilm2',t:'text',text:'눌러 나오는 글',x:50,y:80,w:60,size:5,color:'#ffffff',aw:true}]},
+    ${json(clueSlide)},
+    {id:'pfollowlast1',bg:'#ffffff',items:[{id:'efollowlast1',t:'text',text:'마지막 장',x:50,y:50,w:60,size:8}]}];
+}
 await putDesign(record);
 window.follow={opened:[],updates:0,shown:0,hidden:0,closed:[],ctx:null,asked:[]};
 window.remote={hidden:0};
@@ -64,14 +75,14 @@ async function open(t, query = '') {
       if (path === '/fixture.html') { res.setHeader('Content-Type', 'text/html'); return res.end(html); }
       const f = resolve(root, '.' + decodeURIComponent(path));
       if (!f.startsWith(root + sep)) throw Error('path');
-      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'})[extname(f)] || 'application/octet-stream');
+      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webm': 'video/webm'})[extname(f)] || 'application/octet-stream');
       res.end(await readFile(f));
     } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => server.close(done)));
   const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
+  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required']});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -232,5 +243,67 @@ test('a one-slide HTML deck reports its scene', options, async t => {
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => window.follow.ctx.place().cue === 1);
   assert.ok(await page.evaluate(() => window.follow.updates) > before, 'a scene change is told');
+  assert.deepEqual(errors, []);
+});
+
+test('a waiting background film and a question panel: the show and the player land on the same place', options, async t => {
+  const {page, errors, count, button, sync, updates} = await open(t, '?mode=follow&more=1');
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  // 바탕 영상이 첫 모습으로 기다린다(이 기기에서 틀 수 있다).
+  await page.locator('.cv-show-film.wait').waitFor();
+  // 자리를 재생기에 넣으면 재생기도 같은 자리가 된다(장은 id 와 at 로 맞춘다).
+  const same = async (want) => {
+    const {p, m} = await sync();
+    assert.deepEqual(p, want);
+    const {id, ...place} = p, {at, ...mark} = m;
+    assert.deepEqual(mark, place, `the player marks ${JSON.stringify(p)}`);
+    return p;
+  };
+  await same({id: 'pfollowfilm1', still: false, steps: 0});
+  await page.locator('.cv-show').focus();
+  // → : 기다리던 영상을 튼다(한 걸음). → : 눌러 나오는 글(두 걸음).
+  let before = await updates();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.cv-show-film.wait').count(), 0, 'the film plays');
+  assert.ok(await updates() > before, 'playing the film is told');
+  await same({id: 'pfollowfilm1', still: false, steps: 1});
+  await page.keyboard.press('ArrowRight');
+  await same({id: 'pfollowfilm1', still: false, steps: 2});
+  // 질문 판 장으로 갔다가 돌아오면 모든 요소가 나온 채로 열리고, 영상은 다시 기다린다. K 로 틀어도 한 걸음이다.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await count.textContent(), '2 / 3');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await count.textContent(), '1 / 3');
+  await page.locator('.cv-show-film.wait').waitFor();
+  await same({id: 'pfollowfilm1', still: true, steps: 0});
+  before = await updates();
+  await page.keyboard.press('k');
+  assert.equal(await page.locator('.cv-show-film.wait').count(), 0, 'K plays the waiting film');
+  assert.ok(await updates() > before, 'K is told too');
+  await same({id: 'pfollowfilm1', still: true, steps: 1});
+  // 질문 판: 덮개를 눌러 연다 → 판 안의 단추 · 글쇠로 넘긴다 → 닫는다. go() 를 거치지 않는 것도 지켜본다.
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await count.textContent(), '2 / 3');
+  await same({id: 'pfollowclue1', still: false, steps: 0});
+  const panel = page.locator('.cv-show-stage [data-question-panel]:not([inert])');
+  const told = async (fn) => { const n = await updates(); await fn(); await page.waitForFunction(k => window.follow.updates > k, n); };
+  await told(() => page.locator('.cv-show-stage [data-effect-trigger=cluecard]').click());
+  assert.equal(await panel.getAttribute('data-step'), '0');
+  await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 0]});
+  await told(() => page.keyboard.press('ArrowRight'));      // 판에 초점이 있으면 판이 넘긴다
+  await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 1]});
+  await told(() => panel.locator('[data-question-next]').click());
+  await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 2]});
+  await told(() => page.keyboard.press('ArrowLeft'));
+  await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 1]});
+  await told(() => panel.locator('[data-question-close]').click());
+  assert.equal(await panel.count(), 0);
+  await same({id: 'pfollowclue1', still: false, steps: 0});
+  // 발표 막대의 → 로 판을 넘기는 길(go → stepOpenQuestion)도 같다.
+  await told(() => page.locator('.cv-show-stage [data-effect-trigger=cluecard]').click());
+  await page.locator('.cv-show').focus();
+  await told(() => page.locator('.cv-show-bar').getByRole('button', {name: '다음 장', exact: true}).click());
+  await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 1]});
   assert.deepEqual(errors, []);
 });
