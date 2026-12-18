@@ -63,7 +63,7 @@ const showFollow={
   saved:id=>{window.follow.asked.push(id);return mode==='saved';},
   open:async ctx=>{window.follow.opened.push({designId:ctx.designId,title:ctx.title,quiet:ctx.quiet,buttonClass:ctx.buttonClass,records:typeof ctx.records,root:ctx.root.classList.contains('cv-show')});window.follow.ctx=ctx;
     await wait('follow');window.follow.visible=!ctx.quiet;
-    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;window.follow.visible=true;},hide:()=>{window.follow.hidden++;window.follow.visible=false;},close:arg=>{window.follow.closed.push(arg||null);window.follow.visible=false;}};},
+    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;window.follow.visible=true;},hide:()=>{window.follow.hidden++;window.follow.visible=false;},close:arg=>{window.follow.closed.push(arg||null);window.follow.visible=false;},holding:()=>window.follow.holding===true};},
 };
 const showRemote={open:async()=>{window.remote.opened++;await wait('remote');window.remote.visible=true;
   return {update(){},show(){window.remote.visible=true;},hide:()=>{window.remote.hidden++;window.remote.visible=false;},close(){window.remote.visible=false;}};}};
@@ -226,6 +226,33 @@ test('one panel at a time, and the show closes follow without ending it', option
   await page.waitForFunction(() => window.follow.closed.length >= 1);
   assert.deepEqual((await follow()).closed.at(-1), {keep: true});
   assert.equal(await page.locator('.cv-show').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// 큰 QR 처럼 호스트 창이 화면을 잡고 있을 때(holding) 브라우저가 전체 화면을 풀면(Esc) 발표는 끝나지 않고 창 안에서 이어 간다.
+// 잡고 있지 않으면 예전처럼 전체 화면이 풀릴 때 발표를 끝낸다.
+test('leaving full screen while the follow window holds the screen keeps the show', options, async t => {
+  const {page, errors, button, follow} = await open(t, '?mode=follow');
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  // 브라우저가 전체 화면을 푼다: 발표가 정말 전체 화면이면 풀고, 아니면(전체 화면을 못 켠 브라우저) 푼 것처럼 알린다.
+  const leaveFull = () => page.evaluate(async () => {
+    if (document.fullscreenElement) { await document.exitFullscreen(); return 'real'; }
+    document.querySelector('.cv-show').dataset.full = '1'; document.dispatchEvent(new Event('fullscreenchange')); return 'event';
+  });
+  await page.evaluate(() => { window.follow.holding = true; });
+  await leaveFull();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.cv-show').count(), 1, 'the show goes on in the window');
+  assert.equal(await page.locator('.cv-show').getAttribute('data-full'), '0');
+  assert.deepEqual((await follow()).closed, []);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.cv-show-count').textContent(), '2 / 4');
+  // 잡고 있지 않으면 끝낸다.
+  await page.evaluate(() => { window.follow.holding = false; });
+  await leaveFull();
+  await page.locator('.cv-show').waitFor({state: 'detached'});
+  assert.deepEqual((await follow()).closed.at(-1), {keep: true});
   assert.deepEqual(errors, []);
 });
 

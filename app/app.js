@@ -2862,6 +2862,7 @@ async function present(O) {
     return { id: slides[i]?.id, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}), ...(panel ? { panel } : {}) };
   };
   // 호스트는 자리가 같으면 보내지 않는다(여러 번 불러도 된다).
+  const followHolds = () => { try { return follow?.holding?.() === true; } catch { return false; } };
   const tellFollow = () => { if (!follow || closed) return; try { follow.update?.(); } catch (error) { console.warn(error); } };
   stage.addEventListener('onbatang-cinema-change', () => queueMicrotask(tellFollow));
   // 질문 판은 판 안의 단추 · 키보드로도 넘어간다(go 를 거치지 않는다): 함께 보기가 켜져 있는 동안만 지켜본다(재생기와 같다).
@@ -3284,7 +3285,8 @@ async function present(O) {
     overlay.dataset.full = '0';
     // 발표자 화면 창을 열거나 카메라 · 마이크 허락을 묻는 동안 브라우저가 전체 화면을 풀 수 있다: 그때는 창 안에서 이어 간다(F 로 다시 켠다).
     // 녹음하는 중에도 끝내지 않는다(녹음을 잃지 않게. Esc 나 끝내기로 끝낸다).
-    if (!tools?.presenting() && !tools?.camera() && !starting && !voice) close();
+    // 함께 보기 창이 화면을 잡고 있을 때(큰 QR 을 띄웠거나 방금 Esc 로 닫음)도 끝내지 않는다: 그 Esc 는 큰 QR 을 닫으려던 것이다.
+    if (!tools?.presenting() && !tools?.camera() && !starting && !voice && !followHolds()) close();
   };
   function close() {
     if(savingActivity)return;
@@ -5581,7 +5583,7 @@ function readOpen() {
  *   한바탕 장(app/wall.js). activityAuthoring 과 함께 있을 때 "한바탕 넣기"가 보이고, 발표에서는 mount 가 그 자리에 실시간 판을 그린다. 없으면 표지(주소 · 코드)만.
  * - phoneRemote: {url?}; 공용 온바탕이 켠다. showRemote 가 없으면 GBE-AI Lab의 리모컨 판(onbatang-remote-relay.html)을 발표 화면에 작은 창으로 띄워 휴대폰으로 넘긴다(app/phone-remote.js).
  * - showRemote: {open({state(),command(cmd),root})→{update(state),show?(),close()}}; 발표 막대의 "휴대폰 리모컨". cmd: {action:'next'|'prev'|'go'(at)|'black'|'state'}. 기본값은 숨김.
- * - showFollow: {saved(designId)→boolean, open({designId,title,records(),place(),root,quiet,buttonClass,notify(text),onEnd()})→{update(),show(),hide(),close({keep})}}; 발표 막대의 "함께 보기"(참가자 휴대폰이 발표를 따라온다). place(): {id,still,steps,cue?,panel?}(재생기 mark() 와 같은 뜻). 발표를 끝내면 close({keep:true}), 발표를 시작할 때 saved 가 true 면 open({quiet:true}). 기본값은 숨김.
+ * - showFollow: {saved(designId)→boolean, open({designId,title,records(),place(),root,quiet,buttonClass,notify(text),onEnd()})→{update(),show(),hide(),close({keep}),holding()?}}; 발표 막대의 "함께 보기"(참가자 휴대폰이 발표를 따라온다). place(): {id,still,steps,cue?,panel?}(재생기 mark() 와 같은 뜻). holding() 이 true 인 동안 브라우저가 전체 화면을 풀어도 발표를 끝내지 않는다(큰 QR 을 닫으려던 Esc). 발표를 끝내면 close({keep:true}), 발표를 시작할 때 saved 가 true 면 open({quiet:true}). 기본값은 숨김.
  * - coEdit: {open(code)→{send(message),on(fn)→끊기,close(),qr?(url)→svg},link?(code)}; 편집기 위 막대의 "같이 고치기"(실시간으로 여럿이 고친다. app/co-edit.js).
  *   code 는 40자리 무작위 값이다. link 가 없으면 이 주소에 ?co=코드 를 붙인다. 주소의 ?co=코드 를 열면 그 모임에 들어간다. 기본값은 숨김.
  * - coRelay: {url?}; 공용 온바탕이 켠다. coEdit 이 없으면 GBE-AI Lab의 다리(onbatang-co-relay.html)를 보이지 않는 작은 창으로 띄워 통로로 쓴다(app/co-relay.js).
