@@ -48,6 +48,8 @@ test('the first screen opens behind a branded splash, and the bare root address 
   assert.doesNotMatch(root, />온바탕 열기</, 'no bare link flashes in the corner');
   const hosting = JSON.parse(readFileSync(new URL('../firebase.json', import.meta.url), 'utf8')).hosting;
   assert.deepEqual(hosting.redirects, [{source: '/', destination: '/app/', type: 302}]);
+  // The page is served at the folder address, which "**/*.html" does not match: without its own rule the browser keeps the old page for an hour after a release.
+  assert.deepEqual(hosting.headers.find(h => h.source === '/app/')?.headers, [{key: 'Cache-Control', value: 'no-cache'}]);
   const {ONBATANG_TIPS} = await import('../app/loading.js');
   assert.ok(ONBATANG_TIPS.length >= 5 && ONBATANG_TIPS.every(t => typeof t === 'string' && t.length > 8));
 });
