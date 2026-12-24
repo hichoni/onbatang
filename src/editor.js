@@ -3,6 +3,7 @@
 // 계산과 규칙은 model.js·cutout.js(순수 함수)에 있고, 여기는 화면과 손가락·마우스·키보드만 다룬다.
 // 저장소는 모른다: 사진을 어디에 올릴지는 uploadImage 로, 무엇이 바뀌었는지는 onChange 로 프로젝트가 정한다.
 import { el, toast } from './dom.js';
+import {WATER_PHASE,WATER_TIME,waterParts} from './water-phase.js';
 import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './document.js';
 import {
   COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, textLimit, newText, clip, DEFAULT_FONT,
@@ -3859,10 +3860,17 @@ export function createEditor({
       let anim = null;
       play = () => { anim?.cancel(); anim = playIdle(c.firstElementChild, design.items[0], id, { scale: 1.6 }); if (anim) setTimeout(() => { anim?.cancel(); anim = null; }, 3600); };
     } else if (kind === 'combo') {
-      const design = cleanDesign({ ...DEMO.combo, pa: id });
+      const design = cleanDesign(id === WATER_PHASE ? {bg:'#122d3e',pa:id,items:[
+        {t:'shape',shape:'blob',x:20,y:65,w:26,h:9,color:'#45b6c7'},
+        {t:'shape',shape:'dots',x:50,y:40,w:19,h:22,color:'#a0e3e1'},
+        {t:'shape',shape:'drop',x:82,y:60,w:15,h:28,color:'#75d4e4'}
+      ]} : { ...DEMO.combo, pa: id });
       const c = demoCard(design);
       view.append(c);
-      play = () => playDesign(c, design);
+      play = () => {
+        const player = playDesign(c, design);
+        if (id === WATER_PHASE) setTimeout(()=>player.restore(),WATER_TIME);
+      };
     } else if (kind === 'tr' && morphs(id)) {
       const from = cleanDesign(DEMO.moveOld), to = cleanDesign(DEMO.moveNext);
       const [a, b] = [demoCard(from), demoCard(to)];
@@ -3882,7 +3890,7 @@ export function createEditor({
       if (busy) return;
       busy = true;
       play();
-      setTimeout(() => { busy = false; }, 1600);
+      setTimeout(() => { busy = false; }, id===WATER_PHASE ? WATER_TIME : 1600);
     };
     return el('button', {
       class: `fe-mo${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!on), title: hint || name, dataset: { motion: id || (kind === 'follow' ? 'follow' : 'none') },
@@ -4034,12 +4042,12 @@ export function createEditor({
       const bar = el('span', { class: 'fe-tl-track', 'aria-hidden': 'true' }, el('span', { class: 'fe-tl-bar', style: `left:${(a.delay / total) * 100}%;width:${Math.max(2, (ms / total) * 100)}%` }));
       return row(a.i, [el('b', { text: itemLabel(list[a.i]) }), el('small', { text: `${nameOf(ENTERS, a.enter)} · ${sec(a.delay)}부터 ${sec(ms)}` }), bar]);
     });
-    const clickRows = plan.clicks.map((c, n) => {
+    const clickRows = plan.beats.flatMap((beat, n) => beat.map(c => {
       const what = c.emphasis === LOOK_EM ? `강조 · 글자 효과(${lookEmphasis(itemLook(list[c.i], slideLook(design)))?.name || ''}) ${sec(emphasisTime(c.emphasis, list[c.i]))}`
         : c.emphasis ? `강조 · ${nameOf(EMPHASES, c.emphasis)} ${sec(emphasisTime(c.emphasis, list[c.i]))}`
         : c.exit ? `사라지기 · ${nameOf(EXITS, c.exit)} ${sec(exitTime(c.exit, list[c.i]))}` : `나타나기 · ${nameOf(ENTERS, c.enter)} ${sec(enterTime(c.enter, list[c.i]))}`;
       return row(c.i, [el('span', { class: 'fe-tl-step', text: `누름 ${n + 1}` }), el('b', { text: itemLabel(list[c.i]) }), el('small', { text: what })]);
-    });
+    }));
     // 계속 움직이는 조각: 움직임 칸의 계속 움직이기 + 글자 효과의 계속 움직이기(lkloop).
     const slideLk = slideLook(design);
     const lasting = [...plan.loops.map((l) => `${itemLabel(list[l.i])}(${nameOf(IDLES, l.loop)})`),
@@ -4064,7 +4072,7 @@ export function createEditor({
           ? effectPicker(it, effect => { stopPreview(); change({ effect }); onToolClose?.(); },settings().aspect)
           : el('p', { class:'fe-note', text:'글·그림·도형을 하나 고르면 HTML 그래픽 효과를 붙일 수 있어요.' }),
       ]);
-      const mine = it && !it.lock ? motionPart('mine', [sel, itemLabel(it), it.an || '', !!it.aw, it.em || '', it.lp || '', it.ex || '', it.sp || '', it.dl || 0, here.pa || ''].join('|'), () => {
+      const mine = it && !it.lock ? motionPart('mine', [sel, itemLabel(it), it.an || '', !!it.aw, it.awGroup || 0, it.em || '', it.lp || '', it.ex || '', it.sp || '', it.dl || 0, here.pa || ''].join('|'), () => {
         const follow = { id: '', name: here.pa ? '장의 효과대로' : '없음' };
         const choices = [follow, ...(here.pa ? [{ id: STILL, name: '가만히' }] : []), ...ENTERS];
         const now = it.an === STILL && !here.pa ? '' : it.an || '';
@@ -4078,7 +4086,11 @@ export function createEditor({
           el('div', { class: 'fe-grid two fe-motion-when', role: 'group', 'aria-label': '나타나는 때' },
             pbtn('장이 열릴 때', () => setWait(false), { 'aria-pressed': String(!it.aw), class: `fe-btn${it.aw ? '' : ' on'}` }),
             pbtn('누를 때', () => setWait(true), { 'aria-pressed': String(!!it.aw), class: `fe-btn${it.aw ? ' on' : ''}` })),
-          it.aw ? el('p', { class: 'fe-note', text: '발표하다가 화면을 누르면(또는 오른쪽 화살표 · 스페이스) 그때 나타나요. 여러 개면 위에서부터 하나씩 나와요.' }) : null,
+          it.aw ? el('p', { class: 'fe-note', text: '발표하다가 화면을 누르면(또는 오른쪽 화살표 · 스페이스) 그때 나타나요. 여러 개면 위에서부터 하나씩 나오고, 같은 묶음을 고른 조각은 한 번 눌러 함께 나와요.' }) : null,
+          it.aw ? el('label', {}, '함께 등장할 묶음 ',
+            el('select', {'aria-label':'함께 등장할 묶음', onChange:e=>change({awGroup:Number(e.target.value)||undefined})},
+              el('option',{value:'0',selected:!it.awGroup},'따로 등장'),
+              ...Array.from({length:12},(_,i)=>el('option',{value:String(i+1),selected:it.awGroup===i+1},'묶음 '+(i+1))))) : null,
           el('div', { class: 'fe-motions', role: 'group', 'aria-label': '고른 조각이 나타나는 모양', dataset: { group: 'mine' } }, ...choices.map((c) => motionTile({
             group: 'mine', name: c.name, on: now === c.id, kind: c.id && c.id !== STILL ? 'enter' : c.id === '' && here.pa ? 'follow' : 'none', id: c.id,
             onPick: () => setEnter(c.id),
@@ -4110,13 +4122,14 @@ export function createEditor({
       const both = here.tr && here.pa ? el('div', { class: 'fe-motion-both', dataset: { motionBoth: '' } },
         el('span', { text: `이 장: ${TRANSITIONS.find((t) => t.id === here.tr)?.name || ''} 로 넘어온 뒤 → ${COMBOS.find((c) => c.id === here.pa)?.name || ''}` }),
         el('button', { class: 'btn btn-ghost', type: 'button', onClick: () => previewPage({showCanvas:true}) }, '함께 미리 보기')) : null;
-      const combos = motionPart('combo', `${here.pa || ''}|${here.tr || ''}`, () => [
+      const supportsWater = !!waterParts(card.items);
+      const combos = motionPart('combo', `${here.pa || ''}|${here.tr || ''}|${supportsWater}`, () => [
         both,
         el('div', { class: 'fe-head', text: '조각들이 나오는 모양 · 조합 효과' }),
         el('p', { class: 'fe-note', text: '한 장에 하나만 골라요(다른 것을 누르면 바뀌어요). 아래 장 넘김 효과와는 함께 써져요.' }),
         el('div', { class: 'fe-motions', role: 'group', 'aria-label': '조합 효과', dataset: { group: 'combo' } },
           motionTile({ group: 'combo', name: '없음', on: !here.pa, kind: 'none', onPick: () => setCombo('') }),
-          ...COMBOS.map((c) => motionTile({ group: 'combo', name: c.name, hint: c.hint, on: here.pa === c.id, kind: 'combo', id: c.id, onPick: () => setCombo(c.id) }))),
+          ...COMBOS.filter(c=>c.id!==WATER_PHASE || supportsWater || here.pa===c.id).map((c) => motionTile({ group: 'combo', name: c.name, hint: c.hint, on: here.pa === c.id, kind: 'combo', id: c.id, onPick: () => setCombo(c.id) }))),
       ]);
       const turns = motionPart('tr', here.tr || '', () => [
         el('div', { class: 'fe-head', text: '장이 넘어오는 모양 · 전환 효과' }),

@@ -296,3 +296,25 @@ test('without any host, a PPT of several parts opens with every page in the stri
   await page.waitForFunction(() => document.querySelector('input.cv-name')?.value === '메이커 캠프 · 3');
   assert.deepEqual(errors, []);
 });
+
+// 휴대폰 화면에서는 그림을 여덟 개씩 보여 준다: 그림이 많아도 틀 고르기와 첫 화면이 금방 보인다. 넓은 화면은 모두 보인다.
+test('a phone shows the drawings eight at a time; a wide screen shows them all', options, async t => {
+  const many = fixture.replace(/for\(const \[n,pages\][\s\S]*?await putDesign\(b\);/, () =>
+    "for(let i=1;i<=18&&!localStorage.getItem('seeded');i++){const r=newRecord('16:9',i,1792900000000-i*60000);r.name='그림 '+String(i).padStart(2,'0');r.slides=[{items:[]}];await putDesign(r);}localStorage.setItem('seeded','1');");
+  const {page, errors} = await setup(t, many);
+  assert.equal(await page.locator('.cv-list > .cv-item').count(), 18);
+  assert.equal(await page.getByRole('button', {name: '그림 더 보기'}).count(), 0);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.reload(); await page.waitForFunction(() => window.ready); await page.locator('.cv-list .cv-item').first().waitFor();
+  const more = page.getByRole('button', {name: '그림 더 보기', exact: true});
+  assert.equal(await page.locator('.cv-list > .cv-item').count(), 8);
+  const first = await names(page);
+  await more.click();
+  assert.equal(await page.locator('.cv-list > .cv-item').count(), 16);
+  assert.deepEqual((await names(page)).slice(0, 8), first, 'the drawings already shown stay where they were');
+  await more.click();
+  assert.equal(await page.locator('.cv-list > .cv-item').count(), 18);
+  assert.equal(await more.count(), 0, 'nothing is left to show');
+  assert.match(await page.locator('.cv-mine h2').textContent(), /내 그림 18개/, 'the title still counts every drawing');
+  assert.deepEqual(errors, []);
+});

@@ -20,6 +20,7 @@
 import { LOOK_EM, LOOK_EM_MS, itemLook, slideLook } from './live.js';
 import { mountEffectPlayer } from './effect-player.js';
 import { reducedMotion } from './motion-preference.js';
+import {WATER_PHASE, WATER_TIME, waterParts, playWaterPhase} from './water-phase.js';
 import { easeFn } from './easing.js';
 import {cleanMorphKey,cleanTravel,travelEase} from './slide-flow.js';
 export { easeFn };
@@ -265,6 +266,7 @@ export const STILL = 'none';
 const BACK = 'back';
 const quiet = (enter) => (role) => (role === BACK ? 'fade' : enter);
 const COMBO_DEFS = {
+  [WATER_PHASE]: {name:'증발과 응결',hint:'웅덩이의 물이 흩어졌다가 다시 물방울로 모여요',gap:0,pick:()=>null},
   mix: { name: '어울림', hint: '글은 떠오르고 그림은 튀어나와요', gap: 100, pick: (role, it) => (role === BACK ? 'fade' : it.t === 'text' ? 'rise' : it.t === 'image' ? 'zoom' : 'pop') },
   fade: { name: '차례로 나타나기', hint: '하나씩 조용히 나타나요', gap: 90, pick: () => 'fade' },
   rise: { name: '차례로 떠오르기', hint: '아래에서 가볍게 올라와요', gap: 90, pick: quiet('rise') },
@@ -554,7 +556,26 @@ export function planMotion(design) {
     const a = auto.find((v) => v.i === r.i);
     return { i: r.i, loop: idleOf(r), after: r.it.aw === true ? null : a ? timeOf(a) : 0 };
   });
-  return { auto, clicks, loops, ms };
+  // A group opens at its first entrance in the reading order. Emphasis and exit
+  // keep their own presses, including when they belong to a grouped item.
+  const beats = [], entrances = new Map();
+  for (const action of clicks) {
+    const group = action.enter && items[action.i].awGroup;
+    if (Number.isInteger(group) && group >= 1 && group <= 12) {
+      if (!entrances.has(group)) {
+        const beat = [];
+        entrances.set(group, beat);
+        beats.push(beat);
+      }
+      entrances.get(group).push(action);
+    } else beats.push([action]);
+  }
+  const process = design?.pa === WATER_PHASE && waterParts(items);
+  if (process) {
+    const separate = action => !process.participants.includes(items[action.i]);
+    return {auto:auto.filter(separate), clicks, beats, loops:loops.filter(separate), ms:Math.max(WATER_TIME,ms)};
+  }
+  return { auto, clicks, beats, loops, ms };
 }
 /** 그 디자인에 움직임이 하나라도 있는지(슬라이드 띠에 표시할 때 쓴다). */
 export function hasMotion(design) {
@@ -959,7 +980,9 @@ export function playDesign(card, design, { delay = 0, still = false } = {}) {
   const items = Array.isArray(design?.items) ? design.items : [];
   const stopEffects = mountEffectPlayer(card, items.flatMap((item,i) => item.effect ? [{ node:nodes[i], effect:item.effect, content:item }] : []), { delay });
   const plan = planMotion(design);
-  if (still) { plan.auto = []; plan.clicks = []; for (const l of plan.loops) l.after = 0; }
+  const parts = design?.pa === WATER_PHASE && waterParts(items);
+  const water = parts && !calm(card) ? playWaterPhase(card,nodes,items,parts,delay) : null;
+  if (still) { water?.finish(); plan.auto = []; plan.clicks = []; for (const l of plan.loops) l.after = 0; }
   const running = [];
   const loops = [];
   const keep = (a) => { if (a) { running.push(a); a.finished.catch(() => {}); } return a; };
@@ -981,9 +1004,9 @@ export function playDesign(card, design, { delay = 0, still = false } = {}) {
     entered.add(a.i);
     chain(keep(playEnter(nodes[a.i], items[a.i], a.enter, { delay: delay + a.delay, mirror: a.mirror })), a.i);
   }
-  const waiting = plan.clicks.filter((c) => nodes[c.i]);
-  for (const c of waiting) if (c.enter) nodes[c.i].style.visibility = 'hidden';
-  const clicked = new Set(waiting.filter((c) => c.enter).map((c) => c.i));
+  const waiting = still ? [] : plan.beats.map(beat => beat.filter(c => nodes[c.i])).filter(beat => beat.length);
+  const clicked = new Set(waiting.flat().filter(c => c.enter).map(c => c.i));
+  for (const i of clicked) nodes[i].style.visibility = 'hidden';
   for (const l of plan.loops) if (nodes[l.i] && !entered.has(l.i) && !clicked.has(l.i)) loop(l.i, { delay, phase: delay > 0 ? 0 : idlePhase(l.i, l.loop, items[l.i]) });
   // 앞 장으로 돌아왔을 때(still): 사라지는 효과까지 다 한 모습이므로 사라질 요소는 숨겨 둔다.
   if (still) for (const r of planMotion(design).clicks) if (r.exit && nodes[r.i]) nodes[r.i].style.visibility = 'hidden';
@@ -999,9 +1022,10 @@ export function playDesign(card, design, { delay = 0, still = false } = {}) {
     nodes[c.i].style.visibility = '';
     chain(animate ? keep(playEnter(nodes[c.i], items[c.i], c.enter, { mirror: c.mirror })) : null, c.i);
   };
-  const finish = () => { for (const a of running.splice(0)) { try { a.finish(); } catch { /* 이미 끝났다 */ } } };
+  const finish = () => { water?.finish?.(); for (const a of running.splice(0)) { try { a.finish(); } catch { /* 이미 끝났다 */ } } };
   const held = new Map();
   const stop = ({ freeze = false } = {}) => {
+    water?.stop?.(freeze);
     stopEffects(freeze);
     stopped = true;
     if (freeze) {
@@ -1021,16 +1045,16 @@ export function playDesign(card, design, { delay = 0, still = false } = {}) {
   return {
     left: () => waiting.length,
     next() {
-      const c = waiting.shift();
-      if (!c) return false;
-      show(c, true);
+      const beat = waiting.shift();
+      if (!beat) return false;
+      for (const c of beat) show(c, true);
       return true;
     },
     finish,
     stop,
     reveal() {
       stop();
-      for (const c of waiting.splice(0)) show(c, false);
+      for (const beat of waiting.splice(0)) for (const c of beat) show(c, false);
       finish();
     },
     restore() {
