@@ -85,6 +85,7 @@ export function ensureShowStyle(doc = document) {
  *   ratio(i)                          — 그 쪽의 가로÷세로
  *   topic(i)                          — 그 쪽에서 시작하는 주제 이름(없으면 ''. 프레지처럼 전체 보기를 주제로 묶는다)
  *   dwell(i) · steps(i)               — 자동 넘기기: 그 쪽에 머무는 시간(초, 없으면 기본) · 누를 때 나오는 걸음 수
+ *   least(i)                          — 자동 넘기기: 그 쪽을 연 뒤 첫 걸음까지 적어도 기다릴 시간(ms, 없으면 0)
  *   saveTimes(seconds[])              — 리허설로 잰 쪽마다의 시간(초, 들르지 않은 쪽은 null)을 받는다. 없으면 리허설을 쓰지 않는다
  *   video()                           — K: 영상 멈추기·틀기(없으면 K 를 듣지 않는다)
  *   title · notify(message) · keyClass(발표 막대 단추에 붙일 class)
@@ -172,7 +173,7 @@ export function createShowTools(root, opts) {
       if (autoDone < steps) { autoDone += 1; opts.next(); scheduleAuto(); return; }
       if (opts.index() >= opts.total() - 1) { if (opts.total() > 1) opts.go(0); else scheduleAuto(); return; }
       opts.next();
-    }, autoDelay(opts.dwell?.(i), steps));
+    }, Math.max(autoDelay(opts.dwell?.(i), steps), autoDone ? 0 : opts.least?.(i) || 0));
   }
   function toggleAuto() {
     autoOn = !autoOn;

@@ -147,12 +147,12 @@ function measureEffects(card,nodes,items,width,height) {
  * - width · height: 카드의 크기(px) · sheetWidth · sheetHeight: 큰 그림의 크기(px)
  * 돌려주는 것: { canvas, missingFonts }
  */
-export async function designSheet(design, cells, { width, height, sheetWidth, sheetHeight }) {
+export async function designSheet(design, cells, { width, height, sheetWidth, sheetHeight, views = null }) {
   if (design.items.some((it) => it.t === 'art')) await loadArt();
   const root = el('div');
   root.style.cssText = `position:relative;width:${sheetWidth}px;height:${sheetHeight}px;overflow:hidden;`;
   for (const c of cells) {
-    const card = paintCard(el('div', { class: 'fe-card' }, ...c.items.map((i) => itemView(design.items[i]))), design.bg);
+    const card = paintCard(el('div', { class: 'fe-card' }, ...c.items.map((i) => views?.get(i) || itemView(design.items[i]))), design.bg);
     card.style.setProperty('--fe-ratio', String(width / height));
     card.style.setProperty('--fe-card-radius', '0');
     Object.assign(card.style, { position: 'absolute', left: `${-c.box.x}px`, top: `${-c.box.y}px`, width: `${width}px`, height: `${height}px` });

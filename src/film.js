@@ -10,6 +10,7 @@
 //     다 나온 뒤 잠깐 있다가 틀기 시작해서, 쓰는 구간이 끝날 때까지 튼다.
 //     그래서 영상 장면이 있는 장은 적어도 그 영상의 길이만큼 이어진다. 끝난 뒤에는 마지막 모습에 잠깐 머문다.
 import { itemLooks, lookReach } from './live.js';
+import { WATER_PHASE, WATER_TIME, waterParts } from './water-phase.js';
 import { planMotion, enterPose, enterTime, emphasisPose, emphasisTime, exitPose, exitTime, idlePose, idlePhase, transitionPose, matchItems, morphs, looksChanged } from './motion.js';
 
 /** 고를 수 있는 머무는 시간(초)과 기본값. */
@@ -71,7 +72,8 @@ const staySeconds = (stay) => (Number.isFinite(stay) ? Math.min(30, Math.max(1, 
  *     settle: 모든 요소가 다 나온 때(계속 움직이기는 그 뒤에도 이어진다)
  *     ms:     이 장의 길이(다음 장이 시작되는 때)
  *     scene:  (영상 장면이 있는 장만) 바탕 영상을 트는 때 { start(트기 시작하는 때), ms(쓰는 구간의 길이) }
- *     split:  (이어 움직이기가 있을 때만) 따로 칸을 나눠 그려 둘 요소 번호들(옮겨 가는 요소)
+ *     water:  (증발과 응결이 있는 장만) 그 움직임을 시작하는 때 { start }. 끝까지 보이도록 이 장의 길이를 늘린다
+ *     split:  (이어 움직이기 · 증발과 응결이 있을 때만) 따로 칸을 나눠 그려 둘 요소 번호들(옮겨 가는 요소 · 물과 그 사이의 화살표)
  *     turn.pairs: 이어 움직이기로 앞 장에서 옮겨 오는 요소의 짝 [[앞 장 번호, 이 장 번호]]
  *     turn.changed: 그 가운데 내용·꾸밈이 달라진 것(이 장 번호). 옮기며 앞 것이 사라지고 새것이 나타난다
  *   }],
@@ -98,7 +100,7 @@ export function filmPlan(designs, { stay = DEFAULT_STAY, scenes = true } = {}) {
     const arrived = new Set((pairs || []).map(([, j]) => j));
     const items = Array.isArray(design?.items) ? design.items : [];
     const moves = plan.auto.filter((a) => !arrived.has(a.i)).map((a) => ({ i: a.i, enter: a.enter, mirror: a.mirror, start: lead + a.delay, ms: enterTime(a.enter, items[a.i]), click: false }));
-    const count = plan.clicks.length;
+    const count = plan.beats.length;
     if (count) {
       const least = Math.max(STEP_LEAST, Math.min(STEP_MIN, CLICKS_MAX / count));
       const step = Math.round(Math.max(least, Math.min(STEP_MAX, (stayMs - plan.ms - TAIL) / count)));
@@ -106,15 +108,19 @@ export function filmPlan(designs, { stay = DEFAULT_STAY, scenes = true } = {}) {
       const pressed = (voice?.steps || []).slice(0, count);
       const after = pressed.length ? pressed[pressed.length - 1] : lead + plan.ms;
       const rest = Math.round(Math.max(least, Math.min(STEP_MAX, (stayMs - after - TAIL) / Math.max(1, count - pressed.length))));
-      plan.clicks.forEach((c, k) => {
+      plan.beats.forEach((beat, k) => {
         const start = voice ? (k < pressed.length ? Math.max(lead, pressed[k]) : after + rest * (k - pressed.length + 1)) : lead + plan.ms + step * (k + 1);
-        const it = items[c.i];
-        moves.push(c.emphasis ? { i: c.i, emphasis: c.emphasis, start, ms: emphasisTime(c.emphasis, it), click: true }
-          : c.exit ? { i: c.i, exit: c.exit, start, ms: exitTime(c.exit, it), click: true }
-            : { i: c.i, enter: c.enter, mirror: c.mirror, start, ms: enterTime(c.enter, it), click: true });
+        for (const c of beat) {
+          const it = items[c.i];
+          moves.push(c.emphasis ? { i: c.i, emphasis: c.emphasis, start, ms: emphasisTime(c.emphasis, it), click: true }
+            : c.exit ? { i: c.i, exit: c.exit, start, ms: exitTime(c.exit, it), click: true }
+              : { i: c.i, enter: c.enter, mirror: c.mirror, start, ms: enterTime(c.enter, it), click: true });
+        }
       });
     }
-    const settle = moves.reduce((m, v) => Math.max(m, v.start + v.ms), lead);
+    // 증발과 응결: 발표 화면처럼 그 장이 열린 뒤 처음부터 끝까지 한 번 튼다(그리는 일은 water-film.js).
+    const wet = design?.pa === WATER_PHASE ? waterParts(items) : null;
+    const settle = moves.reduce((m, v) => Math.max(m, v.start + v.ms), wet ? lead + WATER_TIME : lead);
     // 계속 움직이기: 나타나는 움직임(누를 때 것 포함)이 있으면 그것이 끝난 때부터 0 에서, 없으면(처음부터 보이거나 옮겨 온 요소) 장이 열릴 때 제 박자에서.
     const loops = plan.loops.map((l) => {
       const m = moves.find((v) => v.i === l.i && v.enter);
@@ -125,8 +131,8 @@ export function filmPlan(designs, { stay = DEFAULT_STAY, scenes = true } = {}) {
     const scene = video ? { start: video.auto ? opened : Math.max(opened, lead + plan.ms) + SCENE_WAIT, ms: Math.round((video.out - video.in) * 1000) } : null;
     // 녹음한 장은 녹음한 길이 그대로(목소리가 다음 장과 어긋나지 않게). 움직임이 그보다 늦게 끝날 때만 그만큼 늘린다.
     const ms = voice ? Math.round(Math.max(voice.ms, settle, scene ? scene.start + scene.ms : 0))
-      : Math.round(Math.max(lead + Math.max(stayMs, settle - lead + (moves.length ? TAIL : 0)), scene ? scene.start + scene.ms + SCENE_TAIL : 0));
-    const slide = { turn, lead, moves, settle, ms, ...(loops.length ? { loops } : {}), ...(scene ? { scene } : {}), ...(voice ? { voice: { src: voice.src, at: voice.at, ms: voice.ms } } : {}) };
+      : Math.round(Math.max(lead + Math.max(stayMs, settle - lead + (moves.length || wet ? TAIL : 0)), scene ? scene.start + scene.ms + SCENE_TAIL : 0));
+    const slide = { turn, lead, moves, settle, ms, ...(loops.length ? { loops } : {}), ...(wet ? { water: { start: lead }, split: items.flatMap((it, i) => (wet.participants.includes(it) || it.shape === 'arrow' ? [i] : [])) } : {}), ...(scene ? { scene } : {}), ...(voice ? { voice: { src: voice.src, at: voice.at, ms: voice.ms } } : {}) };
     Object.defineProperty(slide, 'items', { value: items, enumerable: false });
     // 글자 효과의 사라지는 움직임: 다음 장이 있고(마지막 장은 그대로 끝난다) 이어 움직이기 전환이 아니며 그 장에서 끄지 않았으면,
     // 장이 끝나기 조금 앞에서 효과 글이 사라진다(발표 화면에서 넘길 때와 같다. video.js).

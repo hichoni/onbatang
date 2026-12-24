@@ -74,6 +74,7 @@ import { createPptx } from './pptx.js';
 import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, getOriginalDesign } from './store.js';
 import { setupApp, useFonts, photoToData, BASIC_GROUP } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
+import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
 import {openSlideFlowPanel} from './slide-flow-panel.js';
 import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
@@ -499,6 +500,7 @@ function heroShowcase() {
 
 // 처음 불러온 그림들은 살짝 떠오르며 나타난다(그 뒤에 다시 그릴 때는 움직이지 않는다).
 let wasLoading = true;
+let mobileLibraryLimit = 8;
 function positionHomeMenu(menu) {
   if (!menu?.open) return;
   const panel = menu.querySelector('.cv-home-menu-items');
@@ -646,7 +648,9 @@ function render() {
     const grid = el('div', { class: 'cv-list' });
     const paint = () => {
       const shown = arrangeEntries([...entries, ...away], homeView);
-      grid.replaceChildren(...shown.flatMap((e) => (e.cloud ? [cloudCard(e)] : e.deck ? deckCards(e, paint) : [itemCard(e.records[0])])));
+      const visible = window.matchMedia?.('(max-width: 700px), (max-height: 480px)')?.matches ? shown.slice(0, mobileLibraryLimit) : shown;
+      grid.replaceChildren(...visible.flatMap((e) => (e.cloud ? [cloudCard(e)] : e.deck ? deckCards(e, paint) : [itemCard(e.records[0])])));
+      if (visible.length < shown.length) grid.append(el('button', {type:'button', class:'btn', onClick:() => { mobileLibraryLimit += 8; paint(); }}, '그림 더 보기'));
       if (!shown.length) grid.append(el('p', { class: 'cv-list-none muted', role: 'status', text: '맞는 그림이 없어요. 찾는 말이나 거르기를 바꿔 보세요.' }));
     };
     if (entries.length + away.length > 1) mine.append(homeTools(paint));
@@ -2452,6 +2456,7 @@ function offerMotionSets(O) {
     },
     onCreate: async (id, options) => {
       if (O.closed || S.open !== O || videoBusy(O)) throw Error('편집 화면에서 다시 열어 주세요.');
+      S.list ??= await listCards();
       if (homeEntries(S.list || [], homeGroups(S.list || [])).length >= MAX_DESIGNS) throw Error('새 그림을 둘 공간이 없어요. 내 그림 목록을 확인해 주세요.');
       // The old PPT keeps every page/asset. The editable motion story starts as
       // a separate document after the existing draft is safely saved.
@@ -3331,7 +3336,10 @@ async function present(O) {
     topic: (k) => shownTopics(lessonPages(O).map((v) => v.page)).get(entries[k]?.page.id) || '',
     label: (k) => (slides[k]?.activity ? '활동' : entries[k]?.page.source?.kind === 'result' ? '결과' : ''),
     // 자동 넘기기: 리허설로 잰 시간(없으면 기본) · 누를 때 나오는 걸음 수. 리허설: 잰 시간을 발표가 끝난 뒤 저장할지 묻는다.
-    dwell: (k) => slides[k]?.dur, steps: (k) => (slides[k] && !slides[k].activity ? planMotion(slides[k]).clicks.length : 0),
+    dwell: (k) => slides[k]?.dur,
+    // 증발과 응결은 끝까지 보인 뒤에 다음 걸음으로 넘어간다(리허설로 잰 시간이 있으면 그 시간을 따른다).
+    least: (k) => (slides[k]?.pa===WATER_PHASE && !slides[k].dur ? WATER_TIME+1000 : 0),
+    steps: (k) => (slides[k] && !slides[k].activity ? planMotion(slides[k]).beats.length : 0),
     waitForTeacher: k=>!!slides[k]?.activity?.photoStudy || slides[k]?.items?.some(it=>questionEffect(it.effect)||steppedEffect(it.effect)),
     saveTimes: (seconds) => { rehearsed = entries.map((v, k) => [v.page.id, seconds[k]]).filter(([, s]) => s != null); },
     title: O.record.name, notify: toast, keyClass: 'cv-show-key', stateChanged: tellRemote,
@@ -4367,6 +4375,7 @@ async function openInlineImport(O, context, action=importAction) {
     if (O.inlineImport === session) O.inlineImport = null;
     if (S.open === O && !O.closed) {
       setupApp(O.record); O.editor.refresh();
+      if (action === importAction) O.editor.openTab('upload');
       if (previousFocus?.isConnected && !previousFocus.disabled) previousFocus.focus({preventScroll: true});
       else O.editor.panel.querySelector('[data-document-import]')?.focus({preventScroll: true});
     }
@@ -4513,9 +4522,10 @@ async function openHistory(O) {
   });
   copy.addEventListener('click', async () => {
     if (!loaded) return;
-    if (homeEntries(S.list || [], groupsKnown).length >= MAX_DESIGNS) { note.textContent = `이 브라우저에는 그림을 ${MAX_DESIGNS}개까지 둘 수 있어요. 안 쓰는 그림을 지우고 다시 해 주세요.`; return; }
     copy.disabled = true;
     try {
+      S.list ??= await listCards();
+      if (homeEntries(S.list, homeGroups(S.list)).length >= MAX_DESIGNS) { note.textContent = '새 그림을 둘 공간이 없어요. 내 그림 목록을 확인해 주세요.'; copy.disabled = false; return; }
       const made = await putDesign({ ...copyRecord({ ...loaded.record, name: O.record.name }), updatedAt: Date.now() });
       upsert(made); if (accountFor(made)) pusher.queue(made);
       note.textContent = `"${made.name}"(으)로 꺼냈어요. 내 그림에서 열 수 있어요. 지금 그림은 그대로예요.`;

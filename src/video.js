@@ -24,6 +24,7 @@ import { cleanDesign, fontFamilyOf, settings } from './model.js';
 import { designSheet } from './export.js';
 import { transitionPose, clipInsets, typePoints, measureType, TURN_DEPTH, tweenItem, contentChanged } from './motion.js';
 import { filmPlan, slidePoses, slideLoops, filmCells, packCells, DEFAULT_STAY, MAX_FILM_SECONDS } from './film.js';
+import { filmWater } from './water-film.js';
 import { mp4Parts, webmParts } from './mux.js';
 import { sceneBlob } from './scene.js';
 import { openReel, videoInfo } from './reel.js';
@@ -104,7 +105,8 @@ async function documentFonts(design) {
 
 // 요소들이 카드 위에서 차지하는 자리를 잰다(px). 화면 밖에 그 크기의 카드를 잠깐 놓고 읽는다.
 // 돌려주는 것: 요소마다 { x, y, w, h(돌리고 뒤집은 뒤의 바깥 네모) · bw, bh(돌리기 전 제 칸의 크기) · stops(typed 에 든 요소만: 타자 치듯의 글자 자리) }
-async function measure(design, W, H, typed = null) {
+// read: 그 카드가 문서에 붙어 있는 동안 더 읽을 것이 있을 때(증발과 응결)
+async function measure(design, W, H, typed = null, read = null) {
   const card = paintCard(el('div', { class: 'fe-card', 'aria-hidden': 'true' }, ...design.items.map(itemView)), design.bg);
   card.style.setProperty('--fe-ratio', String(W / H));
   card.style.setProperty('--fe-card-radius', '0');
@@ -112,6 +114,7 @@ async function measure(design, W, H, typed = null) {
   document.body.append(card);
   try {
     await documentFonts(design);
+    read?.(card);
     const base = card.getBoundingClientRect();
     return [...card.children].map((node, i) => {
       const r = node.getBoundingClientRect();
@@ -199,7 +202,8 @@ async function buildSlide(design, slide, W, H, before = null) {
   const typed = new Set(slide.moves.filter((m) => m.enter === 'type').map((m) => m.i));
   // 글자 효과가 있는 글(장의 효과 · 글상자마다 고른 것)도 제 칸이라 잰다.
   const looks = itemLooks(design), look = looks.some(Boolean);
-  const boxes = slide.moves.length || slide.loops?.length || slide.split?.length || design.video || design.live || look ? await measure(design, W, H, typed) : null;
+  let water = null;
+  const boxes = slide.moves.length || slide.loops?.length || slide.split?.length || design.video || design.live || look ? await measure(design, W, H, typed, slide.water ? (card) => { water = filmWater(card, design.items); } : null) : null;
   // 타자 치듯: 화면처럼 글자가 놓인 자리까지 연다(잰 자리. 잴 수 없었으면 어림한다).
   const stops = new Map([...typed].filter((i) => boxes?.[i]?.stops).map((i) => [i, boxes[i].stops]));
   const cells = filmCells(design, slide, boxes, W, H);
@@ -207,7 +211,7 @@ async function buildSlide(design, slide, W, H, before = null) {
   const canvases = [];
   const missingFonts = new Set();
   for (const s of sheets) {
-    const made = await designSheet(design, s.cells, { width: W, height: H, sheetWidth: s.width, sheetHeight: s.height });
+    const made = await designSheet(design, s.cells, { width: W, height: H, sheetWidth: s.width, sheetHeight: s.height, views: water?.views });
     canvases.push(made.canvas);
     for (const f of made.missingFonts) missingFonts.add(f);
   }
@@ -219,11 +223,14 @@ async function buildSlide(design, slide, W, H, before = null) {
       // 움직이는 요소: 가운데 점 · 제 칸의 크기 · 기울기 · 뒤집기(가리개를 그 요소의 방향대로 놓을 때 쓴다)
       cx: it ? (it.x / 100) * W : 0, cy: it ? (it.y / 100) * H : 0, bw: b?.bw || 0, bh: b?.bh || 0,
       rot: Number(it?.rot) || 0, fx: !!it?.fx, fy: !!it?.fy,
+      // 증발과 응결의 물 · 화살표: 그 순간의 모습을 그리는 함수(water-film.js)
+      wet: water?.draw.get(c.i) || null,
     };
   });
   // 영상 장면: 시간표에 트는 때가 적혀 있을 때만(멈춘 그림으로 담는 길에서는 적혀 있지 않다) 릴을 연다.
   const scene = slide.scene && design.video ? await openScene(design.video, slide.scene) : null;
-  const tweens = slide.turn?.pairs && before ? await buildTweens(before, design, slide.turn, W, H) : null;
+  // (증발과 응결의 조각은 중간 모습 대신 그 움직임의 첫 모습으로 옮긴다. drawMorph)
+  const tweens = slide.turn?.pairs && before ? await buildTweens(before, design, { ...slide.turn, pairs: slide.turn.pairs.filter(([, j]) => !water?.draw.has(j)) }, W, H) : null;
   // 움직이는 바탕: 프레임마다 그 순간의 모습을 바탕 바로 위에 그린다(live.js. 발표와 같은 씨앗이라 같은 무늬다).
   const live = design.live ? { live: design.live, seed: liveSeed(design.id) } : null;
   // 글자 효과: 글마다 그 글의 효과로 빛 · 그늘을 한 번 그려 두고(lookLayers), 프레임마다 그 순간의 세기 · 자리로 겹친다(drawLayer).
@@ -277,7 +284,8 @@ function lookLayers(L, look, n, px) {
 }
 // 칸 하나를 그린다. 글자 효과가 있으면 그 밑에 그늘 · 빛을 그 순간의 세기로 먼저 깐다(화면처럼 요소의 투명도 · 흐림을 함께 따른다).
 // 나타나는 움직임의 투명도(lk.alpha)는 글 · 그늘 · 빛에 함께 곱하고, 그늘은 뻗은 만큼(lk.grow)의 것을 쓴다.
-function drawLayer(ctx, L, lk) {
+function drawLayer(ctx, L, lk, wetMs = 0) {
+  if (L.wet) { L.wet(ctx, L, wetMs); return; }
   const was = ctx.globalAlpha;
   if (lk) {
     const alpha = was * (lk.alpha ?? 1);
@@ -331,6 +339,7 @@ function drawSlide(ctx, W, H, built, local, skip = null) {
   ctx.clearRect(0, 0, W, H);
   // 글자 효과의 시간: 움직이는 바탕과 같다(그 장이 열린 때부터. 다 나온 모습은 그 장이 끝나는 때).
   const sec = (Number.isFinite(local) ? local : built.slide.ms) / 1000;
+  const wetMs = local - (built.slide.water?.start || 0);
   for (const L of built.layers) {
     if (skip && skip.has(L.i)) continue;              // 이어 움직이기: 옮겨 그릴 요소는 따로 그린다
     const p = L.i >= 0 ? poses.get(L.i) : null;
@@ -348,7 +357,7 @@ function drawSlide(ctx, W, H, built, local, skip = null) {
       continue;
     }
     if (!p) {
-      ctx.drawImage(L.img, L.sx, L.sy, L.w, L.h, L.ox, L.oy, L.w, L.h);
+      drawLayer(ctx, L, null, wetMs);
       // 바탕 바로 위에 영상 장면의 프레임을 그린다(요소들은 그 위에 얹힌다).
       // 움직이는 바탕은 그 장이 열린 때부터의 시간으로(다 나온 모습을 그릴 때는 그 장이 끝나는 때의 모습).
       if (L.bg && built.live) paintLive(ctx, W, H, built.live.live, (Number.isFinite(local) ? local : built.slide.ms) / 1000, built.live.seed);
@@ -396,7 +405,7 @@ function drawSlide(ctx, W, H, built, local, skip = null) {
     }
     ctx.scale(pk, pk);
     ctx.translate(-L.cx, -L.cy);
-    drawLayer(ctx, L, lk);
+    drawLayer(ctx, L, lk, wetMs);
     ctx.restore();
   }
 }
@@ -500,9 +509,11 @@ function drawMorph(ctx, W, H, from, to, turn, p, flat, n) {
       ctx.scale(bw / L.bw, bh / L.bh);
       ctx.rotate(-L.rot * RAD);
       ctx.translate(-L.cx, -L.cy);
-      ctx.drawImage(L.img, L.sx, L.sy, L.w, L.h, L.ox, L.oy, L.w, L.h);
+      drawLayer(ctx, L, null, L === B ? 0 : Infinity);
       ctx.restore();
     };
+    // 증발과 응결이 있는 장으로 들어갈 때: 발표 화면처럼 앞 것은 바로 감추고, 새것은 물이 움직이기 전의 모습으로 옮겨 온다.
+    if (B.wet && !changed.has(j)) { place(B, 1); continue; }
     // (중간 모습을 그리지 못했을 때만) 같은 모습이면 앞 것 위에 새것을 서서히 겹치고, 달라졌으면 앞 것은 사라지고 새것이 나타난다.
     place(A, changed.has(j) ? 1 - q : 1);
     place(B, q);
