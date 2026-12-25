@@ -266,7 +266,7 @@ function inlineTextRuntime(channel, fonts) {
     if (picked) begin(picked);
     else { selected = null; send({type: 'selected', id: null}); }
   }, true);
-  for (const type of ['submit', 'auxclick', 'drop']) document.addEventListener(type, event => {event.preventDefault(); event.stopImmediatePropagation();}, true);
+  for (const type of ['submit', 'auxclick', 'dragover', 'drop']) document.addEventListener(type, event => {event.preventDefault(); event.stopImmediatePropagation();}, true);
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {event.preventDefault(); changed();}
     if (event.key === 'Escape') {event.preventDefault(); finish(); selected = null; send({type: 'selected', id: null});}

@@ -7,7 +7,9 @@ import { el, toast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
 import { onbatangLoading,deferredOnbatangLoading } from './loading.js';
 import {bindFilmstrip,bindPageRail} from './filmstrip.js';
+import {bindSlideDrop, guardedHtml} from './slide-drop.js';
 import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
+import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
 import {newId,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
@@ -32,7 +34,7 @@ import {webFrame, liveWebBoxes} from '../src/render.js';
 import {createHtmlWorkspace, editHtmlText} from './html-workspace.js';
 import {connectHtmlPresentation} from '../src/html-presentation.js';
 import {blockedSite, webHost} from '../src/web.js';
-import {PRINT_LAYOUTS,printHtml} from './print.js';
+import {PRINT_LAYOUTS,PRINT_EDGES,printHtml} from './print.js';
 import {encodeGif,GIF_LIMITS} from './gif.js';
 import {findText,replaceText} from './find-replace.js';
 import {parseOutline,outlineSlides,outlineFromAnswer,drawingText,OUTLINE_STYLES} from './outline.js';
@@ -62,16 +64,18 @@ import { fixWebmBlob } from './webm.js';
 // 영상 장면을 카메라로 찍을 때 쓰는 카메라(찍기 · 멈추기 · 앞뒤 카메라 바꾸기).
 import { createCamera, canRecord } from './camera.js';
 import {
-  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, ratioOf, newRecord, nextNumber,
+  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
   migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion,
 } from './designs.js';
-import { saveVideo, listVideos, removeVideos, placeVideo } from './videos.js';
-import { saveVoice, loadVoice, listVoices, removeVoices } from './voices.js';
+import { saveVideo, listVideos, removeVideos, placeVideo, ownVideos } from './videos.js';
+import { saveVoice, loadVoice, listVoices, removeVoices, ownVoices } from './voices.js';
+import { moveToTrash, restoreRecords, listTrash, readTrashed, dropTrash, sweepTrash, shownRows } from './trash.js';
+import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, getOriginalDesign } from './store.js';
+import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
 import { setupApp, useFonts, photoToData, BASIC_GROUP } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
@@ -81,7 +85,7 @@ import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import { stepOpenQuestion,cinemaRemoteState,panelMark } from '../src/effect-player.js';
 import { withoutCinemaNotes } from '../src/cinema-layout.js';
-import { addVersion, listVersions, readVersion, dropHistory, pruneHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
+import { addVersion, listVersions, readVersion, dropHistory, pruneHistory, moveHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
 import { mergeAccount, takeListed, createPusher, syncsRecord } from './sync.js';
 
 let app = null;
@@ -120,6 +124,7 @@ const SAVE_DELAY = 500;       // 마지막으로 고친 뒤 이만큼 지나면 
 const S = {
   phase: 'boot',              // 'boot'(그림을 읽는 중) · 'home'
   list: null,                 // 내 그림들(null 이면 불러오는 중)
+  trash: [],                  // 휴지통의 가벼운 줄들(trash.js). 첫 화면은 몇 개인지만 보여 준다
   open: null,
   error: '',                  // 이 창에서는 기기에 저장할 수 없다
   account: '',                // 계정과 맞추기: '' · 'syncing' · 'ok' · 'bad'
@@ -223,8 +228,8 @@ async function refresh() {
   try {
     S.list = await listCards();
     S.error = '';
-    // 이 기기에 없는 그림(다른 기기에서 지운 그림)의 버전 기록을 치운다. 읽지 못한 그림(listDesignIssues)의 기록은 둔다.
-    if (S.phase === 'boot') pruneHistory([...S.list.map((r) => r.id), ...listDesignIssues().map((x) => x.id)]).catch((error) => console.warn(error));
+    // 휴지통을 정리하고, 이 기기에 없는 그림(다른 기기에서 지운 그림)의 버전 기록을 치운다. 읽지 못한 그림(listDesignIssues)과 휴지통에 있는 그림의 기록은 둔다.
+    if (S.phase === 'boot') bootTrash([...S.list.map((r) => r.id), ...listDesignIssues().map((x) => x.id)]).catch((error) => console.warn(error));
   } catch (ex) {
     console.error(ex);
     S.list = [];
@@ -635,7 +640,7 @@ function render() {
       el('h2', { text: loading || !(list.length + away.length) ? '내 그림' : `내 그림 ${entries.length + away.length}개` }),
       loading ? null : el('div', { class: 'cv-account solo' },
         el('span', { class: 'cv-account-icon', 'aria-hidden': 'true' }, ic(sync ? 'cloud' : 'screen')),
-        el('span', { class: 'cv-account-text' }, ...accountNote()))));
+        el('span', { class: 'cv-account-text' }, ...accountNote())), loading || S.error ? null : trashButton()));
   if (loading) {
     mine.append(onbatangLoading({title:'내 그림을 불러오고 있어요',detail:sync?'이 기기와 계정의 저장 자료를 확인해요.':'이 기기에 저장된 그림을 확인해요.'}).node);
   } else if (!list.length && !away.length) {
@@ -701,24 +706,18 @@ function thumb(record) {
 }
 function itemCard(record) {
   const del = el('button', {
-    class: 'cv-item-del', type: 'button', title: '이 그림 지우기',
+    class: 'cv-item-del', type: 'button', title: '이 그림을 휴지통으로 옮기기',
     onClick: async () => {
       if (del.dataset.armed !== '1') {
         del.dataset.armed = '1';
-        relabel(del, '한 번 더 누르면 지워져요');
+        relabel(del, '한 번 더 눌러 휴지통으로');
         del.classList.add('armed');
         card.classList.add('arming');        // 그동안 다른 단추를 감춘다(같은 자리를 한 번 더 눌렀을 때 "꾸미기"가 눌리지 않게)
         setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; relabel(del, '지우기'); del.classList.remove('armed'); card.classList.remove('arming'); } }, 4000);
         return;
       }
       busy(true);
-      if (!await dropRecord(record)) {
-        toast('지우지 못했어요. 새로 고침하고 다시 해 봐요.', 4000);
-        busy(false);
-        return;
-      }
-      toast('그림을 지웠어요.');
-      render();
+      if (await discard([record])) render(); else busy(false);
     },
   }, ...face('trash', '지우기'));
   const open = (btn) => openEntry(record, btn);
@@ -737,7 +736,7 @@ function itemCard(record) {
       pages > 1 ? el('span', { class: 'cv-pages', text: `${pages}장` }) : null),
     el('div', { class: 'cv-item-body' },
       el('span', { class: 'cv-item-name', text: record.name }),
-      el('span', { class: 'cv-item-when' }, el('span', { text: ratioOf(record.ratio).name }), whenText(record.updatedAt || createdOf(record)) ? el('span', { text: whenText(record.updatedAt || createdOf(record)) }) : null),
+      el('span', { class: 'cv-item-when' }, el('span', { text: ratioName(record) }), whenText(record.updatedAt || createdOf(record)) ? el('span', { text: whenText(record.updatedAt || createdOf(record)) }) : null),
       cardLinks([record.id],record.name),
       el('div', { class: 'cv-item-row' }, edit, copy, del)));
   return card;
@@ -951,22 +950,20 @@ function homeTools(paint) {
   return el('div', { class: 'cv-list-tools' }, seg(HOME_KINDS, homeView.kind, (id) => { homeView.kind = id; }, '보여 줄 그림'), find, order);
 }
 // 한 PPT 의 파트들: 한 칸(첫 파트의 첫 장 · 모두 몇 쪽 · 파트 몇 개). 열면 첫 파트를 연다(전체 자료가 있으면 편집기가 모든 파트를 잇는다).
-// "파트 보기"를 누르면 바로 아래에 파트 칸들이 펼쳐진다. 지우기는 파트를 모두 이 기기(와 계정)에서 지운다.
+// "파트 보기"를 누르면 바로 아래에 파트 칸들이 펼쳐진다. 지우기는 파트를 모두 휴지통에 한 묶음으로 옮긴다(계정에서는 지운다).
 function deckCards(entry, paint) {
   const first = entry.records[0], open = openDeck === entry.key;
   const edit = el('button', { class: 'btn btn-primary small cv-item-open', type: 'button', onClick: () => openEntry(first, edit) }, '꾸미기');
   const parts = el('button', { class: 'btn small cv-deck-parts', type: 'button', 'aria-expanded': String(open), onClick: () => { openDeck = open ? '' : entry.key; paint(); } }, open ? '파트 접기' : `파트 ${entry.records.length}개`);
-  const del = el('button', { class: 'cv-item-del', type: 'button', title: '이 PPT 의 파트 모두 지우기', onClick: async () => {
+  const del = el('button', { class: 'cv-item-del', type: 'button', title: '이 PPT 의 파트를 모두 휴지통으로 옮기기', onClick: async () => {
     if (del.dataset.armed !== '1') {
-      del.dataset.armed = '1'; relabel(del, `${entry.records.length}개 파트 모두 지울까요?`); del.classList.add('armed'); card.classList.add('arming');
+      del.dataset.armed = '1'; relabel(del, `파트 ${entry.records.length}개 모두 휴지통으로?`); del.classList.add('armed'); card.classList.add('arming');
       setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; relabel(del, '지우기'); del.classList.remove('armed'); card.classList.remove('arming'); } }, 4000);
       return;
     }
     for (const b of [edit, parts, del]) b.disabled = true;
-    let gone = 0;
-    for (const record of entry.records) if (await dropRecord(record)) gone++;
-    toast(gone === entry.records.length ? `PPT 파트 ${gone}개를 지웠어요.` : `파트 ${gone}개만 지웠어요. 새로 고침하고 다시 해 봐요.`, 4000);
-    render();
+    if (await discard(entry.records, { name: entry.name, deck: homeGroups(S.list || []).find((g) => `g:${g.id}` === entry.key) || null })) render();
+    else for (const b of [edit, parts, del]) b.disabled = false;
   } }, ...face('trash', '지우기'));
   const when = whenText(entry.updatedAt || entry.createdAt);
   const card = el('article', { class: 'cv-item cv-deck', dataset: { id: first.id, deck: entry.key } },
@@ -1033,7 +1030,7 @@ function cloudCard(entry) {
     if (saved?.[0]) openEntry(saved[0], app.querySelector(`.cv-item[data-id="${saved[0].id}"] .cv-item-open`));
   };
   const take = el('button', { class: 'btn btn-primary small cv-item-open', type: 'button', onClick: go }, '받아서 열기');
-  const del = el('button', { class: 'cv-item-del', type: 'button', title: many ? '이 PPT 의 파트를 계정에서 모두 지우기' : '이 그림을 계정에서 지우기', onClick: async () => {
+  const del = el('button', { class: 'cv-item-del', type: 'button', title: many ? '이 PPT 의 파트를 계정에서 모두 지우기(휴지통에 남지 않아요)' : '이 그림을 계정에서 지우기(휴지통에 남지 않아요)', onClick: async () => {
     if (del.dataset.armed !== '1') {
       del.dataset.armed = '1'; relabel(del, many ? `${rows.length}개 파트 모두 지울까요?` : '한 번 더 누르면 지워져요'); del.classList.add('armed'); card.classList.add('arming');
       setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; relabel(del, '지우기'); del.classList.remove('armed'); card.classList.remove('arming'); } }, 4000);
@@ -1053,17 +1050,21 @@ function cloudCard(entry) {
       el('span', { class: 'cv-cloud-badge' }, ic('cloud'), el('span', { text: '계정에 있어요' })), kind ? el('span', { class: 'cv-deck-badge', text: kind }) : null),
     el('div', { class: 'cv-item-body' },
       el('span', { class: 'cv-item-name', text: entry.name, title: entry.name }),
-      el('span', { class: 'cv-item-when' }, el('span', { text: many ? `파트 ${rows.length}개` : ratioOf(rows[0].ratio).name }), when ? el('span', { text: when }) : null),
+      el('span', { class: 'cv-item-when' }, el('span', { text: many ? `파트 ${rows.length}개` : ratioName(rows[0]) }), when ? el('span', { text: when }) : null),
       el('div', { class: 'cv-item-row' }, take, del)));
   if (taking.has(entry.key)) { take.textContent = takingText(); busy(true); }
   return card;
 }
-// 그림 하나를 이 기기(와 계정)에서 지운다. 지웠으면 true.
+// 지운 그림을 계정에서도 지운다(기다리던 올리기도 그만둔다).
+function dropFromAccount(record) {
+  if (pusher) pusher.cancel(record.id);
+  if (sync && syncsRecord(sync, record)) sync.drop(record.id).catch((ex) => { console.warn(ex); toast('계정에서는 지우지 못했어요. 새로 고침하면 다시 나타날 수 있어요.', 5000); });
+}
+// 그림 하나를 휴지통에 두지 않고 이 기기(와 계정)에서 지운다. 지웠으면 true. 보통은 discard 로 휴지통에 옮긴다.
 async function dropRecord(record) {
   try {
     await removeDesign(record.id);
-    if (pusher) pusher.cancel(record.id);
-    if (sync && syncsRecord(sync, record)) sync.drop(record.id).catch((ex) => { console.warn(ex); toast('계정에서는 지우지 못했어요. 새로 고침하면 다시 나타날 수 있어요.', 5000); });
+    dropFromAccount(record);
   } catch (ex) {
     console.error(ex);
     return false;
@@ -1073,6 +1074,98 @@ async function dropRecord(record) {
   tidyVoices(record.id, [], voicesOf(record));      // 녹음 파일도
   dropHistory(record.id).catch((error) => console.warn(error));   // 그 그림의 버전 기록도
   return true;
+}
+// ---------- 휴지통(app/trash.js · app/trash-panel.js) ----------
+// 지운 그림은 이 기기에 30일 동안 둔다. 계정에서 지우는 일은 예전 그대로다.
+function trashButton() {
+  const n = S.trash.length;
+  return el('button', { class: 'btn small cv-trash-open', type: 'button', hidden: !n, dataset: { trashOpen: '' }, title: '지운 그림을 보고 되살려요', onClick: openTrash }, ...face('trash', `휴지통 ${n}개`));
+}
+async function loadTrash(rows = null) {
+  S.trash = shownRows(rows || await listTrash(), await designIds());
+  app.querySelector('.cv-trash-open')?.replaceWith(trashButton());
+  return S.trash;
+}
+async function bootTrash(ids) {
+  const rows = await sweepTrash(purgeTrash);
+  await loadTrash(rows);
+  await pruneHistory([...ids, ...rows.flatMap((row) => row.parts.map((p) => p.id))]);
+}
+// 저장 공간이 모자랄 때 덧붙이는 말: 지운 그림도 휴지통에 있는 동안은 자리를 차지한다.
+const trashHint = () => (S.trash.length ? ' 첫 화면의 휴지통을 비우면 자리가 생겨요.' : '');
+/** 그림들을 한 묶음으로 휴지통에 옮긴다(records: 카드). 휴지통에 담지 못하면 바로 완전히 지울지 묻는다. 내 그림 목록이 바뀌었으면 true. */
+async function discard(records, { name = '', deck = null } = {}) {
+  const many = records.length > 1, synced = records.some((r) => !!sync && syncsRecord(sync, r));
+  try { await moveToTrash(records, { synced, name, deck }); }
+  catch (ex) {
+    console.warn(ex);
+    if (ex.code === 'TRASH_MISSING') {
+      try { S.list = await listCards(); } catch (error) { console.warn(error); return false; }
+      toast('다른 창에서 먼저 지운 그림이 있어 목록을 새로 맞췄어요.', 4000);
+      return true;
+    }
+    if (ex.code !== 'TRASH_WRITE') { toast('지우지 못했어요. 새로 고침하고 다시 해 봐요.', 4000); return false; }
+    if (!await askWithoutTrash(records.length)) return false;
+    let gone = 0;
+    for (const record of records) if (await dropRecord(record)) gone++;
+    toast(gone === records.length ? '완전히 지웠어요.' : gone ? `파트 ${gone}개만 지웠어요. 새로 고침하고 다시 해 봐요.` : '지우지 못했어요. 새로 고침하고 다시 해 봐요.', 4000);
+    return gone > 0;
+  }
+  const ids = new Set(records.map((r) => r.id));
+  if (S.list) S.list = S.list.filter((r) => !ids.has(r.id));
+  toast(`${many ? `파트 ${records.length}개를` : '그림을'} 휴지통으로 옮겼어요. 30일 안에 되살릴 수 있어요.${synced ? ' 계정에서는 지웠어요.' : ''}`, 4500);
+  for (const record of records) dropFromAccount(record);
+  await loadTrash().catch((error) => console.warn(error));
+  return true;
+}
+/** 휴지통의 줄들을 완전히 지운다: 담긴 그림과, 다른 그림(휴지통의 다른 그림 포함)이 쓰지 않는 딸린 영상 · 녹음, 버전 기록까지. */
+async function purgeTrash(rows) {
+  const keys = new Set(rows.map((r) => r.key)), rest = (await listTrash()).filter((r) => !keys.has(r.key));
+  const cards = [...(await listCards()), ...(S.list || [])], videos = await listVideos(), voices = await listVoices();
+  const kept = new Set([...await designIds(), ...rest.flatMap((r) => r.parts.map((p) => p.id))]);
+  const gone = new Set(rows.flatMap((r) => r.parts.map((p) => p.id)).filter((id) => !kept.has(id)));
+  for (const row of rows) await dropTrash(row);
+  // 되살린 사본이나 계정에서 다시 받은 같은 그림이 있으면(kept) 그 그림에 딸린 것은 두고, 이 줄이 쓰던 것만 살핀다.
+  const unused = (files, used, more) => unusedVideos(files.map((f) => (gone.has(f.design) ? { ...f, design: '-' } : f)), '-', used, more);
+  try {
+    const lost = unused(videos, [...cards.flatMap(videosOf), ...rest.flatMap((r) => r.videos)], rows.flatMap((r) => r.videos));
+    await removeVideos(lost);
+    for (const key of lost) dropScene(key);
+    await removeVoices(unused(voices, [...cards.flatMap(voicesOf), ...rest.flatMap((r) => r.voices)], rows.flatMap((r) => r.voices)));
+    for (const id of gone) await dropHistory(id);
+  } catch (error) { console.warn(error); }
+}
+/** 휴지통의 한 줄을 내 그림으로 되살린다. 계정에서 지운 그림은 새 이름표로 되살린다(지웠다는 표시 때문에 도로 지워지지 않게). */
+async function restoreTrashed(row) {
+  const say = (text, cause) => Object.assign(new Error(text, { cause }), { userMessage: text });
+  if (homeEntries(S.list || [], homeGroups(S.list || [])).length >= MAX_DESIGNS) throw say(`내 그림은 ${MAX_DESIGNS}개까지 둘 수 있어요. 안 쓰는 그림을 지운 뒤 되살려 주세요.`);
+  const before = new Set(await designIds());
+  let made;
+  try {
+    const first = sync && !row.synced ? await readTrashed(row) : null;
+    made = await restoreRecords(row, { fresh: row.synced || !!(first && syncsRecord(sync, first)) });
+  } catch (error) { throw say('되살리지 못했어요. 휴지통에 그대로 있어요. 저장 공간을 확인한 뒤 다시 해 주세요.', error); }
+  if (made.changed) {
+    // 딸린 것들도 새 이름표를 따라간다. 여기서 하나를 못 해도 그림은 이미 온전히 되살아났다.
+    try {
+      for (const [from, to] of made.ids) if (!before.has(from)) await moveHistory(from, to);
+      const owners = new Map([...made.ids].filter(([from]) => !before.has(from)));
+      await ownVideos(row.videos, owners); await ownVoices(row.voices, owners);
+    } catch (error) { console.warn(error); }
+    // 묶음에서 한 파트만 지웠다 되살린 것: 이 기기에 적어 둔 묶음의 그 자리를 새 이름표로 바꾼다.
+    if (!row.deck) for (const deck of localFileDecks()) if (deck.documents.some((id) => made.ids.has(id))) keepFileDeck({ ...deck, documents: deck.documents.map((id) => made.ids.get(id) || id) });
+  }
+  await dropTrash(row).catch((error) => console.warn(error));
+  for (const id of made.ids.values()) upsert(await getDesign(id));
+  render();
+  // 계정에는 그림을 하나씩 읽어 올린다(맞추기). 이미 맞추는 중이면 끝난 뒤에 다시 맞춘다.
+  if (sync && !S.error) void Promise.resolve(syncing).then(() => syncAccount({ quiet: true })).catch((error) => console.warn(error));
+}
+function openTrash() {
+  openTrashPanel({
+    load: loadTrash, account: !!sync, purge: purgeTrash, restore: restoreTrashed,
+    cover: async (row) => { const raw = await readTrashed(row); return raw ? thumb(cardOf(migrateRecord(raw))) : null; },
+  });
 }
 // 목록의 그림을 연다. 이 기기에 저장된 가장 새것을 읽는다. 목록은 첫 장만 든 카드라 그것으로는 열 수 없다:
 // 읽지 못했으면(다른 창에서 지운 그림) 알리고 목록을 다시 모은다. 그림 전체를 받았으면(방금 저장한 것) 그것을 연다.
@@ -1120,12 +1213,15 @@ function openDesign(record, isNew) {
     inspector: true,
     onToolOpen: () => O.workspace?.openTools(),
     onToolClose: () => O.workspace?.closeTools(),
-    onInsert: () => O.workspace?.inserted(),
+    onShowCanvas: () => O.workspace?.uncover(),
+    // 넣은 조각이 보이게 하고, 장 목록을 접어 둔 화면에서 도구 칸이 그 조각을 가리면 칸을 닫는다.
+    onInsert: () => { O.workspace?.inserted(); requestAnimationFrame(() => { if (O.closed) return; O.canvasView?.reveal(); O.workspace?.uncover(O.canvasView?.picked() || null, 14); }); },
     colorPalettes,
     design: O.slides[0],
     onChange: () => touched(O),
     // 되돌리기는 자료 전체의 차례로(다른 장의 일 · 장을 지운 일까지): 아래 '되돌리기(자료 전체)'.
     onRemember: () => noteEdit(O),
+    onUnremember: () => dropEdit(O),
     hostHistory: { undo: () => stepUndo(O, true), redo: () => stepUndo(O, false), canUndo: () => canStep(O, true), canRedo: () => canStep(O, false) },
     uploadImage: photoToData,
     // 같이 고치기: 내가 고른 것을 알리고, 다른 사람이 고르고 있는 것은 고르지 못한다(그 사람의 색 테두리).
@@ -1167,8 +1263,11 @@ function openDesign(record, isNew) {
     },
     // 실행 취소·다시 실행으로 그림의 모양이 되돌아갔을 때: 고른 모양 표시와 기록을 맞춘다.
     onAspect: (aspect) => {
-      O.record.size = { width: aspect * O.record.size.height, height: O.record.size.height, unit: O.record.size.unit };
-      O.record.ratio = `${O.record.size.width}:${O.record.size.height}`;
+      // 정해진 모양(4:5 등)으로 되돌아왔으면 그 모양의 크기로 적는다(7.2:9 처럼 적히면 내 그림의 모양 이름을 알 수 없었다). PPT 는 원본 단위를 지킨다.
+      const preset = O.record.source?.kind !== 'pptx' && presetOf(aspect);
+      const [width, height] = preset ? preset.id.split(':').map(Number) : [aspect * O.record.size.height, O.record.size.height];
+      O.record.size = { width, height, unit: preset ? 'px' : O.record.size.unit };
+      O.record.ratio = `${width}:${height}`;
       markRatio(O, shapes);
     },
   });
@@ -1275,6 +1374,7 @@ function openDesign(record, isNew) {
 function editorShell(O, bar) {
   const side = el('aside', { class: 'cv-side', 'aria-label': '넣을 것 고르기' }, O.editor.panel);
   side.addEventListener('click', (e) => {
+    if (e.target.closest('.fe-layer')) requestAnimationFrame(() => O.canvasView?.reveal());      // 확대한 화면 밖의 조각을 겹 순서에서 골랐을 때
     const tab = e.target.closest('.fe-tab');
     if (!tab) return;
     O.activityConfig?.remove();O.activityConfig=null;
@@ -1298,10 +1398,13 @@ function editorShell(O, bar) {
   });
   const canvasBox = el('div', { class: 'cv-canvas' }, O.editor.stage);
   O.editor.setSelectionSurface(canvasBox);
+  O.canvasView = bindCanvasView({ canvas: canvasBox, stage: O.editor.stage, cancelGesture: O.editor.cancelGesture, clear: () => O.workspace?.clearCanvas() || canvasBox.getBoundingClientRect() });
+  const pageStep = (by, text) => el('button', { class: 'cv-page-step', type: 'button', 'aria-label': text, title: text, dataset: { trayStep: String(by) } }, ic('back'));
   const work = el('section', { class: 'cv-work', 'aria-label': '그림' },
     el('div', { class: 'cv-work-head' },
       el('button', { class: 'btn cv-pages-toggle', type: 'button', 'aria-expanded': 'false' }, ...face('layers', '장 목록')),
       O.editor.historyTools,
+      el('div', { class: 'cv-page-steps', role: 'group', 'aria-label': '장 넘기기' }, pageStep(-1, '이전 장으로'), pageStep(1, '다음 장으로')),
       el('span', { class: 'cv-canvas-label', text: '편집 캔버스' }),
       el('button', {class: 'btn cv-html-action', type: 'button', onClick: () => openHtmlTextEditor(O)}, '글 수정'),
       presentationAction&&el('button',{class:'btn cv-html-action',type:'button',dataset:{presentationDesign:''},onClick:()=>openPresentationMaker(O,'design')},'화면 편집'),
@@ -1314,7 +1417,7 @@ function editorShell(O, bar) {
         : el('button', { class: 'cv-assist-toggle', type: 'button', 'aria-expanded': 'false', dataset: { assistToggle: '' }, title: '움직임 다듬기: 장의 모양을 보고 움직임을 입혀요', onClick: () => toggleAssist(O) }, ...face('motion', '움직임 다듬기')),
       el('button', { class: 'btn cv-properties-toggle', type: 'button', 'aria-expanded': 'false' }, ...face('pencil', '속성'))),
     canvasBox, O.htmlHost = el('div', {class: 'cv-html-live', hidden: true, dataset: {htmlWorkspace: ''}}),
-    O.editor.notes);
+    O.editor.notes, O.canvasView.controls);
   const properties = el('aside', { class: 'cv-properties cv-tools', 'aria-label': '선택 속성' },
     el('button', { class: 'cv-properties-close', type: 'button', 'aria-label': '속성 닫기' }, ic('close')),
     O.editor.toolbar);
@@ -1335,7 +1438,8 @@ function syncHtmlWorkspace(O) {
   const design = O.editor.getDesign(), html = !!design.web?.html;
   const changed = O.shell.classList.contains('cv-html-mode') !== html;
   O.shell.classList.toggle('cv-html-mode', html);
-  O.shell.querySelector('.cv-canvas-label').textContent = html ? 'HTML 원본' : '편집 캔버스';
+  const label = O.shell.querySelector('.cv-canvas-label');
+  label.textContent = label.textContent.replace(/(HTML 원본|편집 캔버스)$/, html ? 'HTML 원본' : '편집 캔버스');      // 앞의 '1 / 12장'은 남긴다
   if (changed) O.workspace.showCanvas();
   O.htmlWorkspace.show(design);
   if(html&&O.htmlPosterSource!==design.web.html){
@@ -1645,6 +1749,7 @@ function selectStripSlide(O, from) {
   del.disabled = n === 1 && !O.editor.getDesign().items.length && !hasVideo(O.editor.getDesign());
   if (del.dataset.armed === '1') { del.dataset.armed = '0'; del.classList.remove('danger'); del.parentElement?.classList.remove('arming'); relabel(del, '지우기'); }
   updateActivityTools(O);
+  O.tray?.refresh();                      // 이전 · 다음 단추와 캔버스 머리의 장 번호
   if (O.co) paintCo(O);
   const on = tiles[O.at];
   if (on) { const box = list.getBoundingClientRect(), r = on.getBoundingClientRect(); list.scrollTop += r.top < box.top + 8 ? r.top - box.top - 8 : r.bottom > box.bottom - 8 ? r.bottom - box.bottom + 8 : 0; }
@@ -1676,7 +1781,7 @@ async function reorderStrip(O,from,to,{replay=false}={}){
 }
 function decorateStrip(O){
   const list=O.strip.querySelector('.cv-slide-list'),count=O.strip.querySelector('.cv-slide-count');
-  const size=el('input',{type:'range',min:'152',max:'300',step:'1',value:'196','aria-label':'장 목록 너비',dataset:{trayWidth:''}});
+  const size=el('input',{type:'range',min:'152',max:'300',step:'1',value:'272','aria-label':'장 목록 너비',dataset:{trayWidth:''}});
   const guide=window.matchMedia('(pointer: coarse)').matches?'손잡이로 순서 변경 · 목록을 밀어 이동':'끌어서 순서 변경 · Alt+↑/↓로도 옮겨요';
   const bodyId=O.trayId??=newId('u');
   const toggle=el('button',{class:'cv-tray-toggle',type:'button','aria-controls':bodyId,title:'슬라이드 목록 접기/펼치기'},el('span',{class:'cv-tray-toggle-label'},'목록 접기'),el('span',{class:'cv-tray-chevron','aria-hidden':'true'},'⌄'));
@@ -1922,9 +2027,12 @@ const EDITOR_KEYS = [
   ['Ctrl+A', '모두 고르기'],
   ['Ctrl+G · Ctrl+Shift+G', '그룹으로 묶기 · 풀기'],
   ['두 조각 고르기 → 연결선', '두 조각을 화살표로 잇기(옮기면 따라와요)'],
-  ['Ctrl+B', '굵게(글)'],
+  ['Ctrl+B', '굵게(글 · 여럿 고른 글)'],
   ['I', '스포이드: 화면에서 색 찍기'],
-  ['Alt (끄는 동안)', '가운데 맞춤 잠깐 끄기'],
+  ['Alt (끄는 동안)', '맞춤선에 붙지 않게 하기'],
+  ['Ctrl+휠 · Ctrl+= · Ctrl+-', '장을 크게 · 작게 보기'],
+  ['Ctrl+0', '장을 화면에 맞추기'],
+  ['스페이스 바를 누르고 끌기', '크게 본 장 옮겨 다니기'],
   ['우클릭 · Shift+F10', '메뉴'],
   ['Alt+← · Alt+→ (슬라이드 목록)', '장 순서 옮기기'],
   ['?', '이 표 열기'],
@@ -2274,10 +2382,13 @@ function noteUndo(O, entry) {
   const U = undoOf(O);
   U.past.push(entry);
   if (U.past.length > UNDO_MAX) U.past.shift();
+  U.lost = U.future;
   U.future = [];
   O.editor?.markHistory?.();
 }
 function noteEdit(O) { noteUndo(O, { t: 'edit', doc: O.record.id, id: slideKey(O) }); }
+// 끌다가 그만둔 일(두 손가락 확대)은 기록에서 뺀다.
+function dropEdit(O) { const last = undoOn(O) && O.undo?.past.at(-1); if (last?.t === 'edit' && last.doc === O.record.id && last.id === slideKey(O)) { O.undo.past.pop(); O.undo.future = O.undo.lost || []; } }
 function canStep(O, back) {
   if (!O.editor) return false;
   if (!undoOn(O)) return back ? O.editor.canUndoLocal() : O.editor.canRedoLocal();
@@ -3104,7 +3215,7 @@ async function present(O) {
     }
     const pill = el('div', { class: 'cv-web-pill', role: 'group', 'aria-label': html ? 'HTML 자료' : '웹사이트' });
     const status = el('div', { class: 'cv-web-status', role: 'status' });
-    const frame = blocked ? null : webFrame(site);
+    const frame = blocked ? null : webFrame(guardedHtml(site));
     if(htmlDeck&&html&&frame)htmlPresentation=connectHtmlPresentation(frame,{onState:state=>{if(closed)return;count.textContent=state?`${state.index+1} / ${state.total}`:`${i+1} / ${slides.length}`;tools?.changed();tellRemote();tellFollow();},onKey:key=>tools?.handle(key)});
     const host = el('section', { class: 'cv-show-web', dataset: { mode, showWeb: '' } }, ...(frame ? [frame] : []), status, pill);
     web = { url, html, host, frame, pill, mode, slow: 0, keep: !blocked && site.keep === true };
@@ -3547,7 +3658,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
     return true;
   }
   O.dirty = true;
-  setStatus(O, '저장하지 못했어요. 기기의 저장 공간이 꽉 찼는지 확인하고, 그림을 내려받아 두세요.', 'bad');
+  setStatus(O, `저장하지 못했어요. 기기의 저장 공간이 꽉 찼는지 확인하고, 그림을 내려받아 두세요.${trashHint()}`, 'bad');
   return false;
 }
 /** 꾸미던 것을 저장하고 편집기를 치운다. 저장했으면 true. */
@@ -3574,6 +3685,7 @@ async function leaveEditor(O, { requireSaved = false, waitForSync = false, tidy 
   O.stripDrag?.destroy();
   O.tray?.destroy();
   O.workspace?.destroy();
+  O.canvasView?.destroy();
   O.htmlWorkspace?.destroy();
   O.assist?.destroy();O.assist=null;
   O.aiProgress?.destroy();
@@ -3592,7 +3704,7 @@ async function leaveEditor(O, { requireSaved = false, waitForSync = false, tidy 
 /**
  * 그 그림(designId)에 딸린 영상 파일 가운데 이제 아무 데서도 쓰지 않는 것을 이 기기에서 지운다.
  * slides: 그 그림의 지금 슬라이드들(그림을 지웠으면 빈 목록) · more: 그 밖에 살펴볼 열쇠들(지운 그림이 쓰던 것).
- * 이 기기의 다른 그림이 쓰는 파일은 지우지 않는다. 다른 그림들을 읽지 못했으면 아무것도 지우지 않는다.
+ * 이 기기의 다른 그림이나 휴지통의 그림이 쓰는 파일은 지우지 않는다. 다른 그림들을 읽지 못했으면 아무것도 지우지 않는다.
  */
 /** 그 그림에 딸린 녹음 파일 가운데 이제 아무 장도 쓰지 않는 것을 이 기기에서 지운다(다시 녹음했거나 지운 녹음 · 지운 그림). 규칙은 영상 파일과 같다. */
 async function tidyVoices(designId, slides, more = []) {
@@ -3600,7 +3712,7 @@ async function tidyVoices(designId, slides, more = []) {
     const files = await listVoices();
     if (!files.some((f) => f.design === designId) && !more.length) return;
     const others = [...(await listCards()), ...(S.list || [])].filter((r) => r.id !== designId);
-    const gone = unusedVideos(files, designId, [...deckVoices(slides), ...others.flatMap(voicesOf)], more);
+    const gone = unusedVideos(files, designId, [...deckVoices(slides), ...others.flatMap(voicesOf), ...(await listTrash()).flatMap((r) => r.voices)], more);
     if (gone.length) await removeVoices(gone);
   } catch (ex) {
     console.warn(ex);
@@ -3611,7 +3723,7 @@ async function tidyVideos(designId, slides, more = []) {
     const files = await listVideos();
     if (!files.some((f) => f.design === designId) && !more.length) return;
     const others = [...(await listCards()), ...(S.list || [])].filter((r) => r.id !== designId);
-    const gone = unusedVideos(files, designId, [...deckVideos(slides), ...others.flatMap(videosOf)], more);
+    const gone = unusedVideos(files, designId, [...deckVideos(slides), ...others.flatMap(videosOf), ...(await listTrash()).flatMap((r) => r.videos)], more);
     if (!gone.length) return;
     await removeVideos(gone);
     for (const key of gone) dropScene(key);
@@ -3625,7 +3737,7 @@ async function closeToHost(O, btn) {
   btn.disabled = true;
   try {
     if (!await leaveEditor(O, { requireSaved: true, waitForSync: true })) {
-      toast('저장하지 못해 이동하지 않았어요. 그림을 내려받거나 저장 공간을 확인해주세요.', 5000);
+      toast(`저장하지 못해 이동하지 않았어요. 그림을 내려받거나 저장 공간을 확인해주세요.${trashHint()}`, 5000);
       return;
     }
     onBrandClick();
@@ -4401,7 +4513,7 @@ async function openInlineImport(O, context, action=importAction) {
       releaseControls();
       upsert(ready); openDesign(ready, false);
       if (Number.isSafeInteger(slideIndex) && slideIndex > 0 && slideIndex < S.open.slides.length) goSlide(S.open, slideIndex);
-      if (typeof tab === 'string') S.open.editor.openTab(tab);
+      if (typeof tab === 'string') { S.open.editor.openTab(tab); S.open.workspace.showPages(); }      // 가져온 장들이 도구 칸에 가려지지 않게
     } catch (error) {
       session.closing = false;
       if (!O.closed) back.disabled = false;
@@ -4614,7 +4726,7 @@ function askDownload(O, btn) {
   // 영상에 담을 쪽: PPT 면 모든 파트(전체 자료)의 쪽을 차례대로, 아니면 이 그림의 장들. 쪽 번호는 왼쪽 목록과 같다(숨긴 장도 센다).
   let filmAll;
   try { filmAll = lessonPages(O).map((v) => v.page); } catch { filmAll = currentSlides(O); }
-  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: 'slides', gifWidth: 480, size: pref.size, vsize: pref.vsize,
+  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: 'slides', printEdge: 'margin', clear: false, gifWidth: 480, size: pref.size, vsize: pref.vsize,
     range: false, from: 1, to: filmAll.length, readFit: true, voice: true };
   // 장마다 바탕에 깐 영상이 있는지: ''(없다) · 'yes'(있다) · 'gone'(있는데 그 파일이 이 기기에 없다. 조금 뒤에 알게 된다)
   const scenes = currentSlides(O).map((d) => (hasVideo(d) ? 'yes' : ''));
@@ -4668,7 +4780,7 @@ function askDownload(O, btn) {
     // 옵션을 고를 때는 만들지 않는다. 마지막 단추에서만 현재 선택을 실행한다.
     if (pick.kind === 'pptx') { makePptx(O, {all: pick.all, mode: pick.pptxMode}); return; }
     if (pick.kind === 'html') { makeHtmlLesson(O, {notes: pick.htmlNotes}); return; }
-    if (pick.kind === 'pdf') { printDeck(O, {layout: pick.printLayout}); return; }
+    if (pick.kind === 'pdf') { printDeck(O, {layout: pick.printLayout, edge: pick.printEdge}); return; }
     if (pick.kind === 'gif') { makeGif(O, {stay: pick.stay, width: pick.gifWidth}); return; }
     if (pick.kind === 'link') { if (copyAction) { closeModal(); openCopyFromEditor(O); } else if (copyLink) { closeModal(); openGuestLink(O); } return; }
     if (pick.kind === 'onbatang') { makeOnbatangFile(O); return; }
@@ -4679,7 +4791,7 @@ function askDownload(O, btn) {
       makeVideo(O, {vsize: pick.vsize, stay: pick.stay, designs: filmWork(pick.stay).designs});
     } else {
       rememberExport({size: pick.size, jpg: pick.kind === 'jpg', all: pick.all, video: false});
-      download(O, btn, {size: pick.size, jpg: pick.kind === 'jpg', all: pick.all});
+      download(O, btn, {size: pick.size, jpg: pick.kind === 'jpg', all: pick.all, clear: pick.clear && pick.kind === 'png'});
     }
   } });
   const box = el('div', {class: 'cv-down-ask'},
@@ -4801,11 +4913,23 @@ function askDownload(O, btn) {
       rows.push(section('인쇄 모양',el('div',{class:'cv-down-chips'},
         ...PRINT_LAYOUTS.map(v=>chip(v.name,pick.printLayout===v.id,()=>set({printLayout:v.id}),{printLayout:v.id}))),
         el('p',{class:'cv-down-note',text:PRINT_LAYOUTS.find(v=>v.id===pick.printLayout).hint})));
+      if(pick.printLayout==='slides')rows.push(section('여백',el('div',{class:'cv-down-chips'},
+        ...PRINT_EDGES.map(v=>chip(v.name,pick.printEdge===v.id,()=>set({printEdge:v.id}),{printEdge:v.id}))),
+        el('p',{class:'cv-down-note',text:PRINT_EDGES.find(v=>v.id===pick.printEdge).hint})));
       rows.push(el('p',{class:'cv-down-note',text:'인쇄 창이 열리면 프린터로 뽑거나, 대상에서 "PDF로 저장"을 골라 PDF 파일로 저장해요. 영상·움직임은 멈춘 모습으로 나와요.'}));
     }
     else if (!link && !whole) rows.push(section(video ? '영상 화질' : '이미지 화질',
       el('p', {class: 'cv-down-note', text: '클수록 또렷하지만 파일 용량이 커져요.'}),
       el('div', {class: `cv-sizes${video ? ' two' : ''}`}, ...(video ? videoSizes() : imageSizes()))));
+    // 바탕이 투명한 PNG: 글과 그림만 남겨 다른 문서나 사진 위에 얹을 때 쓴다. JPG 는 투명한 곳을 담지 못한다.
+    // HTML 장과 웹사이트 장은 화면 전체가 한 장의 그림이라 투명해질 바탕이 없다.
+    const webs = pick.kind === 'png' ? (pick.all ? currentSlides(O) : [currentSlides(O)[O.at]]).filter((d) => d?.web).length : 0;
+    if (webs === (pick.all ? n : 1)) pick.clear = false;
+    else if (pick.kind === 'png') rows.push(section('바탕', el('div', {class: 'cv-down-chips'},
+      chip('바탕까지 담기', !pick.clear, () => set({clear: false}), {clear: 'off'}),
+      chip('투명하게', pick.clear, () => set({clear: true}), {clear: 'on'})),
+      el('p', {class: 'cv-down-note', text: pick.clear ? '바탕색과 바탕에 깐 영상은 빼고 글과 그림만 담아요. 다른 문서나 사진 위에 얹기 좋아요.' : '보이는 그대로 바탕색까지 담아요.'}),
+      pick.clear && webs ? el('p', {class: 'cv-down-note warn', text: `HTML 장과 웹사이트 장은 투명해지지 않고 보이는 그대로 담겨요(${webs}장).`}) : null));
     if (video) {
       // 한 장이 얼마나 머무는지만 고른다(바탕에 영상을 깐 장은 그 영상이 끝날 때까지 이어진다).
       rows.push(section('장마다 머무는 시간', el('div', {class: 'cv-down-chips'}, ...STAYS.map((sec) => chip(`${sec}초`, pick.stay === sec, () => set({stay: sec}), {stay: String(sec)}))),
@@ -4838,14 +4962,14 @@ function askDownload(O, btn) {
     if (!can) rows.push(el('p', { class: 'cv-down-note', text: NO_VIDEO }));
     body.replaceChildren(...rows);
     body.scrollTop = scrollTop;
-    if (active && Object.keys(active).length) body.querySelector(Object.entries(active).map(([k, v]) => `button[data-${k}="${v}"]`).join(''))?.focus({preventScroll: true});
+    if (active && Object.keys(active).length) body.querySelector(Object.entries(active).map(([k, v]) => `button[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"]`).join(''))?.focus({preventScroll: true});
     const range = video ? `${pick.range ? `${pick.from}~${pick.to}쪽 · ` : ''}${film.entries.length}쪽` : html || pdf || gif || link || whole || pick.all ? `모든 장 ${scopeN}장` : `지금 장 (${scopeAt + 1}/${scopeN})`;
     const label = whole ? '온바탕 파일' : link ? '링크 공유' : gif ? 'GIF' : pdf ? 'PDF·인쇄' : video ? '영상' : pptx ? `PPTX ${pick.pptxMode === 'editable' ? '편집형' : '이미지형'}` : pick.kind.toUpperCase();
     summaryTitle.textContent = `${label} · ${range}`;
     const px = video ? videoSize(aspect, VIDEO_SIZES.find(size => size.id === pick.vsize).short) : exportSize(pick.size, aspect);
-    summaryDetail.textContent = whole?'고친 그대로 한 파일(.onbatang) · 다른 기기의 온바탕에서 그대로 열어요.':link&&!copyAction&&copyLink?'누구나 만드는 7일 링크 · 7일이 지나면 서버에서 저절로 지워져요.':link?(copyAction?'링크를 만들면 복사 · QR로 나눠요. 언제든 끄거나 지울 수 있어요.':'GBE-AI Lab 회원(로그인한 선생님)만 만들 수 있어요.'):gif?`가로 ${pick.gifWidth}px · 장마다 ${pick.stay}초 · 끝나면 처음부터 되풀이해요.`:pdf?`${PRINT_LAYOUTS.find(v=>v.id===pick.printLayout).name} · 인쇄 창에서 PDF로 저장할 수 있어요.`:html?'인터넷 연결 없이 실행하는 수업 파일 · 원본은 보존돼요.':pptx ? 'PPTX 한 파일 · 원본과 편집 자료는 그대로 보관돼요.' : video
+    summaryDetail.textContent = whole?'고친 그대로 한 파일(.onbatang) · 다른 기기의 온바탕에서 그대로 열어요.':link&&!copyAction&&copyLink?'누구나 만드는 7일 링크 · 7일이 지나면 서버에서 저절로 지워져요.':link?(copyAction?'링크를 만들면 복사 · QR로 나눠요. 언제든 끄거나 지울 수 있어요.':'GBE-AI Lab 회원(로그인한 선생님)만 만들 수 있어요.'):gif?`가로 ${pick.gifWidth}px · 장마다 ${pick.stay}초 · 끝나면 처음부터 되풀이해요.`:pdf?`${PRINT_LAYOUTS.find(v=>v.id===pick.printLayout).name}${pick.printLayout==='slides'&&pick.printEdge==='full'?' · 꽉 차게':''} · 인쇄 창에서 PDF로 저장할 수 있어요.`:html?'인터넷 연결 없이 실행하는 수업 파일 · 원본은 보존돼요.':pptx ? 'PPTX 한 파일 · 원본과 편집 자료는 그대로 보관돼요.' : video
       ? `${px.width} × ${px.height}px · 약 ${secondsText(ms)} · 만든 뒤 미리보고 저장해요.`
-      : `${px.width} × ${px.height}px · ${pick.all && n > 1 ? `${label} ${n}장을 ZIP 한 파일로 저장해요.` : '그림 한 파일로 저장해요.'}`;
+      : `${px.width} × ${px.height}px${pick.clear && pick.kind === 'png' ? ' · 투명한 바탕' : ''} · ${pick.all && n > 1 ? `${label} ${n}장을 ZIP 한 파일로 저장해요.` : '그림 한 파일로 저장해요.'}`;
     submit.disabled = (video && (long || !film.entries.length)) || (link && !copyAction && !copyLink);
     submit.toggleAttribute('data-pptx-save', pptx);
     submit.replaceChildren(...face(link ? 'link' : 'download', link ? '링크 만들기' : whole ? '온바탕 파일 내려받기' : gif ? 'GIF 내려받기' : pdf ? '인쇄 창 열기' : video ? '영상 만들기' : `${pptx ? 'PPTX' : label} 내려받기`));
@@ -5041,7 +5165,7 @@ function fileOpenButton(loading) {
 
 // ---------- 첫 화면에 파일 끌어다 놓기 ----------
 // 내 그림(첫 화면) 어디에든 온바탕 파일(.onbatang) · PPT(.pptx) · PDF · HTML 을 끌어다 놓으면 같은 가져오기 경로로 연다.
-// 첫 화면이 아니거나(꾸미는 화면 · 가져오기 화면), 창이 떠 있거나, 목록을 읽거나 무엇을 여는 중이면 건드리지 않는다.
+// 꾸미는 화면은 bindEditorDrop 이 맡는다. 그 밖의 화면(가져오기 화면)이거나, 창이 떠 있거나, 목록을 읽거나 무엇을 여는 중이면 건드리지 않는다.
 // 첫 화면에서는 열 수 없는 파일을 놓아도 브라우저가 그 파일로 넘어가 버리지 않게 막고 무엇을 놓을 수 있는지 알려 준다.
 function dropKind(file) {
   const name = String(file?.name || '').toLowerCase();
@@ -5093,6 +5217,26 @@ function bindHomeDrop() {
   });
   window.addEventListener('dragend', hide);
   window.addEventListener('blur', hide);
+}
+
+// ---------- 꾸미는 화면에 그림 파일 끌어다 놓기(app/slide-drop.js) ----------
+function bindEditorDrop() {
+  bindSlideDrop({
+    editing: () => app.dataset.view === 'edit' && !!S.open,
+    stage: () => S.open?.editor?.stage,
+    desk: () => S.open?.editor?.stage?.closest('.cv-canvas'),
+    blocked: () => {
+      if (document.body.classList.contains('modal-open') || document.querySelector('.cv-show, dialog[open]')) return '열려 있는 창을 닫은 뒤에 그림을 놓아 주세요.';
+      const O = S.open, busy = O?.editor?.busy() || '';
+      if (!O || O.closed || O.leaving || O.viewing || O.aiWorking || moving || app.inert || busy) return '지금은 그림을 넣을 수 없어요. 하던 일이 끝나면 다시 놓아 주세요.';
+      if (O.inlineImport) return '편집으로 돌아간 뒤에 그림을 놓아 주세요.';
+      if (O.shell?.classList.contains('cv-html-mode')) return 'HTML 장에는 그림을 얹을 수 없어요. 새 장을 더한 뒤 놓아 주세요.';
+      return '';
+    },
+    place: (files, at) => S.open.editor.dropPhotos(files, at),
+    notify: toast,
+    embed: () => !!embedMode,
+  });
 }
 
 // ---------- HTML 가져오기: 파일 전체를 실행 가능한 웹 장 하나로 보관 ----------
@@ -5263,7 +5407,7 @@ async function makeGif(O,{stay=5,width=480}={}){
 }
 // PDF·인쇄: 장마다 그림을 만들어 인쇄용 문서(보이지 않는 틀)에 깔고, 브라우저의 인쇄 창을 연다("PDF로 저장"도 여기서).
 // 바깥 라이브러리 없이 @page 로 쪽을 나눈다. 숨긴 장은 뺀다. 원본과 저장본은 바꾸지 않는다.
-async function printDeck(O,{layout='slides'}={}){
+async function printDeck(O,{layout='slides',edge='margin'}={}){
   const abort=new AbortController(),status=el('p',{role:'status',text:'인쇄할 쪽을 준비하고 있어요…'});
   openModal(el('section',{},el('h2',{text:'PDF·인쇄'}),status,el('button',{class:'btn',onClick:closeModal},'취소')),{onClose:()=>abort.abort()});
   const urls=[];
@@ -5285,7 +5429,7 @@ async function printDeck(O,{layout='slides'}={}){
     const frame=el('iframe',{class:'cv-print-frame',title:'인쇄용 문서','aria-hidden':'true',tabindex:'-1'});
     document.body.append(frame);
     const doc=frame.contentDocument;
-    doc.open();doc.write(printHtml(O.materialDeck?.title||O.record.name,pages,layout));doc.close();
+    doc.open();doc.write(printHtml(O.materialDeck?.title||O.record.name,pages,layout,{edge}));doc.close();
     await Promise.all([...doc.images].map(img=>img.decode().catch(()=>{})));
     if(abort.signal.aborted){frame.remove();return;}
     closeModal();
@@ -5375,7 +5519,7 @@ async function makePptx(O, {all, mode}) {
     label.setAttribute('role', 'alert'); cancel.textContent = '닫기'; progress.hidden = true;
   }
 }
-async function download(O, btn, { size, jpg, all }) {
+async function download(O, btn, { size, jpg, all, clear = false }) {
   if (O.closed) return;
   const label = labelOf(btn);
   btn.disabled = true;
@@ -5388,7 +5532,7 @@ async function download(O, btn, { size, jpg, all }) {
     const missing = new Set();
     const now = new Date();
     const render = async (design) => {
-      const made = await designToBlob(design, { width: px.width, aspect, type, quality: 0.92 });
+      const made = await designToBlob(design, { width: px.width, aspect, type, quality: 0.92, transparent: clear });
       for (const f of made.missingFonts) missing.add(f);
       return made;
     };
@@ -5402,11 +5546,11 @@ async function download(O, btn, { size, jpg, all }) {
         files.push({ name: `${fileName(now, i + 1)}.${made.ext}`, bytes: new Uint8Array(await made.blob.arrayBuffer()) });
       }
       saveBlob(new Blob([zipStore(files, now)], { type: 'application/zip' }), `${fileName(now)}.zip`);
-      what = `${slides.length}장을 압축 파일(ZIP)로 내려받았어요. (${jpg ? 'JPG' : 'PNG'} · ${px.width}×${px.height})`;
+      what = `${slides.length}장을 압축 파일(ZIP)로 내려받았어요. (${jpg ? 'JPG' : clear ? '투명한 PNG' : 'PNG'} · ${px.width}×${px.height})`;
     } else {
       const made = await render(slides[O.at]);
       saveBlob(made.blob, `${fileName(now, slides.length > 1 ? O.at + 1 : 0)}.${made.ext}`);
-      what = `그림 파일로 내려받았어요. (${jpg ? 'JPG' : 'PNG'} · ${made.width}×${made.height})`;
+      what = `그림 파일로 내려받았어요. (${jpg ? 'JPG' : clear ? '투명한 PNG' : 'PNG'} · ${made.width}×${made.height})`;
     }
     toast(missing.size ? `${what} 다만 글꼴(${[...missing].join(', ')})을 받지 못해 기본 글꼴로 나왔어요. 인터넷을 확인해요.` : what, missing.size ? 6000 : 3500);
   } catch (ex) {
@@ -5685,6 +5829,7 @@ export function startMinican({ root = document.getElementById('app'), fonts = []
   document.addEventListener('pointerdown', onEditorPress, true);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   bindHomeDrop();
+  bindEditorDrop();
   S.phase = 'boot';
   return refresh();
 }

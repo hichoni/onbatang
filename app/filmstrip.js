@@ -81,14 +81,19 @@ export function revealSelected(strip){
 export function bindPageRail(strip,{key,navigation=()=>({}),step=()=>{}}={}){
   const shell=strip.closest('.cv-page-workspace'),controller=new AbortController();
   const on=(node,type,fn,options={})=>node.addEventListener(type,fn,{...options,signal:controller.signal});
-  let width=196,collapsed=false,drag=null;
-  try{const saved=JSON.parse(localStorage.getItem(key));if(saved){width=Math.max(152,Math.min(300,Number(saved.width)||196));collapsed=!!saved.collapsed;}}catch{}
-  const save=()=>{try{localStorage.setItem(key,JSON.stringify({width,collapsed}));}catch{}};
+  // 기본 너비는 도구 칸의 너비와 같다: 칸을 열어도 장이 가려지지 않는다(app.css 의 --cv-shelf-width).
+  const narrow=window.matchMedia('(max-width:1100px)'),usual=()=>narrow.matches?240:272;
+  let chosen=0,width=usual(),collapsed=false,drag=null;
+  // base 가 없는 예전 기록의 196은 고른 너비가 아니라 그때의 기본값이다(접기만 해도 함께 적혔다).
+  try{const saved=JSON.parse(localStorage.getItem(key));if(saved){const kept=Number(saved.width);if(kept&&(saved.base||kept!==196))chosen=width=Math.max(152,Math.min(300,kept));collapsed=!!saved.collapsed;}}catch{}
+  const save=()=>{try{localStorage.setItem(key,JSON.stringify(chosen?{width,collapsed,base:272}:{collapsed}));}catch{}};
+  on(narrow,'change',()=>{if(!chosen){width=usual();refresh();}});
   const closeMenu=()=>{const menu=strip.querySelector('.cv-tray-menu');if(menu)menu.open=false;};
   function refresh(){
     const wasCollapsed=strip.classList.contains('cv-tray-collapsed');
     shell.style.setProperty('--cv-pages-width',`${collapsed?48:width}px`);
     shell.classList.toggle('pages-collapsed',collapsed);
+    shell.classList.toggle('shelf-over',(collapsed?48:width)<usual());
     strip.classList.toggle('cv-tray-collapsed',collapsed);
     const body=strip.querySelector('.cv-tray-body'),toggle=strip.querySelector('.cv-tray-toggle');
     if(collapsed&&body?.contains(document.activeElement))toggle?.focus({preventScroll:true});
@@ -98,33 +103,34 @@ export function bindPageRail(strip,{key,navigation=()=>({}),step=()=>{}}={}){
     if(grip){grip.setAttribute('aria-valuenow',String(collapsed?48:width));grip.setAttribute('aria-valuetext',collapsed?'접힘':`목록 너비 ${width}px`);}
     const size=strip.querySelector('[data-tray-width]');if(size)size.value=String(width);
     const state=navigation();
-    for(const button of strip.querySelectorAll('[data-tray-step]'))button.disabled=Number(button.dataset.trayStep)<0?!state.previous:!state.next;
+    for(const button of shell.querySelectorAll('[data-tray-step]'))button.disabled=Number(button.dataset.trayStep)<0?!state.previous:!state.next;
     const count=strip.querySelector('.cv-slide-count');
     const label=shell.querySelector('.cv-canvas-label');if(label&&count)label.textContent=`${count.textContent} · ${shell.classList.contains('cv-html-mode')?'HTML 원본':'편집 캔버스'}`;
     if(wasCollapsed&&!collapsed)revealSelected(strip);
   }
   on(strip,'click',event=>{
     if(event.target.closest('.cv-tray-toggle')){collapsed=!collapsed;closeMenu();refresh();save();}
-    if(event.target.closest('[data-tray-reset]')){width=196;collapsed=false;refresh();save();}
-    const button=event.target.closest('[data-tray-step]');if(button&&!button.disabled)step(Number(button.dataset.trayStep));
+    if(event.target.closest('[data-tray-reset]')){chosen=0;width=usual();collapsed=false;refresh();save();}
     if(event.target.closest('.cv-slide-tool,.cv-activity-add,.cv-activity-edit'))closeMenu();
   });
-  on(strip,'input',event=>{if(event.target.matches('[data-tray-width]')){width=Number(event.target.value);collapsed=false;refresh();save();}});
+  // 장 넘기기 단추는 목록 머리와 캔버스 머리에 있다.
+  on(shell,'click',event=>{const button=event.target.closest('[data-tray-step]');if(button&&!button.disabled)step(Number(button.dataset.trayStep));});
+  on(strip,'input',event=>{if(event.target.matches('[data-tray-width]')){chosen=width=Number(event.target.value);collapsed=false;refresh();save();}});
   on(strip,'keydown',event=>{
     if(event.key==='Escape'&&strip.querySelector('.cv-tray-menu[open]')){event.preventDefault();closeMenu();strip.querySelector('.cv-tray-menu>summary').focus();return;}
     if(!event.target.closest('.cv-tray-grip')||!['ArrowLeft','ArrowRight','Home','End','Enter',' '].includes(event.key))return;
     event.preventDefault();event.stopPropagation();
     if(['Enter',' '].includes(event.key))collapsed=!collapsed;
     else if(event.key==='Home')collapsed=true;
-    else{width=event.key==='End'?300:Math.max(152,Math.min(300,width+(event.key==='ArrowLeft'?-16:16)));collapsed=false;}
+    else{chosen=width=event.key==='End'?300:Math.max(152,Math.min(300,width+(event.key==='ArrowLeft'?-16:16)));collapsed=false;}
     refresh();save();
   });
   on(strip,'pointerdown',event=>{
     if(event.button>0||!event.target.closest('.cv-tray-grip'))return;
-    event.preventDefault();closeMenu();drag={id:event.pointerId,x:event.clientX,width,collapsed};strip.setPointerCapture(event.pointerId);
+    event.preventDefault();closeMenu();drag={id:event.pointerId,x:event.clientX,width,collapsed,chosen};strip.setPointerCapture(event.pointerId);
   });
-  on(strip,'pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;width=Math.round(Math.max(152,Math.min(300,drag.width+event.clientX-drag.x)));collapsed=false;refresh();});
-  const finish=cancel=>{if(!drag)return;const before=drag;drag=null;if(cancel){width=before.width;collapsed=before.collapsed;}refresh();save();try{strip.releasePointerCapture(before.id);}catch{}};
+  on(strip,'pointermove',event=>{if(!drag||drag.id!==event.pointerId)return;const next=Math.round(Math.max(152,Math.min(300,drag.width+event.clientX-drag.x)));if(next===width&&!collapsed)return;chosen=width=next;collapsed=false;refresh();});
+  const finish=cancel=>{if(!drag)return;const before=drag;drag=null;if(cancel){width=before.width;collapsed=before.collapsed;chosen=before.chosen;}refresh();save();try{strip.releasePointerCapture(before.id);}catch{}};
   on(strip,'pointerup',()=>finish(false));on(strip,'pointercancel',()=>finish(true));on(strip,'lostpointercapture',()=>finish(true));on(window,'blur',()=>finish(true));
   on(document,'pointerdown',event=>{if(!strip.contains(event.target))closeMenu();},{capture:true});
   return {refresh,destroy(){finish(true);controller.abort();}};

@@ -1,17 +1,19 @@
 // Pointer resizing uses the item's local axes, rather than its distance from the
 // centre. The actual painted box is separate from the padded selection outline.
-import { cleanItem, scaleItem } from './model.js';
+import { cleanItem, scaleItem, placeRange } from './model.js';
 
-const axes = handle => ({
-  x: handle === 'tall' ? 0 : handle === 'wide' ? 1 : handle.includes('w') ? -1 : 1,
-  y: handle === 'wide' ? 0 : handle.includes('n') ? -1 : 1,
-});
+// 변 손잡이: 오른쪽(wide) · 아래(tall) · 왼쪽(left) · 위(top). 나머지는 모서리(nw · ne · sw · se).
+const SIDES = { wide: { x: 1, y: 0 }, tall: { x: 0, y: 1 }, left: { x: -1, y: 0 }, top: { x: 0, y: -1 } };
+export const handleAxes = handle => SIDES[handle] || {
+  x: handle.includes('w') ? -1 : 1,
+  y: handle.includes('n') ? -1 : 1,
+};
 const validBox = box => ['width', 'height', 'stageWidth', 'stageHeight'].every(k => Number.isFinite(box[k]) && box[k] > 0);
 
 /** Keep the opposite corner/edge still after model limits or text reflow. */
 export function anchorResizedItem(item, next, box) {
   if (!validBox(box) || box.centered) return { ...next, x: item.x, y: item.y };
-  const { x, y } = axes(box.handle || 'se');
+  const { x, y } = handleAxes(box.handle || 'se');
   const localX = x * (box.afterWidth - box.width) / 2;
   const localY = y * (box.afterHeight - box.height) / 2;
   const rad = (item.rot || 0) * Math.PI / 180;
@@ -46,7 +48,7 @@ function proportionalItem(item, factor) {
 export function resizeItemFromHandle(item, box) {
   if (!validBox(box) || item.lock) return item;
   const { width, height, stageWidth, stageHeight, handle = 'se', centered = false } = box;
-  const { x, y } = axes(handle);
+  const { x, y } = handleAxes(handle);
   const rad = (item.rot || 0) * Math.PI / 180;
   const dx = (Number(box.dx) || 0) * Math.cos(rad) + (Number(box.dy) || 0) * Math.sin(rad);
   const dy = -(Number(box.dx) || 0) * Math.sin(rad) + (Number(box.dy) || 0) * Math.cos(rad);
@@ -89,15 +91,47 @@ export function resizeItemFromHandle(item, box) {
   let progress = 1;
   for (let pass = 0; pass < 8; pass++) {
     const next = sizeAt(progress);
-    const anchored = anchorResizedItem(item, next, painted(next));
+    const size = painted(next), anchored = anchorResizedItem(item, next, size);
     let allowed = 1;
     for (const key of ['x', 'y']) {
-      const delta = anchored[key] - item[key];
-      if (anchored[key] < 0 && delta < 0) allowed = Math.min(allowed, -item[key] / delta);
-      if (anchored[key] > 100 && delta > 0) allowed = Math.min(allowed, (100 - item[key]) / delta);
+      const delta = anchored[key] - item[key], [lo, hi] = key === 'y' ? placeRange(item, size.afterHeight / stageHeight * 100) : [0, 100];
+      if (anchored[key] < lo && delta < 0) allowed = Math.min(allowed, (lo - item[key]) / delta);
+      if (anchored[key] > hi && delta > 0) allowed = Math.min(allowed, (hi - item[key]) / delta);
     }
     if (allowed === 1) return anchored;
     progress *= Math.max(0, allowed - 0.00001);
   }
   return item;
+}
+
+// ---------- 숫자로 적는 자리와 크기 ----------
+// 모두 장의 너비 · 높이를 100 으로 본 값이다. 가로 · 세로는 돌리기 전 상자의 왼쪽 위를 가리킨다.
+// size { w, h }: 화면에서 잰 그 조각의 너비 · 높이(글상자의 높이와 이모지는 그려 봐야 안다).
+const show = (v, digits = 10) => Math.round(v * digits) / digits + 0;          // + 0: -0 을 0 으로
+/** 비율을 지키는 종류(한쪽을 바꾸면 다른 쪽도 따라간다). */
+export const keepsRatio = item => item?.t === 'emoji' || item?.t === 'math';
+/** 숫자 칸에 보일 값과 고칠 수 있는지: { x, y, w, h, rot, autoHeight }. autoHeight: 글에 맞춰 높이가 정해지는 글상자. */
+export function frameOf(item, size) {
+  return {
+    x: show(item.x - size.w / 2), y: show(item.y - size.h / 2), w: show(size.w), h: show(size.h), rot: show(item.rot || 0, 1),
+    autoHeight: item.t === 'text' && !Number.isFinite(item.h),
+  };
+}
+/**
+ * 숫자 칸 하나(key: 'x' · 'y' · 'w' · 'h' · 'rot')를 value 로 바꾼 조각. 크기를 바꾸면 왼쪽 위가 그대로 있고, 돌리면 가운데가 그대로 있다.
+ * 한도는 cleanItem 의 것을 그대로 따른다. 바꿀 수 없는 값이면 받은 조각을 그대로 돌려준다.
+ * measure(조각): 크기를 바꾼 뒤의 너비 · 높이를 다시 재는 함수(글이 다시 줄바꿈되면 높이가 달라진다). 없으면 비율로 셈한다.
+ */
+export function setFrame(item, key, value, size, measure = null) {
+  if (!item || item.lock || item.t === 'link' || !Number.isFinite(value) || !(size?.w > 0) || !(size?.h > 0)) return item;
+  const clean = next => cleanItem(next, { keepSpaces: true }) || item;
+  if (key === 'rot') return clean({ ...item, rot: ((Math.round(value) + 180) % 360 + 360) % 360 - 180 || 0 });
+  if (key === 'x' || key === 'y') return clean({ ...item, [key]: value + (key === 'x' ? size.w : size.h) / 2 });
+  if (key !== 'w' && key !== 'h') return item;
+  let sized;
+  if (keepsRatio(item)) sized = clean(scaleItem(item, Math.max(0.000001, value / size[key])));
+  else if (key === 'h' && !Number.isFinite(item.h)) return item;
+  else sized = clean({ ...item, [key]: value });
+  const kx = sized.w / item.w, after = measure?.(sized) || { w: size.w * kx, h: Number.isFinite(item.h) ? size.h * sized.h / item.h : keepsRatio(item) ? size.h * kx : size.h };
+  return clean({ ...sized, x: item.x - size.w / 2 + after.w / 2, y: item.y - size.h / 2 + after.h / 2 });
 }

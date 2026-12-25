@@ -69,6 +69,13 @@ export async function listVoices() {
     tx.onabort = () => reject(tx.error || new Error('aborted'));
   });
 }
+/** 녹음 파일들의 임자(design)를 새 이름표로 바꾼다(휴지통에서 새 이름표로 되살린 그림). owners: Map(본디 이름표 → 새 이름표). */
+export async function ownVoices(keys, owners) {
+  for (const key of new Set(keys)) {
+    const got = await run('readonly', (s) => s.get(key)), next = owners.get(got?.design);
+    if (next && next !== got.design) await run('readwrite', (s) => s.put({ ...got, design: next }, key));
+  }
+}
 /** 녹음 파일들을 지운다. */
 export async function removeVoices(keys) {
   const list = [...new Set(keys)];

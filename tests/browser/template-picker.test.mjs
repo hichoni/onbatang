@@ -107,6 +107,14 @@ test('“크게 보기” opens a large window: kinds with counts, one tile per 
   await dialog.locator('.fe-template-search').fill('없는낱말없는낱말');
   assert.equal(await dialog.locator('.fe-picker-tile').count(), 0);
   assert.match(await dialog.locator('.fe-picker-grid').textContent(), /맞는 틀이 없어요/);
+  // 어느 종류를 보고 있든 낱말을 적으면 모든 종류에서 찾고, 낱말을 지우면 보던 종류로 돌아온다
+  await dialog.locator('.fe-template-search').fill('');
+  await dialog.locator('.fe-picker-kind[data-kind="기본 짜임"]').click();
+  await dialog.locator('.fe-template-search').fill('체육');
+  assert.equal(await dialog.locator('.fe-picker-tile').count(), found);
+  assert.equal(await dialog.locator('.fe-picker-kind[data-kind=""]').getAttribute('aria-pressed'), 'true');
+  await dialog.locator('.fe-template-search').fill('');
+  assert.equal(await dialog.locator('.fe-picker-kind[data-kind="기본 짜임"]').getAttribute('aria-pressed'), 'true');
   // 닫기: Esc · 바깥 · × 어느 것으로 닫아도 장은 그대로이고, 초점은 "크게 보기"로 돌아온다
   // (찾는 낱말이 있을 때의 Esc 는 브라우저가 먼저 낱말을 지운다)
   const before = await stageWords(page);

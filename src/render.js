@@ -88,9 +88,11 @@ export function itemView(item) {
 // flex item; literal newlines still separate the authored paragraphs.
 // 부분 서식(runs): 서식이 다른 구간만 <span> 으로 감싼다. 굵기는 글상자의 굵기와 같은 단계로(가져온 PPT 글은 700, 그 밖은 900).
 // 문장 끝 문장부호 내어 쓰기는 부분 서식이 없는 글에만 한다.
+// 직접 쓴 긴 글상자(long: model.js 의 roomyText)는 표만 가져온 글과 같고 굵기는 보통 글상자와 같다.
+const slideWeight = item => item.source?.kind === 'pptx' || (item.layout === 'slide' && !item.long);
 export function paintRuns(node, item) {
-  const heavy = item.source?.kind === 'pptx' || item.layout === 'slide' ? '700' : '900';
-  const light = item.source?.kind === 'pptx' || item.layout === 'slide' ? '400' : '500';
+  const heavy = slideWeight(item) ? '700' : '900';
+  const light = slideWeight(item) ? '400' : '500';
   // 밑줄은 자식이 지울 수 없다(부모의 밑줄이 자식에게도 그어진다). 밑줄 친 글상자의 한 구간만 밑줄을 뺐으면 조각마다 긋는다.
   const each = item.under && item.runs.some((r) => r.u === false);
   if (each) node.style.textDecorationLine = 'none';
@@ -155,7 +157,7 @@ export function placeItem(node, item) {
     node.style.display=item.h?'flex':'';node.style.flexDirection=item.h?'column':'';
     node.style.justifyContent=item.h?({top:'flex-start',middle:'center',bottom:'flex-end'}[item.valign]||'flex-start'):'';
     node.style.lineHeight=item.lh?String(item.lh):'';node.style.whiteSpace=item.nowrap?'pre':'';
-    node.style.fontWeight=item.source?.kind==='pptx'||item.layout==='slide'?(item.bold?'700':'400'):'';
+    node.style.fontWeight=slideWeight(item)?(item.bold?'700':'400'):'';
   }
   else if (item.t === 'emoji') node.style.fontSize = `${item.w}cqw`;
   else {

@@ -128,19 +128,18 @@ test('every show bar button stays on screen at any width', options, async t => {
   assert.deepEqual(errors, []);
 });
 
-test('the “press once more” note of a template is fully visible, wherever its group sits in the strip', options, async t => {
+test('the “press once more” note of a template is fully visible, wherever its group sits in the shelf', options, async t => {
   const {page, errors} = await setup(t, {width: 1024, height: 768});
   await page.locator('.cv-list > .cv-item', {hasText: '가을 소풍'}).locator('.cv-item-open').click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
   await openTool(page, 'layout');
-  const strip = page.locator('.fe-shelf-templates');
-  await strip.waitFor();
-  // 오른쪽 끝에 걸친 묶음의 틀을 고른다
+  await page.locator('.fe-shelf-templates').waitFor();
+  // 세로로 내려 보는 도구 칸에서 보이는 것 가운데 맨 아래 틀을 고른다(안내가 뜨는 자리와 가장 가깝다)
   const pick = await page.evaluate(() => {
-    const strip = document.querySelector('.fe-shelf-templates').getBoundingClientRect();
+    const shelf = document.querySelector('.fe-tabbody').getBoundingClientRect();
     const tile = [...document.querySelectorAll('.fe-shelf-templates .fe-layout')].filter(el => {
       const r = el.getBoundingClientRect();
-      return r.right <= strip.right - 4 && r.left >= strip.left + 4;
+      return r.top >= shelf.top && r.bottom <= shelf.bottom - 4;
     }).pop();
     const r = tile.getBoundingClientRect();
     return {id: tile.dataset.layout, x: r.left + r.width / 2, y: r.top + r.height / 2};
@@ -160,9 +159,10 @@ test('the “press once more” note of a template is fully visible, wherever it
       clip = {left: Math.max(clip.left, r.left), right: Math.min(clip.right, r.right)};
     }
     const tile = document.querySelector('.fe-layout.armed').getBoundingClientRect();
-    return {text: {left: text.left, right: text.right}, clip, tile: {x: tile.left + tile.width / 2, y: tile.top + tile.height / 2}};
+    return {text: {left: text.left, right: text.right, top: text.top, bottom: text.bottom}, shelf: document.querySelector('.fe-tabbody').getBoundingClientRect().toJSON(), clip, tile: {x: tile.left + tile.width / 2, y: tile.top + tile.height / 2}};
   });
   assert.ok(seen.text.left >= seen.clip.left - 1 && seen.text.right <= seen.clip.right + 1, `the note text spans ${Math.round(seen.text.left)}–${Math.round(seen.text.right)} inside ${Math.round(seen.clip.left)}–${Math.round(seen.clip.right)}`);
+  assert.ok(seen.text.top >= seen.shelf.top && seen.text.bottom <= seen.shelf.bottom, 'the note is inside the visible part of the shelf');
   await shot(page, 'template-note');
   // 같은 자리를 한 번 더 누르면 그 틀로 바뀐다(안내가 누른 틀을 밀어내지 않는다)
   assert.ok(Math.abs(seen.tile.x - pick.x) < 2 && Math.abs(seen.tile.y - pick.y) < 2, 'the armed template stays under the pointer');

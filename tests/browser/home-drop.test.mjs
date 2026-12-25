@@ -1,6 +1,6 @@
 // 첫 화면에 파일 끌어다 놓기: 온바탕 파일(.onbatang) · PPT(.pptx) · PDF · HTML(.html · .htm) 를 내 그림 어디에 놓아도 '파일 가져오기'의 단추와 같은 길로 연다.
 // 끌고 들어오면 무엇을 놓을 수 있는지 덮어 알려 주고, 나가면 걷는다. 열 수 없는 파일 · 여러 파일은 알리기만 하고 브라우저가 파일로 넘어가지 않게 막는다.
-// 꾸미는 화면에서는 건드리지 않는다.
+// 꾸미는 화면에서는 첫 화면의 안내를 띄우지 않는다(장에 놓기는 slide-drop.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -82,6 +82,7 @@ test('home screen: dropping an .onbatang file, a PPTX or a PDF anywhere opens it
   await page.evaluate(bytes => window.dragFiles('drop', [new File([new Uint8Array(bytes)], '안내문.pdf', {type: 'application/pdf'})]), [...pdf]);
   await page.locator('#cv-pdf-title').waitFor();
   await page.getByText('"안내문.pdf" · 1쪽', {exact: false}).waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest('.cv-find-box'));   // 초점은 다음 화면 그리기 때 쪽 칸으로 간다
   await page.keyboard.press('Escape');
   await page.locator('#cv-pdf-title').waitFor({state: 'detached'});
 
@@ -90,9 +91,12 @@ test('home screen: dropping an .onbatang file, a PPTX or a PDF anywhere opens it
   await toast("'끌어다 놓은 자료' 1쪽을 고친 그대로 열었어요.");
   await page.waitForFunction(() => document.getElementById('app').dataset.view === 'edit');
 
-  // 꾸미는 화면에서는 끌어다 놓기를 받지 않는다(안내도 뜨지 않는다).
-  assert.equal(await page.evaluate(() => window.dragFiles('dragover', [new File(['x'], 'b.onbatang')], 'body')), false);
-  assert.equal(await page.evaluate(() => window.dragFiles('dragenter', [new File(['x'], 'b.onbatang')], 'body')), false);
+  // 꾸미는 화면에서는 첫 화면의 안내가 뜨지 않는다. 놓은 파일은 장의 놓는 자리(app/slide-drop.js)가 맡아 브라우저가 그 파일로 넘어가지 않게 막고, 그림이 아니면 어디에서 여는지 알린다.
+  assert.equal(await page.evaluate(() => window.dragFiles('dragover', [new File(['x'], 'b.onbatang')], 'body')), true);
+  assert.equal(await page.evaluate(() => window.dragFiles('dragenter', [new File(['x'], 'b.onbatang')], 'body')), true);
   assert.equal(await zone.isVisible(), false);
+  assert.equal(await page.evaluate(() => window.dragFiles('drop', [new File(['x'], 'b.onbatang')], 'body')), true);
+  await toast('내 그림 화면으로 돌아가서 놓으면 열려요');
+  assert.equal(await page.evaluate(() => document.getElementById('app').dataset.view), 'edit');
   assert.deepEqual(errors, []);
 });

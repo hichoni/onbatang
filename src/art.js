@@ -58,14 +58,21 @@ export function artSvg(id, { fit = 'fill' } = {}) {
 
 /**
  * 그림 찾기: 낱말(띄어 쓴 낱말이 모두 들어 있는 것)과 묶음(pack: 묶음 id. 비우면 모두)으로 고른다. 낱말이 없으면 그 묶음의 그림 모두.
- * 돌려주는 것: [{ id, name }] (묶음의 차례 그대로)
+ * 돌려주는 것: [{ id, name }]. 이름이 찾는 말과 똑같은 것이 먼저이고('나무'를 찾으면 나무늘보보다 나무), 비슷한 정도가 같으면 묶음의 차례 그대로다.
  */
 export function searchArt(query = '', pack = '') {
   const words = String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
   const out = [];
   for (const [id, a] of found) {
     if (pack && !id.startsWith(`${pack}:`)) continue;
-    if (words.every((w) => a.words.includes(w) || id.includes(w))) out.push({ id, name: a.name });
+    if (words.every((w) => a.words.includes(w) || id.includes(w))) out.push({ id, name: a.name, rank: words.length ? artRank(id, a, words) : 0 });
   }
-  return out;
+  return out.sort((a, b) => a.rank - b.rank).map(({ id, name }) => ({ id, name }));
+}
+// 찾는 말과 얼마나 가까운지(작을수록 먼저): 0 이름이 똑같다 · 1 낱말 하나가 똑같다 · 2 이름이 그 말로 시작한다 · 3 낱말이 그 말로 시작한다 · 4 어딘가에 들어 있다.
+// 낱말을 여럿 적었으면 가장 먼 낱말을 따른다.
+function artRank(id, a, words) {
+  const own = [...a.words.toLowerCase().split(/\s+/), ...id.slice(3).split('-')], name = a.name.toLowerCase();
+  if (words.join('') === name) return 0;
+  return Math.max(...words.map((w) => (own.includes(w) ? 1 : name.startsWith(w) ? 2 : own.some((k) => k.startsWith(w)) ? 3 : 4)));
 }

@@ -1,4 +1,4 @@
-import {openTool} from './open-tool.mjs';
+import {openTool, pickPage} from './open-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -562,7 +562,7 @@ test('element effects survive editor saves and run in the presenter and the down
   await applyScene(page.locator('.cv-canvas .fe-stage .fi-chart').first(),'bars');
   await applyScene(page.locator('.cv-canvas .fe-stage .fi-text').filter({hasText:'빛 관찰'}),'spectrum',true);
   await page.waitForFunction(async ({base,id}) => (await (await import(base+'/app/store.js')).getDesign(id))?.slides[0].items[2].effect?.id==='bars',{base,id});
-  await page.locator('.cv-slide[data-slide="1"]').click();
+  await pickPage(page,'.cv-slide[data-slide="1"]');
   await applyScene(page.locator('.cv-canvas .fe-stage .fi-text').filter({hasText:'인공지능'}),'initials');
   await openTool(page,'motion');
   await page.getByRole('button',{name:'이 장 미리 보기',exact:true}).click();
@@ -570,7 +570,7 @@ test('element effects survive editor saves and run in the presenter and the down
   await page.locator('.cv-canvas [data-effect-playing=initials]').getByRole('button',{name:'첫 글자 공개'}).click();
   await page.getByRole('button',{name:'미리 보기 끝내기',exact:true}).click();
   assert.equal(await page.locator('.cv-canvas [data-effect-playing]').count(),0);
-  await page.locator('.cv-slide[data-slide="0"]').click();
+  await pickPage(page,'.cv-slide[data-slide="0"]');
   await page.reload();
   const reopen = page.getByRole('button',{name:'모션 에셋 수업 열기',exact:true});
   await reopen.or(page.locator('.cv-show-btn')).first().waitFor();

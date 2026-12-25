@@ -89,6 +89,10 @@ export function canvasRatioOf(record) {
   return { id, aspect, preset: preset?.id || null, original,
     label: `${original ? '원본 비율' : '현재 비율'} · ${id}` };
 }
+/** 그 가로 ÷ 세로와 같은 비율(RATIOS). 실행 취소로 되돌린 크기는 7.2:9 처럼 적히기도 해서 글이 아니라 값으로 견준다. 없으면 null. */
+export const presetOf = (aspect) => RATIOS.find((r) => Math.abs(r.aspect - aspect) <= Number.EPSILON * 16) || null;
+/** 카드에 적는 모양 이름. PPT 에서 온 그림은 원본 크기 그대로라 '원본 비율', 온바탕에서 만든 그림은 크기로 알아낸다. */
+export const ratioName = (record) => ((record?.source?.kind !== 'pptx' && presetOf(aspectOf(record))) || ratioOf(record?.ratio)).name;
 /** 이전 버전에서 마지막으로 고른 비율을 저장하던 키. */
 export const RATIO_KEY = 'minican.ratio';
 /** 꾸미는 화면의 발표자 노트 칸을 펴 두었는지 기억해 두는 자리(localStorage). */
@@ -152,7 +156,7 @@ export function unusedVideos(files, designId, used, more = []) {
 }
 
 // Visual fields remain compatible with model.js; nested extension data is explicitly validated.
-const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
+const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
 const cleanSlide = (d, index, documentId) => {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('INVALID_PAGE', `slides.${index}`, d);
   const pageId = d.id ?? legacyId('p', `${documentId}:page:${index}`);
