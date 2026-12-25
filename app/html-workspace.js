@@ -1,6 +1,7 @@
 import {el, openModal, closeModal, toast} from './ui.js';
 import {webFrame} from '../src/render.js';
 import {HTML_FILE_MAX_BYTES} from '../src/html-file.js';
+import {guardedHtml} from './slide-drop.js';
 import {inlineTextScript} from './html-inline-edit.js';
 import {HTML_TEXT_FONTS, embeddedHtmlFont} from './html-text-fonts.js';
 
@@ -48,7 +49,7 @@ export function createHtmlWorkspace(host) {
       if (entry && entry.html !== web.html) { remove(entry); entry = null; }
       if (!entry) {
         if (kept.size >= 6) remove(kept.values().next().value);
-        const frame = webFrame(web);
+        const frame = webFrame(guardedHtml(web));
         // In this workspace use the real available viewport, including responsive HTML on phones.
         frame.dataset.fit = 'native';
         entry = {id, html: web.html, frame};

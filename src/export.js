@@ -98,9 +98,11 @@ const sceneEdgeFor = (W, H) => Math.min(1920, Math.max(W, H));
 /**
  * 디자인을 canvas 에 그린다. { canvas, width, height, missingFonts(받지 못해 기본 글꼴로 그린 글꼴의 이름들) }
  * - width: 그림의 너비(px). 높이는 비율(aspect: 가로 ÷ 세로. 안 주면 configure 의 값)에 맞춘다.
+ * - transparent: 참이면 장의 바탕(바탕색 · 움직이는 배경 · 바탕에 깐 영상)을 비우고 조각만 그린다. 글의 그림자와 테두리는 그대로 나온다.
  */
-export async function designToCanvas(design, { width = 1080, aspect = settings().aspect, withEffects = false } = {}) {
+export async function designToCanvas(design, { width = 1080, aspect = settings().aspect, withEffects = false, transparent = false } = {}) {
   const d = projectCamera(cleanDesign(design));
+  if (transparent) { delete d.video; delete d.live; }
   const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
   const W = Math.max(16, Math.min(4096, Math.round(width)));
   const H = Math.max(16, Math.round(W / ratio));
@@ -110,6 +112,7 @@ export async function designToCanvas(design, { width = 1080, aspect = settings()
   const card = designView(d, { sceneEdge: sceneEdgeFor(W, H), sceneNote: false, prepared:true });
   card.style.setProperty('--fe-ratio', String(ratio));
   card.style.setProperty('--fe-card-radius', '0');
+  if (transparent) card.style.background = 'transparent';
   card.style.width = `${W}px`;
   card.style.height = `${H}px`;
   await scenesReady(card);
@@ -170,12 +173,12 @@ export async function designSheet(design, cells, { width, height, sheetWidth, sh
 
 /**
  * 디자인을 그림 파일로 만든다. { blob, type, ext, width, height, missingFonts }
- * - width · aspect: designToCanvas 와 같다.
+ * - width · aspect · transparent: designToCanvas 와 같다. 투명한 바탕은 PNG 에만 쓴다(JPG 는 투명한 곳을 담지 못한다).
  * - type: 'image/png'(기본) 또는 'image/jpeg'. quality: JPG 의 화질(0~1).
  */
-export async function designToBlob(design, { width = 1080, aspect, type = 'image/png', quality = 0.9, withEffects = false } = {}) {
-  const made = await designToCanvas(design, { width, aspect, withEffects });
+export async function designToBlob(design, { width = 1080, aspect, type = 'image/png', quality = 0.9, withEffects = false, transparent = false } = {}) {
   const mime = type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  const made = await designToCanvas(design, { width, aspect, withEffects, transparent: transparent && mime === 'image/png' });
   const blob = await new Promise((resolve, reject) => {
     try { made.canvas.toBlob(resolve, mime, quality); } catch (ex) { reject(ex); }
   });

@@ -78,7 +78,7 @@ test('PPT typeface wins over a registered host font; explicit font selection cle
  assert.deepEqual(await platformFonts('#editor .fe-card > .fi-text'),sourceFonts);
 });
 
-test('editing and pasting long imported slide text uses slide limits while ordinary text keeps 120 characters',options,async t=>{
+test('editing and pasting long imported slide text uses slide limits and ordinary text keeps every pasted letter',options,async t=>{
  const {page,mount}=await fixture(t),text='직접 만든 긴 본문 '.repeat(35);
  await mount({...slide,items:[{...slide.items[0],font:'gothic',text,x:50,y:40,w:90,h:40,size:1.4}]});
  const item=page.locator('#editor .fe-card > .fi-text');await item.dblclick();
@@ -96,7 +96,7 @@ test('editing and pasting long imported slide text uses slide limits while ordin
  const before=await page.evaluate(()=>window.fixtureEditor.getDesign());await mount(before);
  assert.equal(await page.evaluate(()=>window.fixtureEditor.getDesign().items[0].text),pasted,'reopening the edited slide does not truncate it');
  await mount({bg:'paper',items:[{t:'text',text:'일반 글',font:'gothic',x:50,y:40,w:80,size:5}]});
- await paste('가'.repeat(200));assert.equal((await page.evaluate(()=>window.fixtureEditor.getDesign().items[0].text)).length,120);
+ await paste('가'.repeat(200));assert.equal((await page.evaluate(()=>window.fixtureEditor.getDesign().items[0].text)).length,200);
 });
 
 test('installed PPT font aliases render native glyphs without downloads and unavailable local fonts fall back',options,async t=>{

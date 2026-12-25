@@ -17,11 +17,11 @@ import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset } from './shapes.js';
 import { isArtId, artColorable, artAspect, artPack, artName } from './art.js';
 import { isYouTubeId, ytStart, ytTime, YT_CC } from './youtube.js';
 import { ENTER_IDS, COMBO_IDS, TRANSITION_IDS, EMPHASIS_IDS, IDLE_IDS, EXIT_IDS, SPEED_IDS, DELAY_MAX, STILL } from './motion.js';
-import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanAlt, ALT_LIMIT } from './document.js';
+import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanAlt, ALT_LIMIT, SLIDE_LIMITS } from './document.js';
 export { cleanAlt, ALT_LIMIT };
 import { cleanActivity } from './activity.js';
 import { cleanCrop } from './crop.js';
-import { cleanRuns } from './runs.js';
+import { cleanRuns, dropRunKey } from './runs.js';
 import { designWeb, cleanWebUrl, webHost } from './web.js';
 import { cleanChart, sampleChart, chartSummary } from './chart.js';
 import { cleanMath, mathBox, mathLabel } from './math.js';
@@ -170,6 +170,30 @@ const pptxItem = isSlideItem;
 export const hangsPunctuation = item => typeof item?.hangingPunct === 'boolean'
   ? item.hangingPunct : pptxItem(item);
 export const textLimit = item => itemTextLimit(item, config.maxText);
+/** 글상자 하나에 담을 수 있는 가장 긴 글. 보통 한도(maxText)를 넘으면 가져온 장의 글과 같은 표(layout: 'slide')를 달아 저장한다(roomyText). 프로젝트가 한도를 기본보다 줄여 두었으면 그 뜻을 따른다. */
+export const longTextLimit = () => (config.maxText < MAX_ITEM_TEXT ? config.maxText : Math.max(config.maxText, SLIDE_LIMITS.text));
+/**
+ * text 를 담을 수 있게 한 글상자: 보통 한도를 넘는 글이면 표를 단다. 이 표는 예전 판도 읽으므로 긴 글이 그대로 열린다.
+ * 줄 끝 문장부호 내어 쓰기는 켜지 않는다(짧을 때와 같은 자리에서 줄이 바뀌게). 한도 안이면 받은 그대로.
+ * long: 가져온 글이 아니라 여기서 쓴 긴 글이라는 뜻. 글자 굵기를 보통 글상자와 같게 그리고, 글이 짧아지면 표를 뗀다(cleanItem).
+ * 이 값을 모르는 예전 판에서는 글이 조금 가늘게 보일 뿐이다.
+ */
+export function roomyText(item, text) {
+  return longTextLimit() > config.maxText && String(text ?? '').length > textLimit(item) ? { ...item, layout: 'slide', long: true, hangingPunct: item.hangingPunct === true } : item;
+}
+/** 긴 글을 max 글자까지씩 나눈다: 되도록 문단 끝, 아니면 낱말 사이에서. 글자는 하나도 버리지 않는다(나눈 자리의 빈칸 · 줄바꿈만 뺀다). */
+export function splitText(text, max = longTextLimit()) {
+  let rest = String(text ?? '');
+  const out = [];
+  while (rest.length > max) {
+    const head = clip(rest, max), line = head.lastIndexOf('\n'), gap = Math.max(head.lastIndexOf(' '), line);
+    const at = line > max / 2 ? line : gap > max / 2 ? gap : head.length;
+    out.push(rest.slice(0, at));
+    rest = rest.slice(at).replace(/^[ \n]+/, '');
+  }
+  if (rest || !out.length) out.push(rest);
+  return out;
+}
 const textMin = item => pptxItem(item) ? 0.1 : TEXT_SIZE.min;
 const widthMin = item => pptxItem(item) ? 0.1 : 10;
 const shapeMin = item => pptxItem(item) ? 0.01 : SIZE.min;
@@ -290,8 +314,14 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
   if (it.t === 'text') {
     const text = clip(keepSpaces ? String(it.text ?? '') : lines(it.text), textLimit(it));
     if (!text && !keepSpaces) return null;
+    // 여기서 쓴 긴 글상자(roomyText)가 다시 짧아졌고 보통 글상자의 한도로도 똑같이 놓이면 표를 뗀다.
+    const long = it.long === true && base.layout === 'slide' && base.source?.kind !== 'pptx';
+    if (long && text.length <= config.maxText && it.size >= TEXT_SIZE.min && it.w >= 10 && base.op >= OPACITY.min && base.x >= 0 && base.x <= 100 && base.y >= 0 && base.y <= 100) {
+      const { layout, long: mark, hangingPunct, ...plain } = it;
+      return cleanItem({ ...plain, text, ...(hangingPunct ? { hangingPunct } : {}) }, { keepSpaces });
+    }
     return {
-      t: 'text', ...base, w: measure(base,it.w, widthMin(base), 100, 80), text,
+      t: 'text', ...base, ...(long ? { long: true } : {}), w: measure(base,it.w, widthMin(base), 100, 80), text,
       size: measure(base,it.size, textMin(base), TEXT_SIZE.max, 7),
       ...(typeof it.hangingPunct === 'boolean' ? {hangingPunct:it.hangingPunct} : {}),
       // 줄 간격(글자 크기의 배수). 가져온 PPT 의 값도, 도구 막대의 줄 간격 단계도 이것이다. 정하지 않으면 기본(1.3).
@@ -657,11 +687,18 @@ export function snapCenter(v) {
   return Math.abs(v - 50) <= SNAP ? [50, true] : [v, false];
 }
 
+/**
+ * 조각의 가운데가 세로로 놓일 수 있는 범위 [처음, 끝]. 보통은 장 안(0 ~ 100)이다.
+ * 장보다 긴 글상자(long, tall: 장의 높이를 100 으로 본 지금 높이)는 글의 처음과 끝을 모두 장 안으로 가져올 수 있게 그만큼 넓다.
+ */
+export const placeRange = (item, tall = 0) => (item?.long && tall > 100 ? [Math.max(-500, 90 - tall / 2), Math.min(500, 10 + tall / 2)] : [0, 100]);
+
 /** 옮기기. snap 이 true 면 가운데에 붙인다. { item, guides: { v, h } } */
-export function moveItem(item, x, y, { snap = true } = {}) {
+export function moveItem(item, x, y, { snap = true, tall = 0 } = {}) {
   const [sx, onV] = snap ? snapCenter(x) : [x, false];
   const [sy, onH] = snap ? snapCenter(y) : [y, false];
-  return { item: { ...item, x: position(sx, 50), y: position(sy, 50) }, guides: { v: onV, h: onH } };
+  const [lo, hi] = placeRange(item, tall);
+  return { item: { ...item, x: position(sx, 50), y: num(sy, lo, hi, 50, 10000) }, guides: { v: onV, h: onH } };
 }
 
 /** 전체 크기를 k 배로(글상자는 글자 크기도 함께). 너무 작아지거나 커지지 않게 한계를 둔다. */
@@ -753,14 +790,21 @@ export function rebaseItems(list, { items: patch = new Map(), added = new Set(),
   return out;
 }
 
+// 긴 글상자나 가져온 조각이 하나라도 있으면 그 장의 한도가 넓어진다(pageLimits). 그 조각을 지워도 장이 한도를 넘지 않게,
+// 보통 조각은 넓어진 장에서도 보통 한도까지만 늘린다.
+// 여기서 쓴 긴 글상자(long)는 글이 짧아지면 표를 떼므로 보통 조각으로 센다.
+const ordinary = it => !pptxItem(it) || it.long === true;
+const crowded = (items, it) => ordinary(it) && (items.filter(ordinary).length >= config.maxItems
+  || (it.t === 'image' && items.filter((k) => k.t === 'image' && ordinary(k)).length >= config.maxPhotos));
+
 /** 복사해서 조금 옆에 놓는다. 꽉 찼거나 사진이 한도까지 있으면 null. */
 export function duplicateItem(items, i) {
   const it = items[i];
   const limits = pageLimits({items}, {items:config.maxItems,photos:config.maxPhotos,text:config.maxText});
-  if (!it || items.length >= limits.items) return null;
+  if (!it || items.length >= limits.items || crowded(items, it)) return null;
   if (it.t === 'image' && items.filter((k) => k.t === 'image').length >= limits.photos) return null;
   const { id, ...copy } = it;            // 복제한 것은 다른 요소다: 이름표를 물려받지 않는다
-  return { ...copy, ...(id ? { id: newId(), origin: { elementId: id } } : {}), x: position(it.x + 4, 50), y: position(it.y + 4, 50) };
+  return { ...copy, ...(id ? { id: newId(), origin: { elementId: id } } : {}), x: position(it.x + 4, 50), y: it.long ? num(it.y + 4, -500, 500, 50, 10000) : position(it.y + 4, 50) };
 }
 
 /**
@@ -769,7 +813,7 @@ export function duplicateItem(items, i) {
  */
 export function pasteItem(items, item, at = null) {
   const limits = pageLimits({items:[...items,item]}, {items:config.maxItems,photos:config.maxPhotos,text:config.maxText});
-  if (!item || items.length >= limits.items) return null;
+  if (!item || items.length >= limits.items || crowded(items, item)) return null;
   if (item.t === 'image' && items.filter((k) => k.t === 'image').length >= limits.photos) return null;
   const { id, ...copy } = item;          // 붙여 넣은 것은 다른 요소다: 이름표를 물려받지 않는다
   return cleanItem({ ...copy, ...(id ? { id: newId(), origin: { elementId: id } } : {}), x: at ? at.x : item.x + 4, y: at ? at.y : item.y + 4, lock: false }, { keepSpaces: true });
@@ -812,7 +856,7 @@ export function sizeRange(item) {
 export function alignItem(item, where, hw = 0, hh = 0) {
   const x = where === 'left' ? hw : where === 'right' ? 100 - hw : where === 'center' ? 50 : item.x;
   const y = where === 'top' ? hh : where === 'bottom' ? 100 - hh : where === 'middle' ? 50 : item.y;
-  return { ...item, x: position(x, item.x), y: position(y, item.y) };
+  return { ...item, x: position(x, item.x), y: num(y, ...placeRange(item, hh * 2), item.y, 10000) };
 }
 
 // ---------- 그룹 ----------
@@ -856,7 +900,7 @@ export function scaleItems(items, k, ax, ay) {
     k: f,
     items: items.map((it) => {
       const sized = scaleItem(it, f);
-      return { ...sized, x: position(ax + (it.x - ax) * f, it.x), y: position(ay + (it.y - ay) * f, it.y) };
+      return { ...sized, x: position(ax + (it.x - ax) * f, it.x), y: it.long ? num(ay + (it.y - ay) * f, -500, 500, it.y, 10000) : position(ay + (it.y - ay) * f, it.y) };
     }),
   };
 }
@@ -900,12 +944,12 @@ export function distributeBoxes(boxes, axis) {
 }
 
 /** 여럿을 함께 옮길 때 움직일 수 있는 만큼으로 줄인 거리: 가운데가 카드 밖(0 ~ 100)으로 나가는 것이 없게 한다. [dx, dy] */
-export function clampShift(items, dx, dy) {
+export function clampShift(items, dx, dy, talls = []) {
   const xs = items.map((it) => it.x);
-  const ys = items.map((it) => it.y);
+  const ys = items.map((it, i) => ({ y: it.y, range: placeRange(it, talls[i]) }));
   return [
     Math.min(100 - Math.max(...xs), Math.max(-Math.min(...xs), dx)),
-    Math.min(100 - Math.max(...ys), Math.max(-Math.min(...ys), dy)),
+    Math.min(...ys.map((k) => k.range[1] - k.y), Math.max(...ys.map((k) => k.range[0] - k.y), dy)),
   ];
 }
 
@@ -938,6 +982,41 @@ export function applyStyle(item, style) {
   const next = { ...item };
   for (const k of keys) { if (style.values[k] === undefined) delete next[k]; else next[k] = style.values[k]; }
   return next;
+}
+
+// ---------- 여럿을 함께 꾸미기 ----------
+// 고른 것마다 종류가 달라도, 그 값을 가진 것에만 입힌다. 투명도(op)는 모두에게 있다.
+const LOOK_KINDS = { color: ['text', 'shape', 'art', 'link', 'math', 'chart'], font: ['text'], size: ['text'], bold: ['text'], align: ['text'] };
+/** 그 꾸밈(key: color · font · size · bold · align · op)을 바꿀 수 있는 조각인가(잠긴 것은 아니다). */
+export function canLook(item, key) {
+  if (!item || item.lock) return false;
+  if (key === 'op') return true;
+  return !!LOOK_KINDS[key]?.includes(item.t) && (key !== 'color' || item.t !== 'art' || artColorable(item.art));
+}
+/** 지금 값. 속을 비운 도형의 색은 테두리 색이고, 가져온 글꼴은 그 이름이 먼저다. */
+export function lookValue(item, key) {
+  if (key === 'color') return item.t === 'shape' && item.hollow ? item.lc : item.t === 'chart' ? item.color || '#273f3a' : item.color;
+  return key === 'font' ? item.typeface || item.font : item[key];
+}
+/** 고른 것들의 같은 값: { count(바꿀 수 있는 것의 수), value(모두 같으면 그 값, 다르면 undefined), mixed } */
+export function sharedLook(items, key) {
+  const values = items.filter((it) => canLook(it, key)).map((it) => lookValue(it, key));
+  const mixed = values.some((v) => v !== values[0]);
+  return { count: values.length, value: mixed ? undefined : values[0], mixed };
+}
+/** 조각 하나의 꾸밈 하나를 바꾼다. value 가 함수면 지금 값을 받아 새 값을 정한다(모두 1 씩 크게). 못 바꾸거나 바뀐 것이 없으면 받은 그대로. */
+export function restyle(item, key, value) {
+  if (!canLook(item, key)) return item;
+  let next = typeof value === 'function' ? value(lookValue(item, key)) : value;
+  if (key === 'size') { const { min, max } = sizeRange(item); next = Math.min(max, Math.max(min, next)); }
+  const patch = key === 'font' ? { font: next, typeface: undefined } : key === 'color' && item.t === 'shape' && item.hollow ? { lc: next } : { [key]: next };
+  const style = styleOf(item);
+  let made = style ? applyStyle(item, { t: item.t, values: { ...style.values, ...patch } }) : { ...item, ...patch };
+  // 글상자 전체의 굵기 · 색을 바꾸면 그 서식의 부분 서식은 지운다(하나만 골라 바꿀 때와 같다).
+  const run = { bold: 'b', color: 'c' }[key];
+  if (run && made.runs?.length) made = { ...made, runs: dropRunKey(made, run) };
+  const clean = cleanItem(made, { keepSpaces: true });
+  return clean && JSON.stringify(clean) !== JSON.stringify(cleanItem(item, { keepSpaces: true })) ? clean : item;
 }
 
 /** 사진을 카드에 꽉 차게 키워 가운데에 놓는다(배경처럼 깔 때). 기울기와 뒤집기는 그대로 둔다. */

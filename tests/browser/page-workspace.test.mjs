@@ -50,7 +50,7 @@ async function setup(t,viewport={width:1440,height:1000}){
 
 const title=page=>page.locator('.cv-canvas .fi-text').first();
 
-test('the horizontal tool menu overlays a new widescreen document without moving or resizing it',options,async t=>{
+test('the tool shelf opens over the page list (or over a narrow workspace) without moving or resizing the page',options,async t=>{
   const {page,errors,shot}=await setup(t);
   await page.locator('.cv-back').click();
   await page.evaluate(()=>localStorage.setItem('minican.ratio','1:1'));
@@ -74,11 +74,15 @@ test('the horizontal tool menu overlays a new widescreen document without moving
     }
     const metrics=await page.locator('.fe-tabbody').evaluate(panel=>({
       width:panel.clientWidth,height:panel.clientHeight,scroll:panel.scrollHeight,
+      left:panel.getBoundingClientRect().left,right:panel.getBoundingClientRect().right,pages:document.querySelector('.cv-strip').getBoundingClientRect().right,
       top:panel.getBoundingClientRect().top,work:document.querySelector('.cv-work').getBoundingClientRect().top,
       onTop:panel.contains(document.elementFromPoint(innerWidth/2,panel.getBoundingClientRect().top+5)),
       pageWidth:document.documentElement.scrollWidth,
     }));
-    assert.ok(metrics.width>=width-4 && metrics.scroll<=metrics.height+2 && Math.abs(metrics.top-metrics.work)<1 && metrics.onTop,
+    // 900px 부터는 장 목록과 같은 왼쪽 열(세로로 내려 본다), 그보다 좁으면 작업대 위의 가로 칸.
+    if(width>=900)assert.ok(metrics.left===0 && Math.abs(metrics.right-metrics.pages)<=1 && Math.abs(metrics.top-metrics.work)<1 && !metrics.onTop,
+      'motion uses the page column at '+width+'px: '+JSON.stringify(metrics));
+    else assert.ok(metrics.width>=width-4 && metrics.scroll<=metrics.height+2 && Math.abs(metrics.top-metrics.work)<1 && metrics.onTop,
       'motion fits its shelf at '+width+'px: '+JSON.stringify(metrics));
     assert.ok(metrics.pageWidth<=width+1);
     await shot('motion-shelf-'+width);

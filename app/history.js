@@ -192,6 +192,14 @@ export async function dropHistory(design) {
     all.onsuccess = () => forget(versions, assets, all.result);
   });
 }
+/** 그림의 이름표가 바뀌었을 때(휴지통에서 새 이름표로 되살린 그림) 판들을 새 이름표로 옮긴다. */
+export async function moveHistory(from, to) {
+  lastAt.delete(from); lastAt.delete(to);
+  await run('readwrite', (versions) => {
+    const q = versions.index('design').openCursor(IDBKeyRange.only(from));
+    q.onsuccess = () => { const c = q.result; if (!c) return; c.update({ ...c.value, design: to }); c.continue(); };
+  });
+}
 /** 이 기기에 없는 그림(다른 기기에서 지웠거나 옛 그림)의 판을 지운다. keep: 남길 그림 id 들. */
 export async function pruneHistory(keep) {
   const ids = new Set(keep);

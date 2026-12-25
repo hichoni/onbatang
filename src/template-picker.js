@@ -12,7 +12,7 @@ const KEEP = 8;   // 오른쪽에 함께 보여 주는 같은 벌의 장 수
  * - view(틀, mine): 미리보기 그림. mine 이 참이면 이미 쓴 제목을 넣은 모습
  * - note(틀): 바꾸면 무엇이 남는지 알려 주는 글
  * - onPick(틀): "이 틀로 바꾸기"
- * - query: 틀 줄에서 찾던 낱말
+ * - query: 틀 줄에서 찾던 낱말(낱말이 있으면 모든 종류에서 찾는다)
  * 돌려주는 것: 닫는 함수.
  */
 export function openTemplatePicker({ groups, view, note, onPick, query = '', applyText = '이 틀로 바꾸기' }) {
@@ -29,6 +29,14 @@ export function openTemplatePicker({ groups, view, note, onPick, query = '', app
   const cover = (g) => g.list.find((l) => l.cover === true) || g.list[0];
 
   let kind = kindOf(groups[0]?.list[0]), group = '', chosen = groups[0] ? cover(groups[0]) : null, words = query;
+  // 찾기는 모든 종류에서 한다. 찾는 동안에도 왼쪽에서 종류를 눌러 좁힐 수 있고, 낱말을 지우면 찾기 전에 보던 종류로 돌아온다.
+  let before = null;
+  const seek = (next) => {
+    words = next;
+    if (words.trim() && !before) { before = { kind, group }; kind = ''; group = ''; }
+    else if (!words.trim() && before) { if (!kind && !group) ({ kind, group } = before); before = null; }
+  };
+  seek(query);
 
   const dialog = el('dialog', { class: 'fe-template-picker', 'aria-label': '틀 고르기' });
   let closed = false;
@@ -66,7 +74,7 @@ export function openTemplatePicker({ groups, view, note, onPick, query = '', app
     return out;
   }
 
-  const search = el('input', { class: 'fe-template-search', type: 'search', value: words, placeholder: '연수, 식순, 체육대회…', 'aria-label': '틀 찾기', onInput: (e) => { words = e.target.value; paintGrid(); } });
+  const search = el('input', { class: 'fe-template-search', type: 'search', value: words, placeholder: '연수, 식순, 체육대회…', 'aria-label': '틀 찾기', onInput: (e) => { seek(e.target.value); paintNav(); paintGrid(); } });
   const count = el('small', { class: 'fe-picker-count', role: 'status', 'aria-live': 'polite' });
   const nav = el('nav', { class: 'fe-picker-kinds', 'aria-label': '틀 종류' });
   const grid = el('div', { class: 'fe-picker-grid' });
@@ -90,7 +98,7 @@ export function openTemplatePicker({ groups, view, note, onPick, query = '', app
     const list = sections();
     const total = list.reduce((n, s) => n + s.tiles.length, 0);
     count.textContent = total ? `${all.length}개 가운데 ${total}개` : '';
-    if (!total) { grid.replaceChildren(el('p', { class: 'fe-note', text: '맞는 틀이 없어요. 다른 낱말이나 전체 종류로 찾아보세요.' })); return; }
+    if (!total) { grid.replaceChildren(el('p', { class: 'fe-note', text: kind || group ? '여기에는 맞는 틀이 없어요. 왼쪽에서 전체를 눌러 보세요.' : '맞는 틀이 없어요. 다른 낱말로 찾아보세요.' })); return; }
     grid.replaceChildren(...list.map((s) => el('section', { class: 'fe-picker-section' },
       s.title ? el('h3', {}, s.title, s.hint ? el('small', { text: ` · ${s.hint}` }) : null) : null,
       el('div', { class: 'fe-picker-tiles', role: 'group', 'aria-label': s.title ? `${s.title} 틀` : '틀' }, ...s.tiles.map((t) => {

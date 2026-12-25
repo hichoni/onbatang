@@ -29,7 +29,7 @@ test('the saving cover fills the screen, shows the slide being stored and every 
     } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  t.after(() => new Promise(done => server.close(done)));
+  t.after(() => { server.closeAllConnections(); return new Promise(done => server.close(done)); });
   const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
   const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
   t.after(() => browser.close());

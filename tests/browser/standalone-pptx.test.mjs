@@ -219,7 +219,7 @@ test('short Chromebook workspace folds and resizes its page rail and keeps whole
  await page.getByRole('button',{name:'이전 슬라이드',exact:true}).click();await count(100);
  // 손잡이: 화살표로 넓히고 좁히며, End 는 가장 넓게, Home 은 접기. 끌면 끈 만큼 넓어진다.
  await page.getByRole('button',{name:'장 목록 펼치기',exact:true}).click();
- await grip.focus();await page.keyboard.press('ArrowRight');assert.equal(await grip.getAttribute('aria-valuenow'),'212');assert.equal(await width(),212);
+ await grip.focus();await page.keyboard.press('ArrowRight');assert.equal(await grip.getAttribute('aria-valuenow'),'288');assert.equal(await width(),288);
  await page.keyboard.press('End');assert.equal(await grip.getAttribute('aria-valuenow'),await grip.getAttribute('aria-valuemax'));
  const box=await grip.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2-60,box.y+box.height/2,{steps:8});await page.mouse.up();
  assert.equal(await width(),240,'dragging the edge resizes the rail');
@@ -256,7 +256,7 @@ test('compact touch 4:3 thumbnails select their centre without starting a sort',
 test('page rail width persists across documents and reload and stays within its device namespace',options,async t=>{
  const {page,context,entry,origin,base,checkIsolation}=await setup(t,{viewport:{width:1366,height:900}});await page.goto(entry);await page.locator('.cv-hero .cv-new-btn').click();
  const rail=page.locator('.cv-strip'),grip=page.getByRole('separator',{name:'장 목록 너비 조절'}),width=async()=>Math.round((await rail.boundingBox()).width);
- assert.equal(await width(),196,'new default rail width');assert.equal(await page.locator('.cv-slide-tools').isVisible(),false,'page tools are tucked into the contextual menu');
+ assert.equal(await width(),272,'new default rail width');assert.equal(await page.locator('.cv-slide-tools').isVisible(),false,'page tools are tucked into the contextual menu');
  await openTool(page,'text');await page.locator('.fe-tabbody .fe-textadd').first().click();
  await page.locator('.cv-name').fill('목록 너비 유지 확인');await page.locator('.cv-back').click();await page.getByRole('button',{name:'목록 너비 유지 확인 열기',exact:true}).click();
  const record=await page.evaluate(async base=>(await (await import(base+'/app/store.js')).listDesigns()).find(r=>r.name==='목록 너비 유지 확인'),base);
@@ -268,7 +268,7 @@ test('page rail width persists across documents and reload and stays within its 
  const saved=await page.evaluate(async({base,id})=>(await import(base+'/app/store.js')).getDesign(id),{base,id:record.id});assert.deepEqual(saved,record,'workspace settings do not write the drawing or undo history');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('onbatang.page-rail.v2.minican')).width),277,'kept per device and storage namespace');
  await setWidth(197);await page.locator('.cv-back').click();await page.locator('.cv-hero .cv-new-btn').click();assert.equal(await width(),197,'a new document on this device uses the same preference');
- const other=await context.newPage(),otherErrors=[];other.on('pageerror',error=>otherErrors.push(error.message));await other.goto(origin+base+'/isolated.html');await other.locator('.cv-hero .cv-new-btn').click();assert.equal(Math.round((await other.locator('.cv-strip').boundingBox()).width),196,'another storage/account namespace keeps its own default');assert.deepEqual(otherErrors,[]);await other.close();
+ const other=await context.newPage(),otherErrors=[];other.on('pageerror',error=>otherErrors.push(error.message));await other.goto(origin+base+'/isolated.html');await other.locator('.cv-hero .cv-new-btn').click();assert.equal(Math.round((await other.locator('.cv-strip').boundingBox()).width),272,'another storage/account namespace keeps its own default');assert.deepEqual(otherErrors,[]);await other.close();
  await checkIsolation({pptx:false});
 });
 
@@ -421,7 +421,7 @@ async function setup(t,{base='',viewport={width:1440,height:1000},touch=false}={
 async function openInline(page){
  if(await page.locator('[data-inline-import]').count())return;
  if(await page.locator('.cv-home-title').isVisible())await page.locator('.cv-hero .cv-new-btn').click();
- if(!await page.locator('.fe-tab[data-tab=upload][aria-selected=true]').count())await page.locator('.fe-tab[data-tab=upload]').click();
+ await openTool(page,'upload');               // 가져온 뒤에는 장 목록이 보이게 칸이 닫혀 있다
  await page.locator('[data-upload-tab=ppt]').click();await page.locator('[data-document-import]').click();
  await page.locator('[data-inline-import]').waitFor();
 }
@@ -672,7 +672,7 @@ test('My materials imports preserve edited text, restore the same page on cancel
  });
  await page.locator('.cv-canvas .fe-card > .fi-text').first().dblclick();
  await page.keyboard.press('Control+End');await page.keyboard.insertText(' · 업로드 전 편집');await page.keyboard.press('Escape');
- if(!await page.locator('.fe-tab[data-tab="upload"][aria-selected=true]').count())await page.locator('.fe-tab[data-tab="upload"]').click();
+ await openTool(page,'upload');
  await page.locator('[data-upload-tab="ppt"]').click();
  await page.evaluate(()=>{window.editorImportCanvas=document.querySelector('.cv-canvas');});
  const importButton=page.getByRole('button',{name:'내 PPT 올리기',exact:true});
@@ -712,7 +712,7 @@ test('My materials imports preserve edited text, restore the same page on cancel
  assert.deepEqual(restored.originals,original.originals,'saving after cancellation keeps the original material revision zero');
  assert.deepEqual(restored.sources,original.sources,'saving after cancellation keeps the original PPT bytes');
  await page.locator('[data-pptx-edit]').click();await page.locator('[data-inline-import]').waitFor({state:'detached'});await page.locator('.cv-slide[data-slide="1"][aria-pressed=true]').waitFor();
- if(!await page.locator('.fe-tab[data-tab="upload"][aria-selected=true]').count())await page.locator('.fe-tab[data-tab="upload"]').click();
+ await openTool(page,'upload');
  await page.locator('[data-upload-tab="ppt"]').click();
  await importButton.click();await inspectFile(page,'self-authored-4x3.pptx',2);
  await page.locator('[data-inline-import] [data-import-save]').click();

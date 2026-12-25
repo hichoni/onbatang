@@ -24,11 +24,11 @@
   <meta name="application-name" content="온바탕">
   <link rel="icon" type="image/svg+xml" href="./brand/app-icon.svg?v=b1">
   <link rel="apple-touch-icon" href="./brand/app-icon-192.png?v=b1">
-  <link rel="stylesheet" href="../src/editor.css?v=0.172.0" />
-  <link rel="stylesheet" href="./app.css?v=0.172.0" />
-  <link rel="stylesheet" href="./brand.css?v=0.172.0" />
+  <link rel="stylesheet" href="../src/editor.css?v=0.173.0" />
+  <link rel="stylesheet" href="./app.css?v=0.173.0" />
+  <link rel="stylesheet" href="./brand.css?v=0.173.0" />
   <!-- 가져오기 칸의 짜임도 처음부터 받는다(나중에 끼워 넣으면 그동안 첫 화면이 좁게 보였다가 넓어진다). 화면 글꼴은 미리 받기 시작한다. -->
-  <link rel="stylesheet" href="./pptx-import/style.css?v=0.172.0" />
+  <link rel="stylesheet" href="./pptx-import/style.css?v=0.173.0" />
   <link rel="preload" href="./brand/noto-sans-kr.woff2" as="font" type="font/woff2" crossorigin />
   <!-- 첫 화면이 다 그려지기 전까지 덮는 여는 화면. 바깥 CSS 를 받기 전에도 바로 제 모습이 나오게 여기에 둔다. -->
   <style>
@@ -43,6 +43,11 @@
     .onba-splash-tips{position:relative;display:block;width:min(340px,86vw);height:1.6em;margin:0;padding:0;list-style:none;color:#5f7168;font-size:.95rem;line-height:1.6;overflow:hidden}
     .onba-splash-tips li{position:absolute;inset:0;opacity:0;animation:onba-splash-tip 12.5s infinite both}
     .onba-splash-tips li:nth-child(2){animation-delay:2.5s}.onba-splash-tips li:nth-child(3){animation-delay:5s}.onba-splash-tips li:nth-child(4){animation-delay:7.5s}.onba-splash-tips li:nth-child(5){animation-delay:10s}
+    .onba-splash-trouble{display:grid;justify-items:center;gap:12px;max-width:min(400px,86vw);margin-top:4px;text-align:center;font-size:1rem;line-height:1.6;word-break:keep-all}
+    .onba-splash-trouble p{margin:0}.onba-splash-trouble b{font-size:1.12rem}
+    .onba-splash-trouble button{min-height:46px;padding:8px 26px;border:0;border-radius:12px;background:#286f62;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+    .onba-splash-trouble button:focus-visible{outline:3px solid #e5af70;outline-offset:3px}
+    .onba-splash.has-trouble :is(.onba-splash-slogan,.onba-splash-tips){display:none}.onba-splash.is-failed path{animation:none}
     @keyframes onba-splash-in{0%,100%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:.35}32%,78%{transform:none;opacity:1}92%{opacity:.6}}
     @keyframes onba-splash-tip{0%{opacity:0;transform:translateY(.8em)}3%,17%{opacity:1;transform:none}20%,100%{opacity:0;transform:translateY(-.8em)}}
     @media (prefers-reduced-motion:reduce){.onba-splash path,.onba-splash-tips li{animation:none}.onba-splash-tips li:first-child{opacity:1}}
@@ -62,16 +67,63 @@
     </ul>
   </div>
   <main id="app"></main>
+  <script>
+    // 여는 화면이 끝없이 돌지 않게 지켜본다. 아래 시작 스크립트의 파일을 하나라도 받지 못하면 그 스크립트가 아예 돌지 않으므로 따로 둔다(묶은 배포본에도 그대로 남는다).
+    // 파일을 못 받았거나 시작하다 멈췄으면 바로 알린다. 인터넷이 느린 것뿐이면 알리지 않는다: 파일이 하나씩이라도 들어오는 동안은 기다리고,
+    // 45초 동안 아무것도 들어오지 않을 때만 '오래 걸린다'고 알린다(그 뒤에라도 다 받으면 그대로 열린다).
+    window.onbaBoot = (() => {
+      const splash = document.getElementById('onba-splash'), started = performance.now();
+      performance.setResourceTimingBufferSize?.(2000);       // 기본 250개가 넘으면 새로 받은 파일이 세어지지 않는다
+      let running = false, over = false, note = null, files = 0, last = started;
+      const show = (title, text, failed) => {
+        if (over || !splash.isConnected) return;
+        note?.remove();
+        note = document.createElement('div');
+        note.className = 'onba-splash-trouble';
+        note.setAttribute('role', 'alert');
+        const lines = document.createElement('p'), head = document.createElement('b'), again = document.createElement('button');
+        head.textContent = title;
+        lines.append(head, document.createElement('br'), text);
+        again.type = 'button';
+        again.textContent = '다시 시도';
+        again.onclick = () => location.reload();
+        note.append(lines, again);
+        splash.classList.add('has-trouble');
+        splash.classList.toggle('is-failed', failed);
+        splash.setAttribute('aria-label', title);
+        splash.append(note);
+      };
+      const stop = () => { over = true; clearInterval(timer); };
+      const fail = () => {
+        show('온바탕을 열지 못했어요', '인터넷 연결을 확인하고 다시 시도해 주세요. 이 기기에 저장된 그림은 그대로 있어요.', true);
+        stop();
+      };
+      addEventListener('error', (event) => {
+        if (over || running) return;
+        const node = event.target;
+        // 시작 스크립트가 부르는 파일을 못 받으면 스크립트 요소에, 받은 파일이 서로 맞지 않으면 창에 오류가 온다. 브라우저 확장 프로그램의 오류는 보지 않는다.
+        if (node instanceof HTMLScriptElement ? node.type === 'module' : node === window && String(event.filename || '').startsWith(location.origin)) fail();
+      }, true);
+      const timer = setInterval(() => {
+        const now = performance.now(), got = performance.getEntriesByType('resource').length;
+        if (got !== files) { files = got; last = now; return; }
+        if (!note && now - last > 45000) show('여는 데 오래 걸리고 있어요', '조금 더 기다리거나 다시 시도해 주세요. 이 기기에 저장된 그림은 그대로 있어요.', false);
+      }, 1000);
+      return { started: () => { running = true; last = performance.now(); }, ready: stop, fail, failed: () => splash.classList.contains('is-failed') };
+    })();
+  </script>
   <script type="module">
     // 미니캔 앱 시작하기. 들여 쓰는 곳에서는 이 쪽을 본떠 글꼴 목록(그 프로젝트가 가진 글꼴 파일)과 저장소 이름만 바꾼다.
     // 글꼴은 app/fonts/ 의 OFL 무료 글꼴 15종이다(목록과 사용 조건은 app/fonts.js · app/fonts/*-OFL.txt).
     import { startOnbatang } from './standalone.js';
     import { ONBATANG_FONTS, ONBATANG_TITLE_FONT } from './fonts.js';
 
+    const boot = window.onbaBoot;
+    boot.started();
     // 여는 화면은 첫 화면(또는 새로 고치기 전에 꾸미던 그림)이 다 그려지고, 모든 짜임(CSS)과 화면 글꼴까지 받은 뒤에 걷는다
     // (작게 떴다가 커지거나 글자 모양이 바뀌는 모습이 보이지 않게). 아주 느린 망에서는 6초 뒤에 그대로 걷는다.
     const splash = document.getElementById('onba-splash');
-    const lift = () => { splash.classList.add('is-done'); setTimeout(() => splash.remove(), 400); };
+    const lift = () => { if (boot.failed()) return; boot.ready(); splash.classList.add('is-done'); setTimeout(() => splash.remove(), 400); };
     const uiFont = document.fonts?.load ? document.fonts.load("16px 'Onbatang UI'").catch(() => {}) : Promise.resolve();
     const sheets = () => Promise.all([...document.querySelectorAll('link[rel=stylesheet]')].map((link) => link.sheet ? null
       : new Promise((done) => { link.addEventListener('load', done, { once: true }); link.addEventListener('error', done, { once: true }); })));
@@ -85,7 +137,9 @@
       coRelay: {},             // 같이 고치기(?co=코드): GBE-AI Lab의 실시간 통로를 다리로 쓴다(로그인 없음: app/co-relay.js)
       resume: true,
     }).then(() => Promise.race([Promise.all([sheets(), uiFont, document.fonts?.ready]), new Promise((done) => setTimeout(done, 6000))]))
-      .catch((error) => console.error(error))
+      // 시작하다 멈췄는데 화면에 아무것도 없으면 빈 화면 대신 알린다.
+      .catch((error) => { console.error(error); if (!document.getElementById('app').childElementCount) boot.fail(); })
+      .then(() => { if (!boot.failed()) boot.ready(); })       // 뒤에 가려진 탭에서는 걷는 일(requestAnimationFrame)이 미뤄진다: 지켜보기는 여기서 끝낸다
       .finally(() => requestAnimationFrame(lift));
   </script>
 </body>

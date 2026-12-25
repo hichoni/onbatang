@@ -177,3 +177,11 @@ export async function replaceDesignsIfUnchanged(plans) {
 export function removeDesign(id) {
   return run('readwrite', (s) => s.delete(id));
 }
+/** 여럿을 한 번에 지운다: 모두 지우거나 하나도 지우지 않는다(휴지통, trash.js). */
+export function removeDesigns(ids) {
+  return run('readwrite', (s) => { for (const id of ids) s.delete(id); });
+}
+/** 저장된 그대로의 그림(고치거나 정리하지 않은 것). 휴지통으로 옮길 때 쓴다. 없으면 undefined. */
+export const readRaw = (id) => read((s) => s.get(id));
+/** 이 기기에 있는 그림들의 이름표(내용은 읽지 않는다). */
+export const designIds = async () => (await read((s) => s.getAllKeys())).map(String);

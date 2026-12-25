@@ -6,11 +6,11 @@ import { el, toast } from './dom.js';
 import {WATER_PHASE,WATER_TIME,waterParts} from './water-phase.js';
 import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './document.js';
 import {
-  COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, textLimit, newText, clip, DEFAULT_FONT,
+  COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, newText, DEFAULT_FONT,
   cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newMath, refitMath, newPhoto, moveItem, rotateItem,
   designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
-  designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, regroup, newGroupId,
-  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT,
+  designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, placeRange, regroup, newGroupId,
+  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, longTextLimit, roomyText, splitText, restyle, sharedLook,
 } from './model.js';
 import { ENTERS, COMBOS, TRANSITIONS, EMPHASES, IDLES, EXITS, SPEEDS, DELAYS, STILL, planMotion, playEnter, playEmphasis, playExit, playIdle, playDesign, playTransition, morphs, enterTime, emphasisTime, exitTime } from './motion.js';
 import { searchStickers } from './stickers.js';
@@ -32,7 +32,8 @@ import { parseYouTube, ytStart, ytTime, ytWatch, ytEmbed } from './youtube.js';
 import { ACCEPT_IMAGES, PHOTO_EDGE, readPixels, canvasToPng, shrinkImage } from './images.js';
 import { fontReady } from './fonts.js';
 import { TOLERANCE, colorAlpha, prepareAlpha, finishCutout, resizeMask, plainBorder } from './cutout.js';
-import { anchorResizedItem, resizeItemFromHandle } from './resize.js';
+import { anchorResizedItem, resizeItemFromHandle, frameOf, setFrame, keepsRatio, handleAxes } from './resize.js';
+import { guideField, guideMarks, snapMove, snapReach, snapResize, visualBox, unionBox, shiftBox } from './guides.js';
 import {cleanPalettes,updatePalettes} from './palettes.js';
 import { effectPicker } from './effect-picker.js';
 import { clueAnswer } from './clue-card.js';
@@ -103,18 +104,19 @@ const BLOB_CACHE = 12;         // 이번에 올린 사진의 파일 내용을 �
  *   - lockedBy(item): 그 요소를 다른 사람이 고르고 있으면 그 사람의 이름을, 아니면 ''를 돌려준다. 이름이 오면 그 요소를 고를 수 없다(함께 꾸밀 때).
  *   - inspector: 선택 속성 제목을 보이고 실행 취소/다시 실행을 historyTools로 분리한다. 기본값 false로 기존 모듈 배치를 유지한다.
  *   - onToolOpen/onToolClose: 호스트의 도구 칸 열기/닫기. onInsert는 새 조각을 넣은 뒤 작은 화면에서 칸을 접는 데 쓴다.
+ *     onShowCanvas: 효과를 미리 보기 전에 장이 보이게 한다(없으면 도구 칸을 닫는다).
  *   함께 꾸밀 때 쓰는 것: merge(design, patch) — 다른 사람이 바꾼 것을 끼워 넣는다 · idle() — 지금 끼워 넣어도 되는지 · markOthers(list) — 다른 사람이 고른 요소에 테두리
  */
 export function createEditor({
   design = null, onChange = () => {}, uploadImage = null, loadImageBlob = null, fonts = fontList, notify = toast, onAspect = () => {},
   uploads = null, usedElsewhere = null, onRemoveUpload = null, onMotionAll = null, motionSets = null, slideFlow = null, onPhotoStudy = null, canPaste = () => true,
   documentImport = null, colorPalettes = null,
-  inspector = false, onToolOpen = null, onToolClose = null, onInsert = null,
+  inspector = false, onToolOpen = null, onToolClose = null, onShowCanvas = onToolClose, onInsert = null,
   saveVideo = null, createCamera = null, videoLimits = null, videoNote = '', videoHint = '',
   onSelect = null, lockedBy = null, slideMenu = null, outline = null,
   // 되돌리기를 프로젝트가 맡을 때(여러 장에 걸친 기록): onRemember() 는 기록이 하나 쌓일 때마다, hostHistory 는 { undo, redo, canUndo, canRedo }.
   // 주지 않으면 지금처럼 이 장의 기록만으로 되돌린다.
-  onRemember = null, hostHistory = null,
+  onRemember = null, onUnremember = null, hostHistory = null,
 } = {}) {
   let card = null;            // 지금 꾸미는 디자인(card.items 를 새 목록으로, card.bg 를 새 값으로 바꿔 끼운다)
   let palettes;try{palettes=cleanPalettes(colorPalettes?.read());}catch{palettes=cleanPalettes();}
@@ -135,11 +137,11 @@ export function createEditor({
       else{pop=cur()?'color':'pagebg';renderBar();const input=popBox.querySelector('input[type=color]');try{input?.showPicker?input.showPicker():input?.click();}catch{input?.click();}}
       return;
     }
-    const job={card,sel:cur(),controller:new AbortController()};sampling=job;
+    const job={card,sel:cur(),many:many.join(),controller:new AbortController()};sampling=job;
     try{
       // Invoke open directly from the user gesture; do not await anything first.
       const result=await new globalThis.EyeDropper().open({signal:job.controller.signal});
-      if(sampling!==job||card!==job.card||cur()!==job.sel||many.length)return;
+      if(sampling!==job||card!==job.card||cur()!==job.sel||many.join()!==job.many)return;
       if(!/^#[0-9a-f]{6}$/i.test(result.sRGBHex))return;
       paletteAction({type:'add',color:result.sRGBHex});onPick(result.sRGBHex.toLowerCase());renderBar();renderPanel();
       notify(`색을 적용하고 팔레트 ${palettes.active+1}에 담았어요.`);
@@ -172,12 +174,14 @@ export function createEditor({
   let nodes = [];             // 카드 위의 요소들(card.items 와 같은 순서)
   let past = [];              // 실행 취소 기록
   let future = [];            // 다시 실행 기록
+  let lost = [];              // 마지막 기록을 남기며 지운 다시 실행 기록(그 일을 그만두면 돌려준다)
   let drag = null;
   let tab = 'layout';         // 옆 메뉴에서 열려 있는 칸
   const lastTool = new Map();
   let pop = null;             // 도구 막대 아래에 펼쳐진 칸: 'color' · 'bgc' · 'edge' · 'corner' · 'thick' · 'size' · 'op' · 'flip' · 'pos' · 'swap' · 'mask' · 'cut' · null
   let busy = false;           // 사진 올리는 중
   let cropJob = null;         // Preview only; Apply creates a single undo step.
+  let cropTap = null;         // 자르는 사진 밖을 누르고 있는 손가락
   let importingDocument = false;
   let uploadTab = 'photo';     // 내 자료의 종류는 같은 편집기를 다시 그려도 유지한다.
   let youtubeInput = null;
@@ -187,6 +191,7 @@ export function createEditor({
   // 글을 고치면서 고른 글자 구간 { i: 글상자 번호, s, e, text }. 도구 막대의 굵게 · 기울임 · 밑줄 · 글자 색은 이 구간에만 입힌다.
   // 도구 막대를 누르면 글 고치기가 먼저 끝나므로 구간을 따로 기억해 둔다. 카드의 다른 곳을 누르거나 다른 조각을 고르면 잊는다.
   let textRange = null;
+  let editTall = 0;           // 고치는 글상자의 지금 높이(holdTop 이 견준다)
   let typed = false;          // 이번에 고치기 시작한 뒤 기록을 남겼는지(처음 한 번만 남긴다)
   let cut = null;             // 배경 제거 작업(openCut 의 job): 방식(AI · 단색) · 막대 값 · 붓질 · 미리보기
   let armed = null;           // 한 번 눌러 둔 템플릿(이미 꾸민 카드에서는 한 번 더 눌러야 바뀐다)
@@ -213,14 +218,18 @@ export function createEditor({
 
   const guideV = el('div', { class: 'fe-guide v', hidden: true });
   const guideH = el('div', { class: 'fe-guide h', hidden: true });
+  // 다른 조각 · 장 가장자리에 맞은 선과 같은 간격 표시(guides.js). 장 가운데는 위의 두 선이 맡는다.
+  const guideBox = el('div', { class: 'fe-guides', 'aria-hidden': 'true' });
   const handle = (h, cls, label, pic = null) => el('span', { class: `fe-h fe-${cls}`, dataset: { h, ...(h === 'scale' ? { corner: cls.split(' ').at(-1) } : {}) }, title: label }, pic);
   const hWide = handle('wide', 'wide', '너비 바꾸기 · 왼쪽 변 고정 · Ctrl: 가운데 기준');
   const hTall = handle('tall', 'tall', '높이 바꾸기 · 위쪽 변 고정 · Ctrl: 가운데 기준');
+  const hLeft = handle('left', 'left', '너비 바꾸기 · 오른쪽 변 고정 · Ctrl: 가운데 기준');
+  const hTop = handle('top', 'top', '높이 바꾸기 · 아래쪽 변 고정 · Ctrl: 가운데 기준');
   const resizeHint = '가로·세로 바꾸기 · Shift: 비율 유지 · Ctrl: 가운데 기준';
   // 손잡이의 차례: 변의 손잡이를 먼저, 모서리의 손잡이를 나중에 둔다(작은 요소에서 닿는 자리가 겹치면 모서리가 위에 온다).
   const selBox = el('div', { class: 'fe-sel', hidden: true },
     handle('rot', 'rot', '돌리기', icon('upright')),
-    hWide, hTall,
+    hLeft, hTop, hWide, hTall,
     handle('scale', 'scale nw', resizeHint), handle('scale', 'scale ne', resizeHint),
     handle('scale', 'scale sw', resizeHint), handle('scale', 'scale se', resizeHint),
     el('span', { class: 'fe-lockmark', 'aria-hidden': 'true' }, icon('lock')));
@@ -253,7 +262,7 @@ export function createEditor({
       class: `fe-grow ${dir}`, type: 'button', dataset: { grow: dir }, title: `${name}에 이어서 하나 더`, 'aria-label': `${name}에 이어서 하나 더 놓고 화살표로 잇기`,
       onClick: (e) => { e.stopPropagation(); grow(dir); },
     }, icon('plus'))));
-  const overlay = el('div', { class: 'fe-overlay' }, othersBox, manyBox, guideV, guideH, selBox, linkTarget, linkKnob, ...linkEndKnobs, groupBox, growBox, marquee, sceneFlag);
+  const overlay = el('div', { class: 'fe-overlay' }, othersBox, manyBox, guideV, guideH, guideBox, selBox, linkTarget, linkKnob, ...linkEndKnobs, groupBox, growBox, marquee, sceneFlag);
   const cropLayer = el('div', {class:'fe-crop-layer',hidden:true});
   // 잇기 안내(꾸미기 칸의 "연결선" · 한 조각을 고른 뒤 "선 잇기"): 지금 누를 조각과 그만두기 단추.
   const linkHint = el('div', { class: 'fe-link-hint', role: 'status', hidden: true });
@@ -365,6 +374,7 @@ export function createEditor({
   function remember() {
     past.push(snap());
     if (past.length > HISTORY) past.shift();
+    lost = future;
     future = [];
     onRemember?.();
     markHistory();
@@ -425,10 +435,92 @@ export function createEditor({
   // 끄는 도중에 목록이 바뀌면(사진이 다 올라왔거나, 되돌리기·지우기 키를 눌렀거나) 끌기를 그만둔다.
   function stopDrag() {
     drag = null;
-    guideV.hidden = true;
-    guideH.hidden = true;
+    showGuides(null);
+    stage.classList.remove('fe-moving', 'fe-sizing');
     marquee.hidden = true;
     linkTarget.hidden = true;
+  }
+
+  // 끌던 것을 처음 자리로 되돌리고 그만둔다(두 손가락 확대로 바뀐 때). 옮기다 남긴 되돌리기 기록도 지운다.
+  function cancelGesture() {
+    stopPress();
+    cropTap = null;
+    cropJob?.cancelDrag?.();
+    if (!drag) return;
+    const { moved, mode, from, idx } = drag;
+    stopDrag();
+    if (moved && mode !== 'marquee') {
+      if (idx) putMany(new Map(idx.map((i, n) => [i, from[n]]))); else put(from, { rebuild: true });
+      past.pop();
+      future = lost;
+      onUnremember?.();
+      markHistory();
+      onChange();                                    // 끄는 사이에 저장된 중간 자리가 남지 않게 처음 자리로 다시 저장한다
+    }
+    renderUi();
+  }
+
+  // ---------- 맞춤선 ----------
+  // 조각이 놓인 크기(px, 돌리기 전). 화면에서 움직이는 중인 글자 효과에 흔들리지 않게 그린 상자가 아니라 배치된 크기를 읽는다.
+  function sizeNow(i, rect) {
+    const it = items()[i], style = it.t !== 'emoji' && Number.isFinite(it.w) && Number.isFinite(it.h) ? null : getComputedStyle(nodes[i]);
+    const px = (v, base, css, fallback) => (style ? parseFloat(css) || fallback : v / 100 * base);
+    return { w: px(it.w, rect.width, style?.width, nodes[i].offsetWidth), h: px(it.h, rect.height, style?.height, nodes[i].offsetHeight) };
+  }
+  // 조각의 지금 높이(장의 높이를 100 으로, 돌리기 전)
+  const tallOf = (i) => (nodes[i] ? nodes[i].offsetHeight / (cardEl.offsetHeight || 1) * 100 : 0);
+  /**
+   * 장보다 긴 글상자는 글 · 글자 크기 · 너비가 바뀌어 높이가 달라져도 위쪽이 그대로 있게 한다. 가운데를 지키면 글의 처음이 장 밖으로 밀리고,
+   * 글을 덜어 내면 상자가 장 밖으로 사라진다. before: 바뀌기 전의 높이(tallOf). 옮겼으면 true.
+   */
+  function holdTop(i, before, long = items()[i]?.long) {
+    const it = items()[i], after = tallOf(i);
+    if (it?.t !== 'text' || !long || it.rot || !before || Math.max(before, after) <= 100 || Math.abs(after - before) < 0.01) return false;
+    const list = items().slice();
+    list[i] = cleanItem({ ...it, y: it.y + (after - before) / 2 }, { keepSpaces: true });
+    placeItem(nodes[i], list[i]);
+    card.items = list;
+    return true;
+  }
+  const boxNow = (i, rect) => visualBox({ x: items()[i].x, y: items()[i].y, rot: items()[i].rot, ...sizeNow(i, rect) }, rect);
+  /** 끌기를 시작할 때 한 번: 맞춰 볼 조각들(움직이는 것 · 연결선 · 안 보이는 것은 빼고, 잠근 것은 넣고). */
+  function guideTargets(moving, rect) {
+    const boxes = [];
+    items().forEach((it, i) => {
+      if (moving.includes(i) || it.t === 'link' || it.op === 0 || !nodes[i] || !nodes[i].offsetWidth) return;
+      const q = boxNow(i, rect);
+      if (q.r > 0 && q.l < 100 && q.b > 0 && q.t < 100) boxes.push(q);       // 장 밖에 있는 것은 보이지 않는다
+    });
+    return guideField(boxes);
+  }
+  // 포인터의 자리를 장의 % 로. 끄는 도중에 장이 확대되거나 옮겨져도 잡은 곳이 어긋나지 않는다.
+  const spotOf = (e, rect) => [(e.clientX - rect.left) / (rect.width || 1) * 100, (e.clientY - rect.top) / (rect.height || 1) * 100];
+  /** 맞은 선과 간격을 그린다(없으면 지운다). */
+  function showGuides(marks) {
+    const lines = marks?.lines || [], center = (axis) => lines.some((l) => l.axis === axis && l.page === 'center');
+    guideV.hidden = !center('x');
+    guideH.hidden = !center('y');
+    const bar = (cls, axis, at, from, to) => {
+      const n = el('div', { class: `${cls} ${axis === 'x' ? 'v' : 'h'}` });
+      Object.assign(n.style, axis === 'x' ? { left: `${at}%`, top: `${from}%`, height: `${to - from}%` } : { top: `${at}%`, left: `${from}%`, width: `${to - from}%` });
+      return n;
+    };
+    // 간격 표시는 두 조각 사이를 가로질러 놓인다: 가로 간격(x)은 가로 막대.
+    const made = [...lines.filter((l) => l.page !== 'center').map((l) => bar('fe-line', l.axis, l.at, l.from, l.to)),
+      ...(marks?.gaps || []).map((g) => bar('fe-gap', g.axis === 'x' ? 'y' : 'x', g.at, g.from, g.to))];
+    if (made.length || guideBox.firstChild) guideBox.replaceChildren(...made);
+  }
+  // 옮긴 자리가 붙을 곳이 있으면 그만큼 더 민 거리(%). shift 는 끈 거리, limit 는 실제로 옮겨지는 거리로 줄이는 함수.
+  function snapShift(shift, rect, alt, limit) {
+    drag.box ||= unionBox((drag.idx || [sel]).filter((i) => nodes[i] && items()[i].t !== 'link').map((i) => boxNow(i, rect)));   // 아직 옮기기 전의 자리
+    if (alt || !drag.box) { drag.hold = null; showGuides(null); return shift; }
+    drag.field ||= guideTargets(drag.idx || [sel], rect);
+    stage.classList.add('fe-moving');           // 맞춤선과 간격 표시가 손잡이 · + 단추에 가리지 않게
+    const snap = snapMove(shiftBox(drag.box, ...shift), drag.field, snapReach(rect), drag.hold);
+    drag.hold = snap.hold;
+    const next = limit(shift[0] + snap.dx, shift[1] + snap.dy);
+    showGuides(guideMarks(shiftBox(drag.box, ...next), drag.field, snapReach(rect, 0.35)));
+    return next;
   }
 
   // ---------- 카드(꾸미기 판) ----------
@@ -955,6 +1047,7 @@ export function createEditor({
       k.hidden = !endsAt;
       if (endsAt) { k.style.left = `${endsAt[n][0]}%`; k.style.top = `${endsAt[n][1]}%`; }
     });
+    syncFrame();
     selBox.hidden = !it || !node || !!cropJob || it.t === 'link';
     if (selBox.hidden) return;
     selBox.style.left = `${it.x}%`;
@@ -972,6 +1065,8 @@ export function createEditor({
     selBox.classList.toggle('locked', it.lock);
     hWide.hidden = it.t === 'emoji' || it.t === 'math' || tiny;      // 수식은 비율 그대로 키우고 줄인다(모서리)
     hTall.hidden = it.t === 'emoji' || it.t === 'math' || (it.t === 'text' && !Number.isFinite(it.h)) || tiny;
+    hLeft.hidden = hWide.hidden;
+    hTop.hidden = hTall.hidden;
     const hint = it.t === 'emoji' ? '이모지 크기 바꾸기 · 모양 비율 유지 · Ctrl: 가운데 기준'
       : it.t === 'text' && !Number.isFinite(it.h) ? '글상자 너비 바꾸기 · Shift: 글자도 함께 확대 · Ctrl: 가운데 기준' : resizeHint;
     selBox.querySelectorAll('[data-h="scale"]').forEach(h => { h.title = hint; });
@@ -1115,6 +1210,7 @@ export function createEditor({
 
   function select(i) {
     if (i === sel && !many.length) return;
+    flushField();
     // 다른 사람이 고르고 있는 요소는 고르지 않는다(함께 꾸밀 때). 알리고, 빈 곳을 누른 것처럼 고르기를 푼다.
     const who = i >= 0 && lockedBy ? lockedBy(items()[i]) : '';
     if (who) {
@@ -1139,6 +1235,7 @@ export function createEditor({
     const pick = withGroups(list).filter(free).sort((a, b) => a - b);
     if (pick.length < 2) { select(pick.length ? pick[0] : -1); return; }
     if (pick.length === many.length && pick.every((i, k) => many[k] === i)) return;
+    flushField();
     endEdit();
     stopDrag();
     stopPreview();
@@ -1184,8 +1281,8 @@ export function createEditor({
   }
   // 여럿을 함께 옮긴다(가운데가 카드 밖으로 나가지 않게 거리를 줄인다).
   function shiftMany(from, idx, dx, dy) {
-    const [mx, my] = clampShift(from, dx, dy);
-    putMany(new Map(idx.map((i, k) => [i, moveItem(from[k], from[k].x + mx, from[k].y + my, { snap: false }).item])));
+    const talls = idx.map(tallOf), [mx, my] = clampShift(from, dx, dy, talls);
+    putMany(new Map(idx.map((i, k) => [i, moveItem(from[k], from[k].x + mx, from[k].y + my, { snap: false, tall: talls[k] }).item])));
   }
 
   // 한 번에 끝나는 바꾸기(색·글꼴·모양 등): 기록 → 바꾸기 → 알리기.
@@ -1199,8 +1296,10 @@ export function createEditor({
     if (merged.t === 'text' && merged.runs?.length) for (const [key, k] of RUN_KEYS) if (key in patch) merged = { ...merged, runs: dropRunKey(merged, k) };
     const next = cleanItem(merged, { keepSpaces: true });
     if (!next) return;
+    const tall = tallOf(sel);
     remember();
     put(next, { rebuild: true });
+    if (holdTop(sel, tall)) syncSel();
     if (!keepPop) pop = null;
     renderUi();
     onChange();
@@ -1292,6 +1391,7 @@ export function createEditor({
   function add(item, { edit = true, focus = true } = {}) {
     if (!item) return;
     if (items().length >= settings().maxItems) { notify(`카드 한 장에는 조각을 ${settings().maxItems}개까지 놓을 수 있어요.`); return; }
+    flushField();
     endEdit();
     // 같은 자리에 겹쳐 놓이지 않게 조금씩 비켜 놓는다.
     let n = 0;
@@ -1534,12 +1634,72 @@ export function createEditor({
     }
     if (!/\s/.test(one) && parseYouTube(one)) { addYouTube(one); return true; }
     if (/^https?:\/\/\S+$/i.test(one)) { addWebBox(one); return true; }
-    const draft = newText('글', { color: backgroundOf(card.bg).ink });
-    const limit = textLimit(draft);
-    if (value.trim().length > limit) notify(`글상자 하나에는 ${limit}자까지 넣을 수 있어요. 앞의 ${limit}자만 넣었어요.`, 4000);
-    const item = newText(clip(value.replace(/^\n+|\s+$/g, ''), limit), { color: backgroundOf(card.bg).ink, ...(value.length > 40 ? { size: 5, align: 'l' } : {}) });
-    add(at ? { ...item, x: at.x, y: at.y } : item, { edit: false });
+    pasteText(value.replace(/^\n+|\s+$/g, ''), at);
     return true;
+  }
+  const OVER_NOTE = '글을 모두 넣었지만 길어서 장 밖으로 넘쳐요. 여러 장에 나눠 담으면 보기 좋아요.';
+  // 글을 글상자로 놓는다. 보통 한도(120자)를 넘어도 한 상자에 다 넣고(roomyText), 장보다 길면 글자를 줄이거나(fitText) 나란히 여러 상자로 나눈다(fitColumns).
+  // 버리는 글은 없다: 한 상자에도 나란히도 담을 수 없으면 하나도 넣지 않고 알린다(복사한 글은 클립보드에 그대로 있다).
+  function pasteText(text, at) {
+    const room = settings().maxItems - items().length;
+    if (room < 1) { notify(`카드 한 장에는 조각을 ${settings().maxItems}개까지 놓을 수 있어요. 복사한 글은 그대로 남아 있어요.`); return; }
+    const base = { color: backgroundOf(card.bg).ink, ...(text.length > 40 ? { size: 5, align: 'l' } : {}) };
+    const one = text.length <= longTextLimit() ? fitText(newText(text, roomyText(base, text))) : null;
+    const columns = !one || one.over ? fitColumns(text, base, Math.min(room, 5)) : null;
+    if (columns) {
+      addMany(columns);
+      onInsert?.();
+      notify(`글이 길어 글상자 ${columns.length}개로 나눠 나란히 놓았어요.`, 5000);
+      return;
+    }
+    if (!one) { notify(`글이 ${text.length.toLocaleString()}자라 이 장에 다 놓을 수 없어 넣지 않았어요. 복사한 글은 그대로 있으니 나눠서 붙여 넣어 주세요.`, 6000); return; }
+    let item = one.item;
+    if (at) {
+      // 누른 자리에 놓되, 왼쪽부터 읽는 긴 글은 처음과 줄머리가 잘리지 않게 장 안으로 들인다.
+      const inside = (v, half) => Math.min(100 - half, Math.max(half, v));
+      item = text.length > 40 ? { ...item, x: inside(at.x, item.w / 2), y: one.tall > 92 ? item.y : inside(at.y, one.tall / 2) } : { ...item, x: at.x, y: at.y };
+    }
+    add(item, { edit: false });
+    if (one.over) notify(OVER_NOTE, 5000);
+  }
+  // 글상자를 그려 보고 잰 높이(장의 높이를 100 으로): use(높이를 재는 함수(크기, 너비))
+  function measureText(item, use) {
+    const probe = itemView(item);
+    probe.style.visibility = 'hidden';
+    cardEl.append(probe);
+    try {
+      return use((size, w = item.w) => { probe.style.fontSize = `${size}cqw`; probe.style.width = `${w}%`; return probe.offsetHeight / (cardEl.offsetHeight || 1) * 100; });
+    } finally { probe.remove(); }
+  }
+  // 줄여도 읽을 만한 가장 작은 글자(보통 글상자는 제 한도까지)
+  const smallest = (...list) => Math.max(2, ...list.map((item) => sizeRange(item).min));
+  // 긴 글이 장 안에 들어오게 글자를 줄인다. 그래도 넘치면(over) 글의 처음이 보이게 위에서부터 놓는다. tall: 놓은 뒤의 높이.
+  function fitText(item) {
+    return measureText(item, (tall) => {
+      let { size, w } = item, h = tall(size);
+      while (h > 90 && size > smallest(item)) { size = Math.max(smallest(item), Math.round((size - 0.2) * 10) / 10); h = tall(size); }
+      if (h > 90 && w < 92) { w = 92; h = tall(size, w); }
+      return { item: { ...item, size, w, ...(w > item.w ? { x: 50 } : {}), ...(h > 92 ? { y: 4 + h / 2 } : {}) }, over: h > 100, tall: h };
+    });
+  }
+  // 줄이 많은 글을 2 ~ most 개의 상자에 나눠 왼쪽부터 나란히 놓는다. 글자 크기는 모두 같다. 그래도 장 안에 다 들어가지 않으면 null.
+  function fitColumns(text, base, most) {
+    const lines = text.split('\n');
+    for (let n = 2; n <= most; n++) {
+      // 목록은 줄 수가 고르게, 줄이 몇 없는 글은 글자 수가 고르게
+      const per = Math.ceil(lines.length / n);
+      const parts = per > 1 ? Array.from({ length: Math.ceil(lines.length / per) }, (_, k) => lines.slice(k * per, (k + 1) * per).join('\n'))
+        : splitText(text, Math.min(longTextLimit(), Math.ceil(text.length / n * 1.15)));
+      if (parts.length < 2 || parts.length > n || parts.some((part) => !part.trim() || part.length > longTextLimit())) continue;
+      const w = Math.floor((92 - (parts.length - 1) * 2) / parts.length * 10) / 10;
+      const list = parts.map((part, k) => newText(part, { ...roomyText(base, part), w, x: 4 + w / 2 + k * (w + 2) }));
+      const fits = (size) => list.every((item) => measureText(item, (tall) => tall(size)) <= 90);
+      let size = smallest(...list);
+      if (!fits(size)) continue;
+      while (size < base.size && fits(Math.round((size + 0.2) * 10) / 10)) size = Math.round((size + 0.2) * 10) / 10;
+      return list.map((item) => ({ ...item, size: Math.min(size, base.size), y: 5 + measureText(item, (tall) => tall(size)) / 2 }));
+    }
+    return null;
   }
   function clipCut() {
     if (!chosen().some((i) => !items()[i].lock)) return;
@@ -1591,7 +1751,7 @@ export function createEditor({
     const next = new Map();
     many.forEach((i, k) => {
       const it = items()[i];
-      const moved = moveItem(it, it.x + to[k].x - boxes[k].x, it.y + to[k].y - boxes[k].y, { snap: false }).item;
+      const moved = moveItem(it, it.x + to[k].x - boxes[k].x, it.y + to[k].y - boxes[k].y, { snap: false, tall: tallOf(i) }).item;
       if (moved.x !== it.x || moved.y !== it.y) next.set(i, moved);
     });
     if (!next.size) return;
@@ -1993,6 +2153,91 @@ export function createEditor({
     change({ x: to.x, y: to.y });
   }
 
+  // ---------- 숫자로 적는 자리와 크기(위치 칸) ----------
+  // Enter 나 다른 곳을 누르면 바뀐다. 위 · 아래 화살표는 1 씩(Shift 는 10, Alt 는 0.1). 한 번 바꿀 때마다 실행 취소 한 번이다.
+  // 도구 막대를 다시 그리지 않고 칸의 값만 고친다: Tab 으로 다음 칸에 갈 때 그 칸이 사라지지 않게.
+  const FRAME = [['x', '가로', '왼쪽 끝이 장의 왼쪽에서 떨어진 거리'], ['y', '세로', '위쪽 끝이 장의 위에서 떨어진 거리'], ['w', '너비', '장의 너비를 100 으로 본 크기'], ['h', '높이', '장의 높이를 100 으로 본 크기'], ['rot', '각도', '시계 방향으로 기운 각도']];
+  let frameInputs = null;       // 펼쳐 둔 숫자 칸들 { x, y, w, h, rot }(없으면 null)
+  let pendingField = null;      // 적다 만 숫자가 있으면 넣는 함수. 다른 조각을 고르기 바로 전에 부른다(칸이 사라지며 값이 없어지거나 새 조각에 들어가지 않게)
+  function flushField() { pendingField?.(); }
+  // 숫자 칸에서도 화면 크기를 바꾸는 글쇠(Ctrl+= · Ctrl+- · Ctrl+0)는 바깥(app/canvas-view.js)으로 보낸다.
+  const zoomKey = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && /^(Equal|Minus|Digit0|Numpad(Add|Subtract|0))$/.test(e.code);
+  const numberField = () => { const n = document.activeElement; return n?.matches?.('.fe-frame-input, .fe-size-exact') && bar.contains(n) ? n : null; };
+  // 숫자를 적는 중이면 다 적을 때까지(길어도 8초) 기다린다. 뒤늦게 다 올라온 사진이 칸을 없애 적던 값이 사라지지 않게.
+  async function fieldDone() { for (let i = 0; i < 40; i++) { const n = numberField(); if (!n || n.value === n.dataset.shown) return; await new Promise((done) => setTimeout(done, 200)); } }
+  const sizePct = (rect = stage.getBoundingClientRect()) => { const q = sizeNow(sel, rect); return { w: q.w / (rect.width || 1) * 100, h: q.h / (rect.height || 1) * 100 }; };
+  const frameNow = () => frameOf(cur(), sizePct());
+  function putFrame(key, value, { record = true } = {}) {
+    const it = cur();
+    if (!it || it.lock || !nodes[sel]) return;
+    const next = setFrame(it, key, value, sizePct(), (sized) => {
+      // 너비가 바뀌면 글이 다시 줄바꿈된다: 새 크기로 놓아 보고 잰다(아래에서 바로 제자리에 다시 놓는다).
+      const list = items();
+      placeItem(nodes[sel], sized);
+      card.items = list.map((k, i) => (i === sel ? sized : k));
+      const size = sizePct();
+      card.items = list;
+      return size;
+    });
+    if (JSON.stringify(next) === JSON.stringify(it)) { placeItem(nodes[sel], it); syncFrame(true); return; }
+    endEdit();
+    stopDrag();
+    if (record) remember();
+    put(next);
+    syncFrame(true);
+    onChange();
+  }
+  // 칸의 값을 지금 조각에 맞춘다(끌거나 화살표로 옮길 때도). 고치는 중인 칸은 그대로 둔다(all 이면 그것도 맞춘다).
+  function syncFrame(all = false) {
+    if (!frameInputs) return;
+    if (pop !== 'pos' || !cur() || !nodes[sel] || !frameInputs.x.isConnected) { if (!frameInputs.x.isConnected) frameInputs = null; return; }
+    const f = frameNow();
+    for (const [key] of FRAME) {
+      const input = frameInputs[key];
+      if (!all && input === document.activeElement && input.value !== input.dataset.shown) continue;
+      input.value = input.dataset.shown = String(f[key]);
+    }
+  }
+  function frameFields(it) {
+    if (it.t === 'link') return [];
+    const f = frameNow(), mine = sel, saves = [];
+    frameInputs = {};
+    pendingField = () => { for (const save of saves) save(); };
+    const field = ([key, name, title]) => {
+      const off = key === 'h' && f.autoHeight, unit = key === 'rot' ? '°' : '%';
+      const input = frameInputs[key] = el('input', { class: 'fe-frame-input', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: String(f[key]), disabled: off, dataset: { frame: key, shown: String(f[key]) },
+        'aria-label': `${name} (${unit === '%' ? '퍼센트' : '도'})`, title: off ? '글에 맞춰 높이가 정해져요' : title });
+      const commit = (value, opts) => { if (Number.isFinite(value)) putFrame(key, value, opts); else input.value = input.dataset.shown; };
+      const typedValue = () => (input.value.trim() === '' ? NaN : Number(input.value.trim().replace(',', '.').replace(/[%°]$/, '')));
+      const save = () => { if (input.value !== input.dataset.shown && sel === mine && frameInputs?.[key] === input) commit(typedValue()); };
+      saves.push(save);
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('blur', save);
+      input.addEventListener('keydown', (e) => {
+        if (zoomKey(e)) return;
+        e.stopPropagation();
+        if (e.isComposing) return;
+        if (e.key === 'Enter') { e.preventDefault(); save(); input.select(); }
+        else if (e.key === 'Escape') { e.preventDefault(); input.value = input.dataset.shown; focusStage(); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const now = typedValue(), step = (e.shiftKey ? 10 : e.altKey && key !== 'rot' ? 0.1 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+          commit(Math.round(((Number.isFinite(now) ? now : Number(input.dataset.shown)) + step) * 10) / 10, { record: !e.repeat });   // 누르고 있으면 한 번으로 되돌린다
+          input.select();
+        } else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY') && input.value === input.dataset.shown) {
+          e.preventDefault();                       // 고치는 중인 글자가 없으면 편집기의 되돌리기
+          if (e.code === 'KeyY' || e.shiftKey) redo(); else undo();
+        }
+      });
+      return el('label', { class: 'fe-frame-field' }, el('span', { text: name }), input, el('i', { text: unit, 'aria-hidden': 'true' }));
+    };
+    return [
+      el('div', { class: 'fe-poshead', text: '자리와 크기' }),
+      el('div', { class: 'fe-frame', role: 'group', 'aria-label': '자리와 크기를 숫자로 적기' }, ...FRAME.map(field)),
+      el('p', { class: 'fe-note', text: `장의 너비와 높이를 각각 100%로 본 값이에요.${f.autoHeight ? ' 글상자의 높이는 글에 맞춰 정해져요.' : keepsRatio(it) ? ' 너비와 높이는 비율을 지키며 함께 바뀌어요.' : ''}` }),
+    ];
+  }
+
   // ---------- 카드 위에서 바로 글 고치기 ----------
   function startEdit(selectAll = false) {
     const it = cur();
@@ -2000,6 +2245,7 @@ export function createEditor({
     if (!it || it.t !== 'text' || it.lock || !node || editing === sel) return;
     editing = sel;
     typed = false;
+    editTall = tallOf(sel);
     // Render-only punctuation spans must never trap the caret or an IME range.
     if (node.querySelector('.fi-text-flow')) node.textContent = it.text;
     try { node.contentEditable = 'plaintext-only'; } catch { /* 아래에서 다시 */ }
@@ -2039,22 +2285,26 @@ export function createEditor({
       const fresh = itemView(it);
       node.replaceWith(fresh);
       nodes[i] = fresh;
+      if (holdTop(i, editTall)) onChange();
     }
     syncSel();
     markEditing();
   }
-  cardEl.addEventListener('input', () => {
+  cardEl.addEventListener('input', (e) => {
     if (editing < 0) return;
     const node = nodes[editing];
     const it = items()[editing];
     if (!node || !it) return;
     if (!typed) { typed = true; remember(); }
     const text = node.innerText.replace(/ /g, ' ');
-    const limit = textLimit(it);
-    if (text.length > limit) notify(`글상자 하나에는 ${limit}자까지 쓸 수 있어요.`);
-    const list = items().slice();
-    list[editing] = cleanItem({ ...it, text, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
+    const limit = longTextLimit();
+    if (text.length > limit && e.isComposing) return;            // 한글을 짜 맞추는 중: 끝나면(compositionend) 넘친 만큼 덜어 내고 저장한다
+    if (text.length > limit) notify(`글상자 하나에는 ${limit.toLocaleString()}자까지 쓸 수 있어요. 더 쓴 글은 남지 않으니 새 글상자에 써 주세요.`, 5000);
+    const list = items().slice(), roomy = roomyText(it, text);
+    list[editing] = cleanItem({ ...roomy, text, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
     card.items = list;
+    holdTop(editing, editTall, it.long || list[editing].long);
+    editTall = tallOf(editing);
     if (textRange?.i === editing) textRange = { ...textRange, text: list[editing].text };
     syncSel();
     onChange();
@@ -2077,8 +2327,49 @@ export function createEditor({
   cardEl.addEventListener('paste', (e) => {
     if (editing < 0) return;
     e.preventDefault();
-    const text = clip(e.clipboardData?.getData('text/plain') || '', textLimit(cur()));
-    if (text) document.execCommand('insertText', false, text);
+    const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+    if (!text) return;
+    const room = longTextLimit() - typedLength();
+    // 넘치는 글을 잘라 넣지 않는다: 고치던 글도 복사한 글도 그대로 두고 알린다.
+    if (text.length > room) { notify(`글상자 하나에는 ${longTextLimit().toLocaleString()}자까지 들어가요. 복사한 글은 그대로 있으니 빈 곳을 누르고 붙여 넣으면 새 글상자로 들어가요.`, 6000); return; }
+    document.execCommand('insertText', false, text);
+    fitPasted();
+  });
+  // 고치던 글상자에 긴 글을 붙여 넣어 장보다 길어졌으면, 빈 곳에 붙일 때처럼 글자를 줄이고 글의 처음이 보이는 자리에 놓는다.
+  function fitPasted() {
+    const i = editing, it = items()[i];
+    if (i < 0 || !it?.long || Number.isFinite(it.h) || tallOf(i) <= 100) return;
+    const top = it.y - tallOf(i) / 2, fit = fitText(it), room = Math.max(4, 96 - fit.tall);
+    const list = items().slice();
+    list[i] = cleanItem({ ...fit.item, y: Math.min(room, Math.max(4, top)) + fit.tall / 2 }, { keepSpaces: true });
+    placeItem(nodes[i], list[i]);
+    card.items = list;
+    editTall = tallOf(i);
+    syncSel();
+    renderBar();
+    onChange();
+    notify(fit.over ? OVER_NOTE : '글이 길어 장 안에 들어가게 글자를 줄였어요.', 5000);
+  }
+  // 고치는 글의 길이에서 지금 골라 둔(바뀌어 없어질) 글자를 뺀 것
+  const typedLength = () => (nodes[editing]?.innerText.length || 0) - (window.getSelection()?.toString().length || 0);
+  cardEl.addEventListener('beforeinput', (e) => {
+    if (editing < 0 || e.isComposing || !/^insert/.test(e.inputType || '') || e.inputType === 'insertCompositionText') return;
+    if (typedLength() < longTextLimit()) return;
+    e.preventDefault();
+    notify(fullText(), 5000);
+  });
+  const fullText = () => `글상자 하나에는 ${longTextLimit().toLocaleString()}자까지 쓸 수 있어요. 이어서 쓸 글은 새 글상자에 써 주세요.`;
+  // 한글처럼 짜 맞추는 입력은 미리 막을 수 없다. 한 낱말이 끝날 때마다 한도를 넘은 만큼을 방금 쓴 자리에서 덜어 내, 화면과 저장된 글이 늘 같게 한다
+  // (글 가운데에 썼을 때 뒤쪽의 글이 잘려 나가지 않는다).
+  cardEl.addEventListener('compositionend', () => {
+    const node = nodes[editing], typed = window.getSelection();
+    if (editing < 0 || !node || !typed?.rangeCount || node.innerText.length <= longTextLimit()) return;
+    typed.collapseToEnd();
+    const length = () => String(typed).length;
+    let last = -1;
+    while (node.innerText.length - length() > longTextLimit() && length() !== last) { last = length(); typed.modify('extend', 'backward', 'character'); }
+    document.execCommand('delete');
+    notify(fullText(), 5000);
   });
   cardEl.addEventListener('drop', (e) => { if (editing >= 0) e.preventDefault(); });
 
@@ -2126,7 +2417,7 @@ export function createEditor({
   stage.addEventListener('pointerdown', (e) => {
     if (preview && e.target.closest?.('[data-effect-trigger]')) return;
     if (e.button > 0 || !card || drag) return;      // 끄는 중에 다른 손가락이 닿으면 모른 척한다
-    if(cropJob){e.preventDefault();applyCrop();return;}
+    if(cropJob){e.preventDefault();if(cropTap==null)applyCrop();return;}
     // 잇는 중: 조각을 누르면 시작 → 닿을 조각 차례로 고르고, 빈 곳을 누르면 그만둔다.
     if (linking) {
       if (e.target.closest?.('.fe-link-hint')) return;
@@ -2147,6 +2438,7 @@ export function createEditor({
     if (e.target.closest?.('.fe-empty-go, .fe-grow')) return;   // 빈 장의 빠른 시작 · 이어서 하나 더 단추는 그냥 누른다  // 빈 장의 빠른 시작 단추는 그냥 누른다(고르기 · 끌기를 시작하지 않는다)
     if (editing >= 0 && nodes[editing]?.contains(e.target)) return;   // 글을 고치는 중에는 글 안을 눌러 자리를 옮길 수 있게 둔다
     textRange = null;                               // 카드의 다른 곳을 누르면 고른 글자 구간은 잊는다
+    flushField();                                   // 적다 만 숫자를 먼저 넣는다(뒤늦게 들어가 막 시작한 끌기를 멈추지 않게)
     endEdit();
     stopPreview();                                  // 미리 보던 움직임은 끝낸다(숨겨 둔 요소가 있으면 다시 보인다)
     // 손가락·펜은 오른쪽 누르기가 없으니, 움직이지 않고 길게 누르고 있으면 메뉴를 연다.
@@ -2208,11 +2500,10 @@ export function createEditor({
     try { stage.setPointerCapture(e.pointerId); } catch { /* 잡지 못해도 계속한다 */ }
     const s = stage.getBoundingClientRect();
     const g = groupBox.getBoundingClientRect();
-    const ax = corner.includes('w') ? g.right : g.left;
-    const ay = corner.includes('n') ? g.bottom : g.top;
     drag = {
       mode: 'gscale', id: e.pointerId, px: e.clientX, py: e.clientY, idx: many.slice(), from: many.map((i) => items()[i]), moved: false,
-      rect: s, box: g, corner, ax, ay,
+      rect: s, from0: spotOf(e, s), corner,
+      g: { x: ((g.left + g.right) / 2 - s.left) / s.width * 100, y: ((g.top + g.bottom) / 2 - s.top) / s.height * 100, w: g.width / s.width * 100, h: g.height / s.height * 100 },
     };
   }
   // 여럿을 함께 옮기기 시작한다. tap: 끌지 않고 떼면 이것 하나만 고른다.
@@ -2221,7 +2512,7 @@ export function createEditor({
     endEdit();
     focusStage();
     try { stage.setPointerCapture(e.pointerId); } catch { /* 잡지 못해도 계속한다 */ }
-    drag = { mode: 'group', id: e.pointerId, rect: stage.getBoundingClientRect(), px: e.clientX, py: e.clientY, idx: many.slice(), from: many.map((i) => items()[i]), moved: false, tap };
+    drag = { mode: 'group', id: e.pointerId, from0: spotOf(e, stage.getBoundingClientRect()), px: e.clientX, py: e.clientY, idx: many.slice(), from: many.map((i) => items()[i]), moved: false, tap };
   }
   // 연결선의 끝을 끄는 중: 놓일 조각과 그 위의 붙는 곳을 찾아 선을 미리 그린다(잇는 다른 끝의 조각 · 빈 곳이면 처음 모양).
   function dragLinkEnd(e) {
@@ -2294,15 +2585,14 @@ export function createEditor({
     if (it.t === 'link' && mode !== 'bend' && mode !== 'label' && mode !== 'lend') return;  // 연결선은 끌어 옮기지 않는다(잇는 조각을 옮긴다). 가운데 손잡이 · 두 끝 · 선 위의 글만 끈다.
     try { stage.setPointerCapture(e.pointerId); } catch { /* 잡지 못해도 계속한다 */ }
     const rect = stage.getBoundingClientRect();
-    const cx = rect.left + rect.width * it.x / 100;
-    const cy = rect.top + rect.height * it.y / 100;
     // 넉넉한 선택 테두리 대신 실제 요소 크기를 기억한다. 잡은 자리에서
     // 움직인 만큼만 바꾸므로 작은 조각도 손잡이를 잡는 순간 튀지 않는다.
     const node = nodes[sel];
+    const size = node ? sizeNow(sel, rect) : { w: 1, h: 1 };       // 소수점까지: 정수로 잰 크기로 셈하면 고정한 변이 조금씩 밀린다
     drag = {
-      mode, id: e.pointerId, rect, from: it, moved: false,
-      px: e.clientX, py: e.clientY, cx, cy,
-      corner: corner || mode, width: node?.offsetWidth || 1, height: node?.offsetHeight || 1,
+      mode, id: e.pointerId, rect, stageWidth: rect.width, from: it, moved: false,
+      px: e.clientX, py: e.clientY,
+      from0: spotOf(e, rect), corner: corner || mode, width: size.w || 1, height: size.h || 1,
       knobShift: mode === 'bend' ? Number(linkKnob.dataset.shift) || 0 : 0,
     };
   }
@@ -2321,13 +2611,15 @@ export function createEditor({
         drag.moved = true;
         remember();
       }
-      const { box, rect, corner } = drag;
-      const dx = e.clientX - drag.px, dy = e.clientY - drag.py;
-      const k = Math.max(0.000001, 1 + (e.ctrlKey ? 2 : 1) * ((corner.includes('w') ? -1 : 1) * box.width * dx + (corner.includes('n') ? -1 : 1) * box.height * dy) / Math.max(1, box.width ** 2 + box.height ** 2));
-      const ax = e.ctrlKey ? box.left + box.width / 2 : drag.ax;
-      const ay = e.ctrlKey ? box.top + box.height / 2 : drag.ay;
-      const made = scaleItems(drag.from, k, (ax - rect.left) / rect.width * 100, (ay - rect.top) / rect.height * 100).items;
-      putMany(new Map(drag.idx.map((i, n) => [i, made[n]])));
+      const { corner, g } = drag, rect = stage.getBoundingClientRect(), side = handleAxes(corner);
+      const box = { ...g, w: g.w * rect.width / 100, h: g.h * rect.height / 100, handle: corner, proportional: true, centered: e.ctrlKey };
+      const { dx, dy } = snapPull(e, box, rect);
+      const k = Math.max(0.000001, 1 + (e.ctrlKey ? 2 : 1) * (side.x * box.w * dx + side.y * box.h * dy) / Math.max(1, box.w ** 2 + box.h ** 2));
+      const [ax, ay] = e.ctrlKey ? [g.x, g.y] : [g.x - side.x * g.w / 2, g.y - side.y * g.h / 2];
+      const made = scaleItems(drag.from, k, ax, ay);
+      putMany(new Map(drag.idx.map((i, n) => [i, made.items[n]])));
+      const mid = (at, c) => at + (c - at) * made.k;
+      if (drag.field && !e.altKey) markResize(visualBox({ x: mid(ax, g.x), y: mid(ay, g.y), w: box.w * made.k, h: box.h * made.k }, rect), box, rect);
       return;
     }
     if (drag.mode === 'group') {
@@ -2336,10 +2628,11 @@ export function createEditor({
         drag.moved = true;
         remember();
       }
-      shiftMany(drag.from, drag.idx, (e.clientX - drag.px) / drag.rect.width * 100, (e.clientY - drag.py) / drag.rect.height * 100);
+      const rect = stage.getBoundingClientRect(), spot = spotOf(e, rect);
+      shiftMany(drag.from, drag.idx, ...snapShift([spot[0] - drag.from0[0], spot[1] - drag.from0[1]], rect, e.altKey, (dx, dy) => clampShift(drag.from, dx, dy, drag.idx.map(tallOf))));
       return;
     }
-    const { mode, rect, from, cx, cy } = drag;
+    const { mode, from } = drag;
     if (from.lock) {
       // 잠근 것(배경으로 깐 사진 등)은 움직이지 않는다. 그 위에서 끌면 빈 곳에서처럼 네모로 고른다.
       if (mode === 'move' && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) >= 4) {
@@ -2355,6 +2648,7 @@ export function createEditor({
       drag.moved = true;
       remember();
     }
+    const rect = drag.rect = stage.getBoundingClientRect();     // 끄는 도중에 장이 확대되거나 밀려도 지금 크기로 셈한다
     let next = from;
     if (mode === 'label') {
       const labelAt = linkLabelT(from, [(e.clientX - rect.left) / rect.width * 100, (e.clientY - rect.top) / rect.height * 100], settings().aspect);
@@ -2369,18 +2663,24 @@ export function createEditor({
       return;
     }
     if (mode === 'move') {
-      const moved = moveItem(from,
-        from.x + (e.clientX - drag.px) / rect.width * 100,
-        from.y + (e.clientY - drag.py) / rect.height * 100, { snap: !e.altKey });
-      next = moved.item;
-      guideV.hidden = !moved.guides.v;
-      guideH.hidden = !moved.guides.h;
+      const spot = spotOf(e, rect);
+      const [dx, dy] = snapShift([spot[0] - drag.from0[0], spot[1] - drag.from0[1]], rect, e.altKey, (x, y) => {
+        const to = moveItem(from, from.x + x, from.y + y, { snap: false, tall: tallOf(sel) }).item;
+        return [to.x - from.x, to.y - from.y];
+      });
+      next = moveItem(from, from.x + dx, from.y + dy, { snap: false, tall: tallOf(sel) }).item;
     } else if (mode === 'rot') {
+      const cx = rect.left + rect.width * from.x / 100, cy = rect.top + rect.height * from.y / 100;
       next = rotateItem(from, Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI + 90);
     } else {
+      const zoom = rect.width / (drag.stageWidth || rect.width);
+      const pull = snapPull(e, {
+        x: from.x, y: from.y, w: drag.width * zoom, h: drag.height * zoom, rot: from.rot, handle: drag.corner,
+        proportional: e.shiftKey || from.t === 'emoji', centered: e.ctrlKey, fixedHeight: from.t === 'text' && !Number.isFinite(from.h),
+      }, rect);
       const box = {
-        width: drag.width, height: drag.height, stageWidth: rect.width, stageHeight: rect.height,
-        handle: drag.corner, dx: e.clientX - drag.px, dy: e.clientY - drag.py,
+        width: drag.width * zoom, height: drag.height * zoom, stageWidth: rect.width, stageHeight: rect.height,
+        handle: drag.corner, dx: pull.dx, dy: pull.dy,
         proportional: e.shiftKey, centered: e.ctrlKey,
       };
       next = resizeItemFromHandle(from, box);
@@ -2389,10 +2689,34 @@ export function createEditor({
       const node = nodes[sel];
       placeItem(node, next);
       next = anchorResizedItem(from, next, { ...box, afterWidth: node.offsetWidth, afterHeight: node.offsetHeight });
-      if (next.x < 0 || next.x > 100 || next.y < 0 || next.y > 100) next = items()[sel];
+      const tall = tallOf(sel), was = box.height / rect.height * 100;
+      // 장보다 긴 글상자: 너비를 바꿔 줄 수가 달라져도 글의 처음이 있던 자리에 남는다.
+      if (from.long && !from.rot && !e.ctrlKey && !e.shiftKey && !Number.isFinite(from.h) && Math.max(tall, was) > 100) next = { ...next, y: from.y + (tall - was) / 2 };
+      const [lo, hi] = placeRange(next, tall);
+      if (next.x < 0 || next.x > 100 || next.y < lo || next.y > hi) next = items()[sel];
+      put(next);
+      if (drag?.field && !e.altKey) markResize(boxNow(sel, rect), { ...box, rot: from.rot, fixedHeight: from.t === 'text' && !Number.isFinite(from.h) && !e.shiftKey }, rect);
+      return;
     }
     put(next);
   });
+  // 크기를 바꾸며 끈 거리(px)를 붙을 자리에 맞춰 고친다(Alt 를 누르고 있으면 그대로).
+  function snapPull(e, box, rect) {
+    const spot = spotOf(e, rect), dx = (spot[0] - drag.from0[0]) * rect.width / 100, dy = (spot[1] - drag.from0[1]) * rect.height / 100;
+    if (e.altKey) { drag.hold = null; showGuides(null); return { dx, dy }; }
+    drag.field ||= guideTargets(drag.idx || [sel], rect);
+    stage.classList.add('fe-sizing');
+    const snap = snapResize(box, rect, dx, dy, drag.field, snapReach(rect), drag.hold);
+    drag.hold = snap.hold;
+    return snap;
+  }
+  // 바꾼 크기에서 잡은 쪽 변이 맞은 곳을 그린다. 보통 조각의 크기는 0.1% 단위로 적히므로 그 반올림만큼은 맞은 것으로 본다.
+  function markResize(now, { handle, rot = 0, fixedHeight = false }, rect) {
+    const own = handleAxes(handle), a = rot * Math.PI / 180, y = fixedHeight ? 0 : own.y;
+    const to = { x: own.x * Math.cos(a) - y * Math.sin(a), y: own.x * Math.sin(a) + y * Math.cos(a) };
+    const edge = (axis) => (Math.abs(to[axis]) < 0.02 ? null : to[axis] > 0 ? 'hi' : 'lo'), near = snapReach(rect, 0.35);
+    showGuides(guideMarks(now, drag.field, { x: near.x + 0.06, y: near.y + 0.06 }, { x: edge('x'), y: edge('y') }));
+  }
   const end = (e) => {
     if (press && e.pointerId === press.id) stopPress();
     if (!drag || e.pointerId !== drag.id) return;
@@ -2492,6 +2816,7 @@ export function createEditor({
       else if (mod && key === 'KeyX') { e.preventDefault(); clipCut(); }
       else if (mod && key === 'KeyD') { e.preventDefault(); copyMany(); }
       else if (mod && key === 'KeyG') { e.preventDefault(); if (e.shiftKey) ungroupMany(); else groupMany(); }
+      else if (mod && key === 'KeyB' && lookNow('bold').count) { e.preventDefault(); const bold = lookNow('bold'); dressMany('bold', bold.mixed || !bold.value); }
       else if (arrows[e.key]) {
         e.preventDefault();
         const rect = stage.getBoundingClientRect(), step = e.shiftKey ? 10 : 1;
@@ -2514,7 +2839,7 @@ export function createEditor({
     else if (arrows[e.key]) {
       e.preventDefault();
       remember();
-      put(moveItem(it, it.x + arrows[e.key][0], it.y + arrows[e.key][1], { snap: false }).item);
+      put(moveItem(it, it.x + arrows[e.key][0], it.y + arrows[e.key][1], { snap: false, tall: tallOf(sel) }).item);
       onChange();
     } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
     else if (e.key === 'Escape') select(-1);
@@ -2624,7 +2949,9 @@ export function createEditor({
     await addPhotoFiles(picked);
   }
   // 그림 파일을 사진 조각으로(파일 고르기 · 붙여넣기). 올린 파일 목록을 쓰면 목록에도 넣는다.
-  async function addPhotoFiles(picked) {
+  // at({ x, y } %)을 주면 그 자리부터 조금씩 비켜 놓는다(장에 끌어다 놓기: dropPhotos).
+  async function addPhotoFiles(picked, at = null) {
+    if (at && busy) notify('앞의 그림을 넣는 중이에요. 다 들어간 뒤에 다시 놓아 주세요.', 4000);
     if (!picked.length || busy || !card) return;
     const keep = libraryOn();
     const target = card;
@@ -2633,6 +2960,12 @@ export function createEditor({
     let failed = 0;        // 올리지 못한 파일 수
     let full = false;      // 목록이 꽉 차서 남은 파일을 올리지 않았다
     let listed = 0;        // 카드에 사진이 꽉 차서 목록에만 넣은 파일 수
+    let away = 0;          // 넣는 사이에 다른 장으로 옮겨서 목록에만 넣은 파일 수
+    let nth = 0;           // 놓은 자리(at)에 몇 장째 놓는지
+    const steps = at ? Math.max(1, Math.min(picked.length, settings().maxPhotos - photosHere()) - 1) : 0;
+    // 오른쪽 아래로 비켜 놓되, 다 놓기 전에 장 끝(5~95%)에 닿으면 자리가 넓은 쪽으로, 그래도 모자라면 촘촘히 놓는다.
+    const step = (from, gap) => { const more = 95 - from, less = from - 5; return more >= gap * steps || more >= less ? Math.min(gap, Math.max(0, more) / steps) : -Math.min(gap, less / steps); };
+    const spot = () => { if (!at) return null; const n = nth++; return { x: at.x + step(at.x, 4) * n, y: at.y + step(at.y, 6) * n }; };
     // 목록을 쓰면 여러 장을 한꺼번에 고를 수 있다(차례로 올린다). 안 쓰면 한 장.
     for (const file of keep ? picked : picked.slice(0, 1)) {
       if (keep && keepUploads().length >= settings().maxUploads) { full = true; break; }
@@ -2642,17 +2975,18 @@ export function createEditor({
         const photo = newPhoto({ ...img, ratio: made.ratio });
         if (!photo) throw new Error('올린 사진의 주소를 쓸 수 없어요(configure 의 cleanImage 가 받지 않는 주소)');
         if (keep && !library.some(sameUrl(photo.url))) library.push(photo.path ? { url: photo.url, path: photo.path } : { url: photo.url });
+        await fieldDone();
         // 카드에 자리가 있으면 바로 놓는다. 사진이 꽉 찬 카드라면 목록에만 둔다(올린 것은 남는다).
         if (card === target) {
           if (!keep || photosHere() < settings().maxPhotos) {
             // The photo may finish while a user is choosing a material tab or
             // entering a video URL. Preserve that newer keyboard task.
             const focused = document.activeElement;
-            const keepUploadFocus = panel.contains(focused) && (focused === youtubeInput || !!focused?.dataset.uploadTab);
-            add(photo, { focus: !keepUploadFocus });
+            const keepUploadFocus = !!numberField() || (panel.contains(focused) && (focused === youtubeInput || !!focused?.dataset.uploadTab));
+            add({ ...photo, ...spot() }, { focus: !keepUploadFocus });
           }
           else listed += 1;
-        }
+        } else away += 1;
       } catch (ex) {
         console.error(ex);
         failed += 1;
@@ -2664,6 +2998,7 @@ export function createEditor({
     if (failed) notify(picked.length > 1 ? `${failed}개는 올리지 못했어요. PNG나 JPG 그림 파일인지 확인하고 다시 해 봐요.` : '사진을 올리지 못했어요. PNG나 JPG 그림 파일인지 확인하고 다시 해 봐요.', 4000);
     else if (full) notify(`올린 파일은 ${settings().maxUploads}개까지 둘 수 있어요. 안 쓰는 파일을 지우고 다시 올려요.`, 4500);
     else if (listed) notify(`사진은 카드 한 장에 ${settings().maxPhotos}장까지라, 올린 파일 목록에만 넣었어요.`, 4500);
+    else if (at && away && card) notify(keep ? '넣는 사이에 장을 옮겨서 올린 파일 목록에만 넣었어요. 목록에서 누르면 지금 장에 들어가요.' : '넣는 사이에 장을 옮겨서 그림을 넣지 못했어요. 다시 놓아 주세요.', 5000);
   }
 
   // ---------- 배경 제거 ----------
@@ -2937,12 +3272,12 @@ export function createEditor({
     if (!card) { bar.replaceChildren(); popBox.hidden = true; return; }
     // 글자판으로 글꼴 목록이나 막대를 움직이던 중이면, 다시 그린 뒤에도 그 칸에 머물게 한다.
     const at = document.activeElement;
-    const back = toolbar.contains(at) ? (at.classList.contains('fe-font') ? '.fe-font' : at.type === 'range' ? '.fe-pop input[type=range]' : null) : null;
+    const back = toolbar.contains(at) ? (at.classList.contains('fe-font') ? '.fe-font' : at.classList.contains('fe-size-exact') ? '.fe-size-exact' : at.type === 'range' ? '.fe-pop input[type=range]' : null) : null;
     if (inspector) {
       const it = cur();
       const names = { text: '글', image: '사진', shape: '도형', emoji: '그래픽', art: '그림', link: '연결선', math: '수식', chart: '차트', web: '웹사이트', yt: '유튜브' };
       inspectorTitle.textContent = cropJob ? '사진 자르기' : many.length ? `${many.length}개 조각` : it ? names[it.t] || '선택한 조각' : '현재 장';
-      inspectorNote.textContent = it?.lock ? '잠긴 조각 · 잠금을 풀어 고쳐요' : many.length ? '함께 정렬하고 묶어 편집해요' : it ? '선택한 조각에 적용해요' : `${items().length}개 조각 · 장의 바탕을 꾸며요`;
+      inspectorNote.textContent = it?.lock ? '잠긴 조각 · 잠금을 풀어 고쳐요' : many.length ? '함께 꾸미고 정렬하고 묶어요' : it ? '선택한 조각에 적용해요' : `${items().length}개 조각 · 장의 바탕을 꾸며요`;
       historyTools.replaceChildren(
         tb(icon('undo'), undo, { title: '실행 취소 (Ctrl+Z)', name: '실행 취소', disabled: !!cropJob || !canUndo(), cls: 'icon undo' }),
         tb(icon('redo'), redo, { title: '다시 실행 (Ctrl+Y / Ctrl+Shift+Z)', name: '다시 실행', disabled: !!cropJob || !canRedo(), cls: 'icon redo' }));
@@ -2993,6 +3328,7 @@ export function createEditor({
   }
   function drawBar() {
     if(cropJob){drawCropBar();return;}
+    pendingField = null;
     const it = cur();
     const always = inspector ? [] : [
       tb(icon('undo'), undo, { title: '실행 취소 (Ctrl+Z)', name: '실행 취소', disabled: !canUndo(), cls: 'icon undo' }),
@@ -3001,8 +3337,11 @@ export function createEditor({
     ];
     if (many.length) {
       const group = (name, ...kids) => el('span', { class: 'fe-group', role: 'group', 'aria-label': name }, ...kids);
-      bar.replaceChildren(...always,
+      const looks = manyLooks();
+      bar.replaceChildren(...[...always,
         el('span', { class: 'fe-count', role: 'status' }, icon('selectAll'), `${many.length}개 고름`),
+        group('함께 꾸미기', ...looks),
+        el('span', { class: 'fe-sep' }),
         group('배치', pick('align', '정렬', 'malign', { title: '서로에게 맞춰 정렬하고 간격을 고르게' }),
           isGroup()
             ? tb(lab('ungroup', '그룹 해제'), ungroupMany, { title: '그룹 해제 (Ctrl+Shift+G)', name: '그룹 해제', cls: 'grouping' })
@@ -3014,7 +3353,7 @@ export function createEditor({
           tb(icon('duplicate'), copyMany, { title: '모두 복제 (Ctrl+D)', name: '모두 복제', cls: 'icon dup' }),
           tb(icon('lock'), lockMany, { title: '모두 잠금', name: '모두 잠금', cls: 'icon lock' })),
         el('span', { class: 'fe-sep' }),
-        tb(icon('trash'), remove, { title: `${many.length}개 삭제 (Delete)`, name: `${many.length}개 삭제`, cls: 'icon del' }));
+        tb(icon('trash'), remove, { title: `${many.length}개 삭제 (Delete)`, name: `${many.length}개 삭제`, cls: 'icon del' })].filter(Boolean));
       renderManyPop();
       return;
     }
@@ -3172,7 +3511,7 @@ export function createEditor({
       group('배치',
         it.t === 'text' || it.t === 'link' ? null : pick('resize', '크기', 'size', { title: '조각의 크기 (가로세로 비율은 그대로)' }),      // 텍스트는 − 숫자 + 로 바꾼다
         it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'link' ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
-        pick('layers', '위치', 'pos', { title: '겹치는 순서와 페이지 정렬' })),
+        pick('layers', '위치', 'pos', { title: '숫자로 적는 자리와 크기, 겹치는 순서, 페이지 정렬' })),
       el('span', { class: 'fe-sep' }),
       group('작업',
         // 한 조각을 고르면: 이 조각에서 다른 조각으로 화살표 잇기(누른 뒤 닿을 조각을 누른다)
@@ -3184,9 +3523,103 @@ export function createEditor({
     renderPop(it);
   }
 
-  // 여럿을 골랐을 때 펼치는 칸: 서로에게 맞춰 정렬 · 간격을 고르게 · 겹치는 순서.
+  // ---------- 여럿을 함께 꾸미기 ----------
+  // 고른 것 가운데 지금 꾸밀 수 있는 것(잠근 것과, 그사이 친구가 고른 것은 뺀다).
+  const dressable = () => many.filter(free);
+  /** 고른 것들의 꾸밈 하나(key)를 바꾼다. 그 값을 가진 것에만 입힌다(model.js 의 restyle). 바뀐 것이 있으면 true. record: 기록을 남길지(막대를 끄는 동안은 처음 한 번). */
+  function dressMany(key, value, { record = true, live = false } = {}) {
+    const list = items().slice(), changed = [];
+    for (const i of dressable()) { const next = restyle(list[i], key, value); if (next !== list[i]) { list[i] = next; changed.push(i); } }
+    if (!changed.length) { if (!live) renderBar(); return false; }
+    endEdit();
+    stopDrag();
+    if (record) remember();
+    card.items = list;
+    for (const i of changed) {
+      if (key === 'op') { placeItem(nodes[i], list[i]); continue; }
+      const node = itemView(list[i]), tall = tallOf(i);
+      nodes[i].replaceWith(node);
+      nodes[i] = node;
+      holdTop(i, tall);
+    }
+    if (key !== 'op') syncLook();
+    syncSel();
+    if (live) return true;
+    renderUi();
+    onChange();
+    keepKeys();
+    return true;
+  }
+  const lookNow = (key) => sharedLook(dressable().map((i) => items()[i]), key);
+  // 도구 막대의 단추들. 고른 것 가운데 하나라도 바꿀 수 있는 것만 보인다. 값이 서로 다르면 그렇다고 보여 준다.
+  function manyLooks() {
+    const [font, size, color, bold, align] = ['font', 'size', 'color', 'bold', 'align'].map(lookNow), out = [];
+    const only = (look, what) => (look.count < many.length ? `${what} ${look.count}개에 적용` : `고른 ${look.count}개에 적용`);
+    if (font.count) {
+      const choices = fonts(), known = choices.some((f) => f.id === font.value);
+      const pickFont = el('select', { class: 'fe-font', 'aria-label': '글꼴', title: `글꼴: ${only(font, '글')}`, onChange: () => { if (pickFont.value) dressMany('font', pickFont.value); } },
+        known ? null : el('option', { value: '', text: font.mixed ? '여러 글꼴' : `${font.value} (원본 글꼴)` }),
+        ...choices.map((f) => { const o = el('option', { value: f.id, text: f.name }), family = fontFamilyOf(f.id); if (family && fontReady(f.id)) o.style.fontFamily = `"${family}", sans-serif`; return o; }));
+      pickFont.value = known ? font.value : '';
+      let shown = size.mixed ? '' : String(Math.round(size.value * 10) / 10);
+      const mine = many.join(), exact = el('input', { class: 'fe-size-exact', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: shown, dataset: { shown }, placeholder: '여럿', 'aria-label': size.mixed ? '글자 크기 (지금은 서로 달라요)' : '글자 크기', title: `적은 크기로 모두 맞추기: ${only(size, '글')}` });
+      const save = () => {
+        const typed = exact.value.trim(), v = typed ? Number(typed.replace(',', '.')) : NaN;
+        if (typed === shown || many.join() !== mine) return;
+        if (!(v > 0)) { exact.value = shown; return; }
+        shown = typed;                                    // 막대를 다시 그리며 이 칸이 사라질 때 한 번 더 불리지 않게
+        dressMany('size', v);
+      };
+      pendingField = save;
+      exact.addEventListener('focus', () => exact.select());
+      exact.addEventListener('change', save);
+      exact.addEventListener('keydown', (e) => {
+        if (zoomKey(e)) return;
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); save(); }
+        else if (e.key === 'Escape') { e.preventDefault(); exact.value = shown; focusStage(); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const d = e.key === 'ArrowUp' ? 1 : -1; dressMany('size', (v) => v + d, { record: !e.repeat }); }
+        else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY') && exact.value === shown) { e.preventDefault(); if (e.code === 'KeyY' || e.shiftKey) redo(); else undo(); }
+      });
+      out.push(pickFont, el('span', { class: 'fe-size', role: 'group', 'aria-label': '글자 크기' },
+        tb(icon('minus'), () => dressMany('size', (v) => v - 1), { name: '글자 모두 작게', cls: 'icon smaller' }), exact,
+        tb(icon('plus'), () => dressMany('size', (v) => v + 1), { name: '글자 모두 크게', cls: 'icon bigger' })));
+    }
+    if (color.count) {
+      const ink = el('span', { class: `fe-ink dot${color.mixed ? ' mixed' : ''}` });
+      if (!color.mixed) ink.style.background = color.value;
+      out.push(tb([icon('palette'), el('span', { class: 'fe-lbl', text: '색' }), ink], () => toggle('mcolor'), { title: `색: ${color.mixed ? '지금은 서로 달라요' : '모두 같아요'} · ${only(color, '조각')}`, name: '함께 색 바꾸기', on: pop === 'mcolor', cls: 'has-pop color' }));
+    }
+    if (bold.count) {
+      const b = tb('B', () => dressMany('bold', bold.mixed || !bold.value), { on: !bold.mixed && !!bold.value, title: `굵게 (Ctrl+B): ${only(bold, '글')}`, name: '굵게', cls: 'icon b' });
+      if (bold.mixed) { b.setAttribute('aria-pressed', 'mixed'); b.classList.add('part'); }
+      out.push(b, el('span', { class: 'fe-aligns', role: 'group', 'aria-label': '글 정렬' }, ...['l', 'c', 'r'].map((v) =>
+        tb(icon(ALIGN_ICON[v]), () => dressMany('align', v), { on: !align.mixed && align.value === v, title: `글 ${ALIGN_NAME[v]} 정렬`, name: `글 ${ALIGN_NAME[v]} 정렬`, cls: 'icon' }))));
+    }
+    out.push(pick('opacity', '투명도', 'mop', { title: '투명도: 낮출수록 비쳐 보여요' }));
+    return out;
+  }
+  function manyOpacity() {
+    const look = lookNow('op'), at = look.mixed ? 100 : look.value;
+    let started = false;
+    const out = el('span', { class: 'fe-num', text: look.mixed ? '여럿' : `${at}%` });
+    const input = el('input', { type: 'range', min: String(OPACITY.min), max: String(OPACITY.max), step: '5', value: String(at), 'aria-label': look.mixed ? '투명도 (지금은 서로 달라요)' : '투명도',
+      onInput: () => { if (dressMany('op', Number(input.value), { record: !started, live: true })) started = true; out.textContent = `${input.value}%`; },
+      onChange: () => { if (started) { started = false; renderBar(); onChange(); } } });
+    return [el('label', { class: 'fe-slider' }, el('span', { text: '투명도' }), input, out),
+      el('p', { class: 'fe-note', text: look.mixed ? '지금은 서로 달라요. 막대를 움직이면 모두 같아져요.' : '100% 는 또렷하고, 낮출수록 뒤가 비쳐 보여요.' })];
+  }
+  function manyColor() {
+    const look = lookNow('color');
+    if (!look.count) return null;
+    return [el('div', { class: 'fe-poshead', text: '함께 색 바꾸기' }),
+      swatches(look.mixed ? '' : look.value, (hex) => dressMany('color', hex), { label: '함께 색 바꾸기' }),
+      el('p', { class: 'fe-note', text: look.count < many.length ? `색을 바꿀 수 있는 ${look.count}개에만 입혀요. 사진과 이모지는 그대로 있어요.` : look.mixed ? '지금은 색이 서로 달라요. 고르면 모두 같은 색이 돼요.' : '고른 것의 색이 모두 바뀌어요.' })];
+  }
+
+  // 여럿을 골랐을 때 펼치는 칸: 색 · 투명도 · 서로에게 맞춰 정렬 · 간격을 고르게 · 겹치는 순서.
   function renderManyPop() {
-    const body = pop === 'malign' ? [
+    const body = pop === 'mcolor' ? manyColor() : pop === 'mop' ? manyOpacity() : pop === 'malign' ? [
       el('div', { class: 'fe-poshead', text: '서로에게 맞춰 정렬' }),
       el('div', { class: 'fe-grid three' },
         ...[['left', '왼쪽', 'pageL'], ['center', '가운데', 'pageC'], ['right', '오른쪽', 'pageR'], ['top', '위', 'pageT'], ['middle', '중간', 'pageM'], ['bottom', '아래', 'pageB']]
@@ -3347,6 +3780,7 @@ export function createEditor({
     } else if (pop === 'pos') {
       const top = sel === items().length - 1;
       body = [
+        ...frameFields(it),
         el('div', { class: 'fe-poshead', text: '겹치는 순서' }),
         el('div', { class: 'fe-grid two' },
           pbtn([icon('forward'), '앞으로'], () => order('up'), { disabled: top }),
@@ -3531,7 +3965,9 @@ export function createEditor({
       drawCrop();
     };
     const done=ev=>{if(ev.pointerId!==e.pointerId)return;if(ev.type==='pointercancel'){job.rect=start;job.full=full;drawCrop();}job.stop();};
+    job.cancelDrag=()=>{job.rect=start;job.full=full;drawCrop();job.stop();};
     job.stop=()=>{
+      job.cancelDrag=null;
       job.source.removeEventListener('pointermove',move);job.source.removeEventListener('pointerup',done);job.source.removeEventListener('pointercancel',done);job.source.removeEventListener('lostpointercapture',done);
       job.stop=null;try{job.source.releasePointerCapture(e.pointerId);}catch{}
     };
@@ -3550,10 +3986,14 @@ export function createEditor({
   }
   toolbar.addEventListener('keydown',e=>{if(cropJob&&e.key==='Escape')cropKey(e);});
   const onCropOutside=e=>{
-    if(e.button>0||cropJob?.state!=='ready'||cropLayer.contains(e.target)||toolbar.contains(e.target))return;
+    if(e.button>0||cropJob?.state!=='ready'||cropLayer.contains(e.target)||toolbar.contains(e.target)||e.target.closest?.('[data-view-control]'))return;
+    // 손가락은 두 손가락 확대나 화면 밀기의 시작일 수 있어, 그대로 뗐을 때 적용한다(cancelGesture 가 지운다).
+    if(e.pointerType==='touch'&&(selectionSurface||stage).contains(e.target)){cropTap=e.pointerId;return;}
     applyCrop();
   };
+  const onCropLift=e=>{if(cropTap!==e.pointerId)return;cropTap=null;if(e.type==='pointerup')applyCrop();};
   document.addEventListener('pointerdown',onCropOutside,true);
+  document.addEventListener('pointerup',onCropLift,true);document.addEventListener('pointercancel',onCropLift,true);
 
   function cutBody() {
     if (cut.state === 'loading') return [el('p', { class: 'fe-note', text: '사진을 읽는 중이에요…' })];
@@ -3935,7 +4375,7 @@ export function createEditor({
   }
   /** 이 장을 발표할 때처럼 틀어 본다: 전환 효과 → 요소들 → "누를 때" 나오는 것은 조금씩 쉬었다가 차례로. */
   function previewPage({ transition = true, showCanvas = false } = {}) {
-    if(showCanvas)onToolClose?.();
+    if(showCanvas)onShowCanvas?.();
     endEdit();
     stopDrag();
     stopPreview();
@@ -4069,7 +4509,7 @@ export function createEditor({
       const graphics = motionPart('effectPicker', JSON.stringify([sel,it?.id,it?.t,it?.lock,it?.effect,it?.text,
         it?.kind,it?.title,it?.unit,it?.labels,it?.series,it?.vals]), () => [
         it && !it.lock && effectable(it)
-          ? effectPicker(it, effect => { stopPreview(); change({ effect }); onToolClose?.(); },settings().aspect)
+          ? effectPicker(it, effect => { stopPreview(); change({ effect }); onShowCanvas?.(); },settings().aspect)
           : el('p', { class:'fe-note', text:'글·그림·도형을 하나 고르면 HTML 그래픽 효과를 붙일 수 있어요.' }),
       ]);
       const mine = it && !it.lock ? motionPart('mine', [sel, itemLabel(it), it.an || '', !!it.aw, it.awGroup || 0, it.em || '', it.lp || '', it.ex || '', it.sp || '', it.dl || 0, here.pa || ''].join('|'), () => {
@@ -4910,6 +5350,7 @@ export function createEditor({
     if (!card || !next) return;
     const was = cur();
     const selId = was?.id || '';
+    const manyIds = many.map((i) => items()[i]?.id).filter(Boolean), hadMany = many.length;
     // 글을 고치는 중이면 그 글상자는 내 것 그대로 두고, 그 칸(글자를 치는 자리)도 떼지 않는다(친구는 내가 고른 것을 고치지 못한다).
     // 고치던 글상자를 친구가 지웠으면 고치기를 끝낸다.
     let keepId = '';
@@ -4937,7 +5378,9 @@ export function createEditor({
       if (key === 'notes') { if (cleanNotes(card.notes)) card.notes = cleanNotes(card.notes); else delete card.notes; notesInput.value = card.notes || ''; }
     }
     sel = selId ? card.items.findIndex((it) => it.id === selId) : -1;
-    many = [];                         // 다른 사람이 바꾼 것을 끼워 넣으면 번호가 달라진다: 여럿 고른 것은 푼다
+    // 번호가 달라지므로 여럿 고른 것은 이름표로 다시 찾는다(지워졌거나 친구가 고른 것은 뺀다. 하나만 남으면 고르기를 푼다).
+    many = manyIds.map((id) => card.items.findIndex((it) => it.id === id)).filter((i) => i >= 0 && free(i)).sort((a, b) => a - b);
+    if (many.length < 2) many = [];
     if (selId && sel < 0) { pop = null; cut = null; }
     rebase(patch);
     const at = keepNode ? card.items.findIndex((it) => it.id === keepId) : -1;
@@ -4952,7 +5395,7 @@ export function createEditor({
       syncSel();
     } else renderStage();
     const now = cur();
-    if (JSON.stringify(now || null) !== JSON.stringify(was || null)) renderUi();
+    if (JSON.stringify(now || null) !== JSON.stringify(was || null) || many.length !== hadMany) renderUi();
     else if (tab === 'layer' || (tab === 'bg' && bgChanged) || tab === 'motion') renderPanel();
     markHistory();
   }
@@ -5074,7 +5517,7 @@ export function createEditor({
     /** 내 자료 칸을 그 종류로 연다(호스트가 "유튜브 영상으로 바꿔요"를 안내할 때). kind: 'photo' · 'video'('youtube' 도 영상 칸) */
     openUpload: kind => { if (!card || !['photo', 'youtube', 'video'].includes(kind) || !tabsHere().some(([name]) => name === 'upload')) return; uploadTab = kind === 'photo' ? 'photo' : 'video'; armedFile = null; openTab('upload'); renderPanel({ top: true }); },
     /** 함께 꾸밀 때: 다른 사람이 바꾼 것을 끼워 넣는다 merge(design, patch) · 지금 끼워 넣어도 되는지 idle() */
-    merge, idle,
+    merge, idle, cancelGesture,
     /** 함께 꾸밀 때: 다른 사람이 고른 요소들 [{ id, name, color }] 에 그 사람의 색 테두리를 두른다(빈 목록이면 지운다). */
     /** 지금 고른 요소의 이름표(없으면 ''). 이름표는 프로젝트가 onChange 에서 붙이므로, 막 넣은 요소는 onSelect 뒤에 여기로 다시 본다. */
     selectedId: () => cur()?.id || '',
@@ -5083,6 +5526,8 @@ export function createEditor({
     setAspect,
     /** 지금 디자인의 정리된 사본 { bg, items } (저장할 때 쓴다). 움직임을 정했으면 pa · tr 도 들어 있다. */
     getDesign: () => cleanDesign(card),
+    /** 바깥에서 끌어다 놓은 그림 파일들을 넣는다(올리기와 같은 길 · 같은 한도). at: 놓은 자리({ x, y } %). 없으면 가운데. */
+    dropPhotos: (files, at = null) => addPhotoFiles([...files], at || { x: 50, y: 50 }),
     /** 올린 파일 목록 [{ url, path? }] (올린 차례대로. 디자인과 함께 저장했다가, 편집기를 만들 때 uploads 로 다시 준다). */
     getUploads: () => keepUploads().map((u) => ({ ...u })),
     /** 올린 파일 목록을 바꿔 끼운다(다른 그림을 열었을 때). */
@@ -5126,6 +5571,7 @@ export function createEditor({
       setSelectionSurface(null);
       dismissCrop();
       document.removeEventListener('pointerdown',onCropOutside,true);
+      document.removeEventListener('pointerup',onCropLift,true);document.removeEventListener('pointercancel',onCropLift,true);
       sampling?.controller.abort();sampling=null;
       closeMenu();
       stopPress();
