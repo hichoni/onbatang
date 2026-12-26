@@ -22,6 +22,8 @@ import { el } from './dom.js';
 import { itemView, paintCard } from './render.js';
 import { cleanDesign, fontFamilyOf, settings } from './model.js';
 import { designSheet } from './export.js';
+import { tableTexts } from './table.js';
+import { tableNodeHeight } from './table-fit.js';
 import { transitionPose, clipInsets, typePoints, measureType, TURN_DEPTH, tweenItem, contentChanged } from './motion.js';
 import { filmPlan, slidePoses, slideLoops, filmCells, packCells, DEFAULT_STAY, MAX_FILM_SECONDS } from './film.js';
 import { filmWater } from './water-film.js';
@@ -86,8 +88,13 @@ async function documentFonts(design) {
   if (!document.fonts || typeof document.fonts.load !== 'function') return;
   const wants = new Map();
   for (const it of design.items) {
-    const family = it.t === 'text' ? fontFamilyOf(it.font) : '';
+    const family = it.t === 'text' || it.t === 'table' ? fontFamilyOf(it.font) : '';
     if (!family) continue;
+    if (it.t === 'table') {
+      const words = tableTexts(it).join('');
+      for (const font of [`500 16px "${family}"`, `800 16px "${family}"`]) wants.set(font, (wants.get(font) || '') + words);
+      continue;
+    }
     const font = `${it.italic ? 'italic ' : ''}${it.bold ? 900 : 500} 16px "${family}"`;
     wants.set(font, (wants.get(font) || '') + it.text);
     // 부분 서식으로 굵게 · 기울임을 바꾼 구간의 글꼴도 받아 둔다.
@@ -117,9 +124,11 @@ async function measure(design, W, H, typed = null, read = null) {
     read?.(card);
     const base = card.getBoundingClientRect();
     return [...card.children].map((node, i) => {
-      const r = node.getBoundingClientRect();
+      // 표는 줄이 테두리보다 길 수 있다: 넘친 줄까지 잰다
+      const table = design.items[i].t === 'table', own = node.getBoundingClientRect(), rows = table ? node.firstElementChild?.getBoundingClientRect() : null;
+      const r = !rows ? own : { left: Math.min(own.left, rows.left), top: Math.min(own.top, rows.top), width: Math.max(own.right, rows.right) - Math.min(own.left, rows.left), height: Math.max(own.bottom, rows.bottom) - Math.min(own.top, rows.top) };
       const stops = typed?.has(i) ? measureType(node) : null;
-      return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, bw: node.offsetWidth, bh: node.offsetHeight, ...(stops ? { stops } : {}) };
+      return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, bw: node.offsetWidth, bh: table ? tableNodeHeight(node) : node.offsetHeight, ...(stops ? { stops } : {}) };
     });
   } finally {
     card.remove();

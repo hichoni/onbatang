@@ -78,7 +78,7 @@ export async function readOnbatang(blob, { app = '' } = {}) {
   for (const doc of manifest.documents) {
     const record = await json(doc?.path);
     if (!record || record.id !== doc.id || !isDesignId(record.id)) fail('broken');
-    try { migrateRecord(record); } catch (error) { fail(error?.code === 'UNSUPPORTED_SCHEMA' ? 'newer' : 'broken', error); }
+    try { migrateRecord(record); } catch (error) { fail(['UNSUPPORTED_SCHEMA', 'UNSUPPORTED_ELEMENT', 'TABLE_LIMIT'].includes(error?.code) ? 'newer' : 'broken', error); }
     records.push(record);
   }
   if (new Set(records.map((r) => r.id)).size !== records.length) fail('broken');

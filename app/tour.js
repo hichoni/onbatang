@@ -31,7 +31,7 @@ export const EDITOR_STEPS = [
   LINK_STEP,
   { target: '.fe-tabbody', view: 'motion', optional: true, title: '움직임', text: '조각이 나타나는 효과, 장이 넘어가는 효과, 누를 때 강조(두근두근·흔들기 등)를 골라요. "이어 움직이기"는 같은 조각을 새 자리로 부드럽게 옮겨요.', tip: '"모든 장에 똑같이"로 한 번에 맞추기' },
   { target: '.cv-strip', view: 'pages', title: '여러 장 만들기', text: '"새 장"으로 장을 더하고, 끌어서 순서를 바꿔요. 장을 오른쪽 클릭(길게 누르기)하면 복제 · 발표에서 숨기기 · 여기서 주제 시작이 있어요.', tip: '빈 곳을 오른쪽 클릭하면 찾아 바꾸기도 있어요' },
-  { target: '.cv-shapes', view: 'document', title: '모양 바꾸기', text: '정사각형·세로·가로·길게 중에서 골라요. 놓아 둔 것들은 찌그러지지 않게 맞춰 줘요.' },
+  { target: '.cv-shapes', view: 'document', title: '모양 바꾸기', text: '정사각형·세로·가로·길게·A4 중에서 골라요. 놓아 둔 것들은 찌그러지지 않게 맞춰 줘요.' },
   SHOW_STEP,
   DOWN_STEP,
   SAVE_STEP,

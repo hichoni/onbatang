@@ -870,16 +870,16 @@
 .fe-grow:hover, .fe-grow:focus-visible { opacity: 1; transform: scale(1.15); background: var(--fe-primary); color: #fff; }
 .fe-grow .fe-ic { width: 13px; height: 13px; pointer-events: none; }
 .fe-grow .fe-ic svg { stroke-width: 2.8; }
-.fe-grow.right { left: calc(100% + 30px); top: 50%; }
+.fe-grow:is(.right, .beside) { left: calc(100% + 30px); top: 50%; }
 .fe-grow.left { left: -30px; top: 50%; }
-.fe-grow.down { left: 50%; top: calc(100% + 30px); }
+.fe-grow:is(.down, .below) { left: 50%; top: calc(100% + 30px); }
 .fe-grow.up { left: 50%; top: -30px; }
 .fe-grow-box.single .fe-grow.up { top: -60px; }
 @media (pointer: coarse) {
   .fe-grow { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
-  .fe-grow.right { left: calc(100% + 40px); }
+  .fe-grow:is(.right, .beside) { left: calc(100% + 40px); }
   .fe-grow.left { left: -40px; }
-  .fe-grow.down { top: calc(100% + 40px); }
+  .fe-grow:is(.down, .below) { top: calc(100% + 40px); }
   .fe-grow.up { top: -40px; }
   .fe-grow-box.single .fe-grow.up { top: -80px; }
 }
@@ -957,6 +957,49 @@
 .fe-look-tile.on { border-color: var(--fe-accent, #267565); box-shadow: 0 0 0 2px var(--fe-accent, #267565) inset; font-weight: 700; }
 .fe-look-tile:focus-visible { outline: 3px solid #8cc7b8; outline-offset: 2px; }
 
+/* 표 조각(table.js): 진짜 <table>. 줄 높이의 바탕(--fe-th) · 선 굵기(--fe-tline) · 글자 크기는 placeTable 이 적는다.
+   border-collapse 를 나누어(separate) 두어야 배경색과 선이 어느 브라우저에서나 같은 자리에 그려진다(맞닿은 선은 한 칸에만 있다). */
+.fi-table { line-height: 1.35; font-weight: 500; letter-spacing: 0; }
+.fi-table > table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font: inherit; color: inherit; line-height: inherit; margin: 0; background: none; }
+.fi-table td, .fi-table th {
+  box-sizing: border-box; min-width: 0; margin: 0; padding: calc(var(--fe-ts, 1cqw) * .3) calc(var(--fe-ts, 1cqw) * .5);
+  border: 0 solid var(--fe-tcolor, #5a6376); background-clip: border-box; font-weight: inherit; text-transform: none; letter-spacing: inherit;
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all;
+}
+/* 표를 장 위에서 고치기(table-edit.js) */
+.fe-stage .fi-table td.fe-cell-on, .fe-stage .fi-table th.fe-cell-on { cursor: text; user-select: text; -webkit-user-select: text; outline: 2px solid var(--fe-primary); outline-offset: -1px; }
+.fe-stage.fe-in-cells .fi-table.sel :is(td, th) { cursor: cell; }
+.fe-stage.fe-in-cells .fi-table.sel :is(td, th).fe-cell-on { cursor: text; }
+.fe-stage.fe-in-cells .fe-sel .fe-h { display: none; }
+.fe-tbox { position: absolute; pointer-events: none; }
+.fe-tpick { position: absolute; background: rgba(57, 73, 199, .14); outline: 2px solid var(--fe-primary); outline-offset: -1px; }
+.fe-h.fe-tedge { width: 9px; height: 9px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.fe-h.fe-tedge.col { margin-left: -4.5px; cursor: col-resize; }
+.fe-h.fe-tedge.row { margin-top: -4.5px; cursor: row-resize; }
+.fe-h.fe-tedge::after { inset: 0; background: var(--fe-primary); opacity: 0; }
+.fe-h.fe-tedge.col::after { left: 3.5px; right: 3.5px; }
+.fe-h.fe-tedge.row::after { top: 3.5px; bottom: 3.5px; }
+.fe-h.fe-tedge:hover::after { opacity: 1; }
+.fe-h.fe-tgrip { left: -26px; top: 0; width: 22px; height: 22px; border-radius: 6px; display: none; place-items: center; cursor: move; color: var(--fe-primary-dark); }
+.fe-tgrip .fe-ic { width: 14px; height: 14px; pointer-events: none; }
+.fe-stage.fe-in-cells .fe-tgrip { display: grid; }
+.fe-tbar { position: absolute; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--fe-line); border-radius: 10px; background: #fff; box-shadow: 0 4px 14px rgba(29, 36, 51, .18); pointer-events: auto; z-index: 3; }
+.fe-tbar[hidden] { display: none; }
+.fe-tbar button { min-height: 32px; padding: 4px 10px; border: 0; border-radius: 7px; background: none; color: var(--fe-text); font: inherit; font-size: .84rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.fe-tbar button:hover, .fe-tbar button:focus-visible { background: var(--fe-soft); }
+.fe-moving .fe-tbox .fe-grow, .fe-sizing .fe-tbox .fe-grow, .fe-moving .fe-tbar { visibility: hidden; }
+@media (pointer: coarse) {
+  .fe-h.fe-tedge.col { width: 18px; margin-left: -9px; } .fe-h.fe-tedge.row { height: 18px; margin-top: -9px; }
+  .fe-h.fe-tedge.col::after { left: 8px; right: 8px; } .fe-h.fe-tedge.row::after { top: 8px; bottom: 8px; }
+  .fe-h.fe-tgrip { left: -34px; width: 30px; height: 30px; }
+  .fe-tbar button { min-height: 40px; }
+}
+/* 넣기 칸: 줄과 칸 수 고르기 */
+.fe-table-add { display: grid; gap: 6px; }
+.fe-table-spots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.fe-table-spot { aspect-ratio: 1.25; min-height: 20px; padding: 0; border: 1.5px solid var(--fe-line); border-radius: 4px; background: #fff; cursor: pointer; }
+.fe-table-spot.on { border-color: var(--fe-primary); background: var(--fe-soft); }
+.fe-table-size { margin: 0; text-align: center; font-size: .86rem; font-weight: 700; }
 /* 차트 조각(chart.js): 상자 안에서 제목 · 그림 · 범례. 글자는 상자의 짧은 변을 따른다(container-type: size → cqmin). */
 .fi-chart { container-type: size; overflow: hidden; }
 .fc-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 2cqmin; padding: 3cqmin 3.4cqmin 2.4cqmin; box-sizing: border-box; font-size: min(3.4cqw, 7cqh); line-height: 1.2; font-weight: 600; }

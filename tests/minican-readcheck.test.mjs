@@ -8,6 +8,7 @@ test('읽는 데 드는 시간: 한글 · 한자 · 가나는 1초에 4.5자, �
   assert.deepEqual(READ, { cjk: 4.5, other: 15, pad: 1.5 });
   assert.equal(readSeconds({ items: [] }), 0);
   assert.equal(readSeconds({ items: [{ t: 'shape', shape: 'rect' }] }), 0);
+  assert.equal(readSeconds({ items: [{ t: 'table', cells: [{ text: '가나다' }, {}, { text: '라마바' }] }] }), readSeconds({ items: [{ t: 'text', text: '가나다라마바' }] }));
   assert.equal(readSeconds({ items: [text('가나다라마 바사아자차')] }), 10 / 4.5 + 1.5);
   assert.equal(readSeconds({ items: [text('Hello world!')] }), 11 / 15 + 1.5);
   assert.equal(readSeconds({ items: [text('漢字 かな'), { t: 'link', label: 'OK' }] }), 4 / 4.5 + 2 / 15 + 1.5);

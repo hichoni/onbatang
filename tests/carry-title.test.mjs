@@ -71,7 +71,8 @@ test('every template the app ships, in every page shape: the title lands in one 
   for (const [aspect, unsure] of [[16 / 9, []], [4 / 3, []], [1, ['occasion-training-change']], [9 / 16, ['occasion-training-change']]]) {
     configure({ layouts: SHARED_LAYOUTS, aspect });
     const skipped = [], merged = [];
-    for (const layout of layoutList()) {
+    // 종이 문서 틀은 같은 모양의 종이에서만 고를 수 있다(아래에서 따로 본다)
+    for (const layout of layoutList().filter((l) => !l.paper)) {
       const fresh = layoutItems(layout.id), where = `${layout.id} at ${aspect.toFixed(2)}`;
       const { items, title } = carryTitle(mine, fresh);
       if (!title) { skipped.push(layout.id); assert.equal(items, fresh); continue; }
@@ -87,5 +88,13 @@ test('every template the app ships, in every page shape: the title lands in one 
     assert.deepEqual([...merged].sort(), ['tai', 'tart', 'tbook', 'tclass', 'tdetox', 'tdream', 'tearth', 'ttown'], `aspect ${aspect}`);
     // 안내 글을 그대로 둔 표지에서 다른 틀로 갈 때는 옮기지 않는다
     assert.equal(carryTitle(layoutItems('tbook'), layoutItems('tai')).title, '');
+  }
+  for (const layout of SHARED_LAYOUTS.filter((l) => l.paper && l.id !== 'doc-award')) {
+    const [w, h] = layout.ratio.split(':');
+    configure({ layouts: SHARED_LAYOUTS, aspect: w / h });
+    const fresh = layoutItems(layout.id), { items, title } = carryTitle(mine, fresh);
+    assert.equal(title, '가을 소풍 안내', layout.id);
+    const top = Math.max(...fresh.filter((it) => it.t === 'text').map((it) => it.size));
+    assert.equal(fresh[items.findIndex((it) => it.text === title)].size, top, `${layout.id}: the document title is replaced`);
   }
 });

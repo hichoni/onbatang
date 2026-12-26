@@ -218,3 +218,54 @@ test('the wire splits a big message and joins it again in order', async () => {
   assert.equal(theirs.length, 0, 'pieces meant for someone else are not kept');
   a.close(); c.close(); other.close();
 });
+
+test('each side learns whether everyone else can open a table', async () => {
+  const pair = async (strip) => {
+    const b = bus();
+    const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: fakeDoc(deck()), ...fast });
+    const end = b.join();
+    // 옛 판은 caps 를 보내지 않는다
+    const line = strip ? { send: (m) => { const { caps, ...old } = m; end.send(old); }, on: (fn) => end.on(fn), close: () => end.close() } : end;
+    const guest = createCoSession({ role: 'guest', wire: createWire(line, { me: 'guest0000001' }), me: { id: 'guest0000001', name: '친구' }, doc: fakeDoc(), ...fast });
+    await until(() => guest.live() && host.peers().length === 2);
+    const out = [host.lacks('table'), guest.lacks('table')];
+    host.close(); guest.close();
+    return out;
+  };
+  assert.deepEqual(await pair(false), [false, false]);
+  assert.equal((await pair(true))[0], true, 'someone with an older version is here');
+  // 새 판 손님도, 옛 판 손님이 함께 있는 것을 시작한 사람에게서 듣는다
+  const b = bus(), open = (role, id, strip) => {
+    const end = b.join(), line = strip ? { send: (m) => { const { caps, ...old } = m; end.send(old); }, on: (fn) => end.on(fn), close: () => end.close() } : end;
+    return createCoSession({ role, wire: createWire(line, { me: id }), me: { id, name: id.slice(0, 5) }, doc: fakeDoc(...(role === 'host' ? [deck()] : [])), ...fast });
+  };
+  const host = open('host', 'host00000001'), fresh = open('guest', 'guest0000001');
+  await until(() => fresh.live() && host.peers().length === 2);
+  assert.equal(fresh.lacks('table'), false);
+  const old = open('guest', 'guest0000002', true);
+  await until(() => old.live() && fresh.peers().length === 3);
+  assert.equal(fresh.lacks('table'), true, 'another guest has an older version');
+  old.close();
+  await until(() => fresh.peers().length === 2);
+  assert.equal(fresh.lacks('table'), false);
+  for (const s of [host, fresh]) s.close();
+});
+test('a mixed-version session does not download the drawing again and again, and the paper size travels with it', async () => {
+  const run = async (strip) => {
+    const b = bus(), end = b.join(), big = { ...deck(), originalSize: { width: 1191, height: 842, unit: 'pt' } }, hashes = [];
+    const line = { send: (m) => { const { caps, ...old } = m; end.send(strip ? old : m); }, on: (fn) => end.on((m) => { if (JSON.stringify(m).includes('hash')) hashes.push(1); fn(m); }), close: () => end.close() };
+    const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: 'a' }, doc: fakeDoc(big), ...fast });
+    const doc = fakeDoc(), guest = createCoSession({ role: 'guest', wire: createWire(line, { me: 'guest0000001' }), me: { id: 'guest0000001', name: 'b' }, doc, ...fast });
+    await until(() => guest.live() && host.peers().length === 2);
+    host.ping();
+    await new Promise((done) => setTimeout(done, 80));
+    const got = doc.read().originalSize;
+    host.close(); guest.close();
+    return { hashes: hashes.length, got };
+  };
+  assert.equal((await run(true)).hashes, 0);
+  const same = await run(false);
+  assert.ok(same.hashes > 0);
+  assert.deepEqual(same.got, { width: 1191, height: 842, unit: 'pt' });
+  assert.deepEqual(applyOps({ ...deck(), originalSize: { width: 1 } }, []).state.originalSize, { width: 1 });
+});

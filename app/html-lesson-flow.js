@@ -5,7 +5,7 @@ import {reducedMotion} from '../src/motion-preference.js';
 import {el} from '../src/dom.js';
 
 const png = value => typeof value==='string' && value.length<=4_000_000 && /^data:image\/png;base64,[A-Za-z\d+/=]+$/.test(value);
-const types = ['text','image','shape','emoji','art','link','chart','math'];
+const types = ['text','image','shape','emoji','art','link','chart','math','table'];
 const fail = () => {throw Error('수업의 모핑 그림을 확인해 주세요.');};
 export function cleanHtmlFlow(raw) {
   if(!raw || raw.version!==1 || !/^#[a-f\d]{6}$/i.test(raw.bg) || !Array.isArray(raw.items) || raw.items.length>160)fail();

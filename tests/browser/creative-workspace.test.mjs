@@ -58,7 +58,7 @@ for(const [label,profile] of [['desktop',{viewport:{width:1440,height:1000}}],['
     const name=`연수 편집 검수 ${label}`;
     await page.locator('input.cv-name').fill(name);await page.locator('input.cv-name').press('Tab');
     await openTool(page,'layout');
-    assert.equal(await page.locator('.fe-layout').count(),await page.evaluate(async()=>(await import('/src/model.js')).layoutList().length));
+    assert.equal(await page.locator('.fe-layout').count(),await page.evaluate(async()=>(await import('/src/model.js')).layoutList().filter(l=>!l.paper).length));
     await page.getByRole('searchbox',{name:'틀 찾기',exact:true}).fill('식순');
     assert.equal(await visibleLayouts(page),1);
     await page.getByRole('searchbox',{name:'틀 찾기',exact:true}).fill('');
