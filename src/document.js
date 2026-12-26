@@ -1,4 +1,5 @@
 // Shared, storage-independent document contract. No network or host account concepts.
+import { tableProblem } from './table.js';
 export const SCHEMA_VERSION = 1;
 export const DOCUMENT_LIMITS = Object.freeze({ pages: 200, items: 40, photos: 10, text: 120, assets: 256 });
 // Imported slides keep authored text boxes and pictures as individual elements.
@@ -175,12 +176,14 @@ export function validatePageInput(page, limits = DOCUMENT_LIMITS) {
   if (items.filter(x => x?.t === 'image').length > limits.photos) fail('PHOTO_LIMIT', 'items', page, { limit: limits.photos });
   const seen = new Set();
   for (const [i, item] of items.entries()) {
-    if (!isObject(item) || !['text', 'emoji', 'shape', 'art', 'yt', 'image', 'link', 'web', 'chart', 'math'].includes(item.t)) fail('UNSUPPORTED_ELEMENT', `items.${i}`, page);
+    if (!isObject(item) || !['text', 'emoji', 'shape', 'art', 'yt', 'image', 'link', 'web', 'chart', 'math', 'table'].includes(item.t)) fail('UNSUPPORTED_ELEMENT', `items.${i}`, page);
     if (item.id !== undefined) {
       if (!isId(item.id)) fail('INVALID_ID', `items.${i}.id`, page);
       if (seen.has(item.id)) fail('DUPLICATE_ID', `items.${i}.id`, page);
       seen.add(item.id);
     }
+    // 표: 줄 · 칸 · 글이 한도를 넘으면 잘라서 열지 않고 알린다
+    if (item.t === 'table' && tableProblem(item)) fail('TABLE_LIMIT', `items.${i}`, page, { reason: tableProblem(item) });
     const textLimit = itemTextLimit(item, limits.text);
     if (item.t === 'text' && (typeof item.text !== 'string' || item.text.length > textLimit)) fail('TEXT_LIMIT', `items.${i}.text`, page, { limit: textLimit, actual: item.text?.length });
   }

@@ -35,6 +35,12 @@ export function cleanInit(raw = {}) {
 }
 
 async function begin(init) {
+  // 부른 쪽이 준 원본을 읽지 못하면 열지 않는다: 빈 그림으로 열면 "다 했어요" 때 원본이 빈 그림으로 바뀐다.
+  let given = null;
+  if (init.record) {
+    try { given = migrateRecord({ ...init.record, updatedAt: Date.now() }); }
+    catch (error) { throw Object.assign(Error('이 그림을 읽지 못했어요. 원본은 그대로 있어요. 화면을 새로 고친 뒤 다시 열어 주세요.', { cause: error }), { shown: true }); }
+  }
   const storage = `embed-${await shortName(caller)}`;
   let id = null;
   await startMinican({
@@ -60,10 +66,7 @@ async function begin(init) {
   });
   if (init.tools === 'simple') configure({ motion: false });     // 간단 도구: 움직임 칸을 숨긴다(바탕 영상 · 카메라는 들여쓰기에서 늘 없다)
   // 열 그림: 부른 쪽이 준 원본 > 이 기기에 남은 초안 > 새 그림(비율 · 이름 · 시작 틀)
-  let record = null;
-  if (init.record) {
-    try { record = migrateRecord({ ...init.record, updatedAt: Date.now() }); } catch { record = null; }
-  }
+  let record = given;
   if (!record) record = (await listDesigns())[0] || null;
   if (!record) {
     record = newRecord(init.ratio);
@@ -90,7 +93,9 @@ window.addEventListener('message', (event) => {
   caller = event.origin;
   begin(cleanInit(data)).catch((error) => {
     console.error(error);
-    send('onba:error', { message: '온바탕을 열지 못했어요. 다시 열어 주세요.' });
+    const message = error?.shown ? error.message : '온바탕을 열지 못했어요. 다시 열어 주세요.';
+    if (error?.shown) document.body.replaceChildren(Object.assign(document.createElement('p'), { textContent: message, style: 'margin:0;padding:48px 24px;text-align:center;font:600 17px/1.6 sans-serif' }));
+    send('onba:error', { message });
   });
 });
 if (parent !== window) parent.postMessage({ type: 'onba:ready' }, '*');   // 준비됨(아직 아무 내용도 보내지 않는다)

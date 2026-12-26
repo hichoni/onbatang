@@ -12,7 +12,7 @@ import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
-import {newId,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
+import {newId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
 import {newPixelActivity,pixelArtCover,pixelArtResult} from '../src/pixel-art.js';
 import {mountPixelArt,createPixelArtSetup,pixelArtImage} from './pixel-art.js';
 import {photoStudySetup,studyBitmap} from './photo-study.js';
@@ -23,6 +23,8 @@ import {createWallSetup,mountWall} from './wall.js';
 import {createHtmlLesson} from './html-lesson.js';
 import {htmlFlowPages} from './html-lesson-flow.js';
 import {designToHtmlFlow} from '../src/export.js';
+import {growTables} from '../src/table-fit.js';
+import {cleanItems} from '../src/model.js';
 import {activityDefinitionHash} from './lesson-results.js';
 import {openLessonResults} from './lesson-results-ui.js';
 import {cleanGaiActivity,gaiAppCover,gaiAppResult} from '../src/gai-app.js';
@@ -35,6 +37,7 @@ import {createHtmlWorkspace, editHtmlText} from './html-workspace.js';
 import {connectHtmlPresentation} from '../src/html-presentation.js';
 import {blockedSite, webHost} from '../src/web.js';
 import {PRINT_LAYOUTS,PRINT_EDGES,printHtml} from './print.js';
+import { BLANK_PAPERS } from './doc-layouts.js';
 import {encodeGif,GIF_LIMITS} from './gif.js';
 import {findText,replaceText} from './find-replace.js';
 import {parseOutline,outlineSlides,outlineFromAnswer,drawingText,OUTLINE_STYLES} from './outline.js';
@@ -64,7 +67,7 @@ import { fixWebmBlob } from './webm.js';
 // 영상 장면을 카메라로 찍을 때 쓰는 카메라(찍기 · 멈추기 · 앞뒤 카메라 바꾸기).
 import { createCamera, canRecord } from './camera.js';
 import {
-  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, ratioOf, ratioName, presetOf, newRecord, nextNumber,
+  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
   migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion,
@@ -76,7 +79,7 @@ import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
 import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
-import { setupApp, useFonts, photoToData, BASIC_GROUP } from './setup.js';
+import { setupApp, sheetOf, useFonts, photoToData, BASIC_GROUP } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
@@ -340,7 +343,8 @@ function upsert(record) {
 
 // ---------- 첫 화면: 소개 + 새로 만들기(빈 그림 · 템플릿) 띠 · 내 그림 ----------
 // 첫 화면의 "템플릿으로 시작하기"는 두 칸이다: 주제 테마(표지 9종, 발표 화면 모양) · 기본 짜임(6종).
-const STARTS = [['theme', '주제 테마'], ['basic', '기본 짜임'], ['occasion', '행사·연수'], ['collection', '디자인 세트']];
+// 학교 문서는 인쇄하는 A4 라 빈 종이 두 가지를 맨 앞에 둔다.
+const STARTS = [['theme', '주제 테마'], ['basic', '기본 짜임'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['collection', '디자인 세트']];
 let startTab = 'theme';
 let startScroll = 0;
 /** 한 줄 템플릿: 터치·트랙패드·키보드는 브라우저의 가로 스크롤을 그대로 쓴다. */
@@ -390,18 +394,18 @@ function mountStartRail(track, previous, next) {
 const thumbAspect = (layout) => ratioOf(layout?.ratio || DEFAULT_RATIO).aspect;
 function layoutThumb(layout) {
   const aspect = thumbAspect(layout);
-  configure({ aspect });
+  configure({ aspect, sheet: null });
   return fitView(designView({ bg: layout.bg, items: layoutItems(layout.id) }), aspect);
 }
 /**
  * 새 그림을 연다. 지정된 틀의 비율을 따르고, 빈 그림과 비율 없는 틀은 16:9로 시작한다.
  * tile 은 누른 템플릿 단추(그 작은 그림이 커지면서 열린다).
  */
-function startNew(layoutId = '', tile = null) {
+function startNew(layoutId = '', tile = null, ratio = '') {
   if (S.open || !S.list || moving) return;
   const layout = layoutId ? layoutList().find((l) => l.id === layoutId) : null;
   if (layout?.collection && layout.cover) { void startCollection(layout.collection); return; }
-  const record = newRecord(layout?.ratio || DEFAULT_RATIO, nextNumber(S.list || []));
+  const record = newRecord(layout?.ratio || ratio || DEFAULT_RATIO, nextNumber(S.list || []));
   if (layout) {
     setupApp(record.ratio);          // 템플릿의 도형 높이는 그림의 모양에 맞춰 만들어진다
     record.slides = [{ bg: layout.bg, items: layoutItems(layout.id) }];
@@ -546,6 +550,7 @@ function render() {
     : startTab === 'collection' ? layoutList().filter(l => l.collection && l.cover)
       .sort((a,b) => Number(b.animated) - Number(a.animated))
       .map(l => [l, `${l.collectionName} · ${l.animated ? '모션 ' : ''}5장`])
+    : startTab === 'paper' ? layoutList().filter(l => l.paper).map(l => [l, l.name])
     : startTab === 'occasion' ? layoutList().filter(l => l.occasion).map(l => [l, l.name])
     : layoutList().filter((l) => l.group === BASIC_GROUP).map((l) => [l, l.name]);
   const newBtn = (cls) => el('button', { class: `btn ${cls}`, type: 'button', disabled: loading || full, onClick: () => startNew() }, ic('plus'), el('span', { text: '새 그림 만들기' }));
@@ -608,7 +613,12 @@ function render() {
     heroShowcase()));
 
   // 템플릿은 소개 카드 아래의 같은 본문 폭에서 골라 바로 시작한다.
-  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...starts.map(([l, name]) => el('button', {
+  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? BLANK_PAPERS : []).map((p) => {
+    const sheet = el('span', { class: 'cv-blank-paper' }, ic('plus'));
+    sheet.style.aspectRatio = String(ratioOf(p.ratio).aspect);
+    return el('button', { class: 'cv-start', type: 'button', disabled: loading || full, dataset: { blankPaper: p.ratio }, onClick: () => startNew('', null, p.ratio) },
+      el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, sheet), el('b', { text: p.name }));
+  }), ...starts.map(([l, name]) => el('button', {
     class: 'cv-start', type: 'button', disabled: loading || full, dataset: { layout: l.id }, onClick: (e) => startNew(l.id, e.currentTarget),
   }, el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, layoutThumb(l)), el('b', { text: name }))));
   const previous = el('button', { class: 'cv-start-arrow cv-start-prev', type: 'button', disabled: true, 'aria-label': '이전 틀 보기', 'aria-controls': 'onba-template-list', title: '이전 틀 보기' }, ic('left'));
@@ -668,7 +678,9 @@ function render() {
   if (lost) mine.append(el('p', { class: 'warn-box', role: 'status', dataset: { unreadable: String(lost) },
     text: `이 기기에 저장된 그림 ${lost}개를 읽을 수 없어요. 브라우저가 따로 두는 저장 파일이 지워졌어요(청소 프로그램 등). ${sync ? '계정에 올라가 있던 그림은 계정에서 다시 받아 와요.' : '내려받아 둔 온바탕 파일이 있으면 다시 열어 주세요.'}` }));
   for (const issue of listDesignIssues().filter((issue) => issue.code !== 'unreadable')) mine.append(el('div', { class: 'warn-box', role: 'status' },
-    el('p', { text: `${issue.name || '그림'}: 지금 열 수 없는 자료예요 (${issue.code}). 원본은 그대로 남아 있어요.` }),
+    el('p', { text: ['UNSUPPORTED_SCHEMA', 'UNSUPPORTED_ELEMENT', 'TABLE_LIMIT'].includes(issue.code)
+      ? `${issue.name || '그림'}: 더 새 온바탕에서 만든 자료예요. 새로 고침해서 최신 온바탕으로 열어 주세요. 원본은 그대로 남아 있어요.`
+      : `${issue.name || '그림'}: 지금 열 수 없는 자료예요 (${issue.code}). 원본은 그대로 남아 있어요.` }),
     el('button', { class: 'btn', type: 'button', onClick: async () => {
       try { saveBlob(new Blob([JSON.stringify(await getOriginalDesign(issue.id), null, 2)], { type: 'application/json' }), 'onbatang-original.json'); }
       catch { toast('원본을 읽지 못했어요. 다시 시도해 주세요.'); }
@@ -1233,6 +1245,8 @@ function openDesign(record, isNew) {
       open: () => importFromEditor(O),
     } : null,
     notify: toast,
+    // 같이 고치는 사람의 온바탕이 표를 모르는 옛 판이면 표를 넣지 않는다(그 사람 화면에서 빠지거나, 시작한 사람의 그림으로 다시 맞출 때 사라진다)
+    tableNote: () => (O.co?.lacks?.('table') ? '같이 고치는 사람의 온바탕이 옛 판이라 지금은 표를 넣을 수 없어요. 모두 화면을 새로 고친 뒤 다시 들어와 주세요.' : ''),
     canPaste: item => [...(item.assetRefs || []), ...(item.source?.assetId ? [item.source.assetId] : [])]
       .every(id => O.record.assets.some(asset => asset.id === id)),
     // 올린 파일 목록: 이 그림에 올린 사진들(슬라이드가 여러 장이어도 목록은 하나다). 저장할 때 편집기에서 꺼내 기록에 넣는다.
@@ -1268,6 +1282,7 @@ function openDesign(record, isNew) {
       const [width, height] = preset ? preset.id.split(':').map(Number) : [aspect * O.record.size.height, O.record.size.height];
       O.record.size = { width, height, unit: preset ? 'px' : O.record.size.unit };
       O.record.ratio = `${width}:${height}`;
+      configure({ sheet: sheetOf(O.record) });
       markRatio(O, shapes);
     },
   });
@@ -2058,14 +2073,16 @@ function openFindReplace(O) {
   const slides = () => { O.slides[O.at] = O.editor.getDesign(); return O.slides; };
   const update = () => {
     const found = findText(slides(), options());
-    result.textContent = !find.value ? '찾을 글을 적어요.' : found.total ? `${found.slides.length}장에서 ${found.total}곳을 찾았어요. 장 번호를 누르면 그 장으로 가요.` : '찾은 곳이 없어요. 잠긴 조각은 찾지 않아요(글상자와 연결선 위의 글을 찾아요).';
+    result.textContent = !find.value ? '찾을 글을 적어요.' : found.total ? `${found.slides.length}장에서 ${found.total}곳을 찾았어요. 장 번호를 누르면 그 장으로 가요.` : '찾은 곳이 없어요. 잠긴 조각은 찾지 않아요(글상자, 표, 연결선 위의 글을 찾아요).';
     hits.replaceChildren(...found.slides.map(({ index, count }) => el('button', { class: `btn chip${index === O.at ? ' on' : ''}`, type: 'button', onClick: () => { goSlide(O, index); update(); } }, `${index + 1}장 · ${count}곳`)));
     all.disabled = !found.total;
   };
   const all = el('button', { class: 'btn btn-primary', type: 'button', onClick: () => {
     const r = replaceText(slides(), { ...options(), limit: textLimit });
     if (!r.count && !r.skipped) { update(); return; }
-    O.slides = r.slides;
+    // 글이 길어진 표는 열지 않은 장에서도 높이를 맞춘다
+    const was = O.slides, aspect = aspectOf(O.record);
+    O.slides = r.slides.map((slide, i) => { if (slide === was[i] || !slide.items) return slide; const items = growTables(slide.items, aspect, (it) => !was[i].items.includes(it)); return items === slide.items ? slide : { ...slide, items: cleanItems(items, { keepSpaces: true, strict: !!slide.id }) }; });
     O.editor.setDesign(O.slides[O.at]);
     renderStrip(O);
     touched(O);
@@ -3559,6 +3576,7 @@ function setRatio(O, id, shapes) {
     O.record.ratio = r.id;
     const [width, height] = r.id.split(':').map(Number);
     O.record.size = { width, height, unit: 'px' };
+    configure({ sheet: sheetOf(O.record) });
     markRatio(O, shapes);
     const after = O.editor.setAspect(r.aspect, { fit });       // 지금 장. 요소가 있으면 onChange → touched 로 저장이 걸린다
     slideIn(stageCard(O));
@@ -3940,9 +3958,15 @@ function coLink(code) {
 }
 // 남이 보낸 장은 이 앱의 규칙으로 다시 정리한다(O.slides 의 모양).
 function coSlide(d) { const c = cleanDesign(d); return { bg: c.bg, items: c.items, ...slideExtra(c) }; }
+// 가져온 PPT 의 비율은 소수로 적혀 있다(1587.4:1122.5)
+const CO_RATIO = /^\d{1,9}(?:\.\d{1,20})?:\d{1,9}(?:\.\d{1,20})?$/;
+// 시작한 사람의 자료가 원래 어떤 종이였는지(A3 를 A4 로 보고 pt 를 적지 않게). 이상한 값이면 없는 것으로 친다.
+function coOriginal(state) { try { return state?.originalSize ? cleanSize(state.originalSize) : null; } catch { return null; } }
 function coRatio(O, state) {
   const ratio = String(state.ratio || '');
-  if (!/^\d{1,9}:\d{1,9}$/.test(ratio)) return false;
+  if (!CO_RATIO.test(ratio)) return false;
+  const original = coOriginal(state);
+  if (original) { O.record.originalSize = original; configure({ sheet: sheetOf(O.record) }); }
   const [w, h] = ratio.split(':').map(Number);
   const size = state.size && Number(state.size.width) > 0 && Number(state.size.height) > 0
     ? { width: Number(state.size.width), height: Number(state.size.height), unit: typeof state.size.unit === 'string' ? state.size.unit.slice(0, 8) : 'px' }
@@ -3950,14 +3974,14 @@ function coRatio(O, state) {
   if (!size || (O.record.ratio === ratio && JSON.stringify(O.record.size) === JSON.stringify(size))) return false;
   O.record.ratio = ratio;
   O.record.size = size;
-  configure({ aspect: aspectOf(O.record) });
+  configure({ aspect: aspectOf(O.record), sheet: sheetOf(O.record) });
   markRatio(O, O.shapes);
   return true;
 }
 /** 모임(co-edit.js)이 보는 그림 쪽. ctx.O 는 들어온 사람이면 그림을 받은 뒤에 생긴다. */
 function coDoc(ctx, kit, { code = '' } = {}) {
   return {
-    read: () => { const O = ctx.O; return { ratio: O.record.ratio, size: O.record.size, slides: currentSlides(O).map(kit.shareSlide) }; },
+    read: () => { const O = ctx.O; return { ratio: O.record.ratio, size: O.record.size, originalSize: O.record.originalSize, slides: currentSlides(O).map(kit.shareSlide) }; },
     // 끄는 중 · 메뉴가 열린 중 · 영상을 찍는 중에는 기다린다(손 밑의 것이 바뀌지 않게)
     ready: () => !ctx.O || ctx.O.closed || (ctx.O.editor.idle() && !ctx.O.editor.busy()),
     apply: (ops) => coApply(ctx.O, kit, ops),
@@ -4019,10 +4043,11 @@ async function coOpen(ctx, code, state, info) {
   if (!kept && homeEntries(S.list || [], homeGroups(S.list || [])).length >= MAX_DESIGNS) throw Error(`이 브라우저에는 그림을 ${MAX_DESIGNS}개까지 둘 수 있어요. 안 쓰는 그림을 지우고 링크를 다시 열어 주세요.`);
   const fresh = kept ? migrateRecord(kept) : newRecord('16:9');
   const title = Array.from(`(같이 고치기) ${String(info.name || '').trim() || '그림'}`).slice(0, MAX_NAME).join('');
-  const draft = { ...fresh, name: kept ? fresh.name : title, slides, revision: (fresh.revision || 0) + 1, updatedAt: Date.now(), synced: false };
+  const original = coOriginal(state);
+  const draft = { ...fresh, ...(original ? { originalSize: original } : {}), name: kept ? fresh.name : title, slides, revision: (fresh.revision || 0) + 1, updatedAt: Date.now(), synced: false };
   // 그림의 모양은 시작한 사람의 것(이상한 값이면 이 기기의 기본 모양)
   let record;
-  try { record = /^\d{1,9}:\d{1,9}$/.test(String(state.ratio)) ? migrateRecord({ ...draft, ratio: state.ratio, size: state.size }) : migrateRecord(draft); }
+  try { record = CO_RATIO.test(String(state.ratio)) ? migrateRecord({ ...draft, ratio: state.ratio, size: state.size }) : migrateRecord(draft); }
   catch { record = migrateRecord(draft); }
   const saved = await putDesign(record);
   coJoined(code, record.id);
@@ -4726,7 +4751,7 @@ function askDownload(O, btn) {
   // 영상에 담을 쪽: PPT 면 모든 파트(전체 자료)의 쪽을 차례대로, 아니면 이 그림의 장들. 쪽 번호는 왼쪽 목록과 같다(숨긴 장도 센다).
   let filmAll;
   try { filmAll = lessonPages(O).map((v) => v.page); } catch { filmAll = currentSlides(O); }
-  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: 'slides', printEdge: 'margin', clear: false, gifWidth: 480, size: pref.size, vsize: pref.vsize,
+  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: 'slides', printEdge: isPaper(aspect) ? 'full' : 'margin', clear: false, gifWidth: 480, size: pref.size, vsize: pref.vsize,
     range: false, from: 1, to: filmAll.length, readFit: true, voice: true };
   // 장마다 바탕에 깐 영상이 있는지: ''(없다) · 'yes'(있다) · 'gone'(있는데 그 파일이 이 기기에 없다. 조금 뒤에 알게 된다)
   const scenes = currentSlides(O).map((d) => (hasVideo(d) ? 'yes' : ''));
@@ -5419,7 +5444,8 @@ async function printDeck(O,{layout='slides',edge='margin'}={}){
       if(abort.signal.aborted)return;
       status.textContent=`${index+1} / ${entries.length}쪽을 준비하고 있어요…`;
       const aspect=aspectOf(value.record);setupApp(value.record);
-      const {width}=exportSize('medium',aspect);
+      // 종이 문서는 작은 글자가 많아 더 촘촘한 그림으로 뽑는다(A4 에서 약 330dpi).
+      const {width}=exportSize(isPaper(aspect)?'large':'medium',aspect);
       const {blob}=await designToBlob(value.page,{width,aspect,type:'image/png'});
       const url=URL.createObjectURL(blob);urls.push(url);
       pages.push({url,aspect,notes:value.page.notes||'',number:index+1});

@@ -14,6 +14,7 @@ import {htmlFileSource, HTML_FILE_SANDBOX} from './html-file.js';
 import { fitWebFrame, fitHtmlFrame } from './web-fit.js';
 import { chartView } from './chart.js';
 import { mathView } from './math.js';
+import { tableView, placeTable } from './table.js';
 // 장의 기본 글꼴(src/editor.css 의 .fe-card 와 같다): 고른 글꼴이 없거나 아직 받는 중일 때 이것으로 보인다.
 const CARD_FONT = "var(--fe-font, 'Onbatang UI', system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif)";
 
@@ -69,6 +70,11 @@ export function itemView(item) {
   } else if (item.t === 'chart') {
     // 차트: 표로 그린 막대 · 꺾은선 · 원(chart.js). 상자 크기를 따라 늘고 준다.
     node = chartView(item);
+  } else if (item.t === 'table') {
+    // 표(table.js): 진짜 <table>. 글이 많으면 줄이 자라 상자보다 아래로 길어진다.
+    node = tableView(item);
+    const family = fontFamilyOf(item.font);
+    if (family) node.style.fontFamily = `"${family}", ${CARD_FONT}`;
   } else if (item.t === 'web') {
     // 웹사이트 상자: 꾸미기 판 · 그림에는 표지(지구 그림 · 사이트 이름). 발표 화면 · 공유 링크는 그 안에 실제 사이트를 연다(liveWebBoxes).
     node = el('div', { class: 'fi fi-web', dataset: { web: item.url } },
@@ -168,6 +174,7 @@ export function placeItem(node, item) {
       if(source)Object.assign(source.style,{width:`${100/c.w}%`,height:`${100/c.h}%`,left:`${-100*c.x/c.w}%`,top:`${-100*c.y/c.h}%`});
     }
     if (item.t === 'shape') dressShape(node, item);
+    if (item.t === 'table') placeTable(node, item);
   }
 }
 

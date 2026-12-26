@@ -201,3 +201,29 @@ test('missing or corrupt raster, renderer errors and oversized output fail witho
   await assert.rejects(createPptx({slides,renderItem:async()=>new Oversized([],{type:'image/png'})}),code('PPTX_SIZE_LIMIT'));
   await assert.rejects(createPptx({slides:[page([{t:'unknown',id:'eunknown001'}])]}),code('UNSUPPORTED_ELEMENT'));
 });
+
+const table = patch => ({id:'etable001',t:'table',x:50,y:50,w:80,h:40,size:2,color:'#112233',lc:'#445566',line:.2,cols:[1,2,1],rows:[1,1],hr:true,
+  cells:[{text:'가 & 나',cs:2},{},{text:'다',rs:2,bgc:'#ffeeaa'},{text:'굵게 보통',runs:[{s:0,e:2,b:true}],bl:0},{text:'둘째\n줄',align:'r',valign:'top',z:1.5},{}],...patch});
+test('a table becomes an editable PowerPoint table: integer grid, merged cells, borders on both sides, text style',async()=>{
+  const result=await createPptx({slides:[page([table()])],size:{width:210,height:297,unit:'px'}}),files=unzip(result.bytes),xml=files.xml('ppt/slides/slide1.xml');
+  assert.match(files.xml('ppt/presentation.xml'),/<p:sldSz cx="7560000" cy="10692000"/);
+  const widths=[...xml.matchAll(/<a:gridCol w="(\d+)"/g)].map(m=>+m[1]);
+  assert.deepEqual(widths,[1512000,3024000,1512000]);
+  const heights=[...xml.matchAll(/<a:tr h="(\d+)"/g)].map(m=>+m[1]);assert.equal(heights.length,2);
+  assert.equal(+xml.match(/<p:xfrm>.*?cy="(\d+)"/)[1],heights[0]+heights[1]);
+  const cells=[...xml.matchAll(/<a:tc( [^>]*)?>/g)].map(m=>(m[1]||'').trim());
+  assert.deepEqual(cells,['gridSpan="2"','hMerge="1"','rowSpan="2"','','','vMerge="1"']);
+  assert.match(xml,/가 &amp; 나/);assert.match(xml,/<a:t xml:space="preserve">둘째<\/a:t>.*<a:t xml:space="preserve">줄<\/a:t>/);
+  assert.match(xml,/algn="r"/);assert.match(xml,/anchor="t"/);assert.match(xml,/FFEEAA/);
+  assert.match(xml,/b="1"[^>]*>(?:(?!<a:t ).)*<a:t xml:space="preserve">굵게/);
+  const tc=xml.split(/<a:tc(?=[ >])/).slice(1);
+  assert.match(tc[3],/<a:lnL w="0"><a:noFill\/>/,'no line');
+  assert.match(tc[0],/<a:lnB w="15120"/);assert.match(tc[3],/<a:lnT w="15120"/,'the shared edge is written on both cells');
+  assert.ok(!files.files.has('ppt/media/image1.png'));
+});
+test('a rotated or translucent table keeps its look as a picture and says so',async()=>{
+  for(const patch of [{rot:10},{op:50}]){
+    const result=await createPptx({slides:[page([table(patch)])],size:{width:1280,height:720,unit:'px'},renderItem:async()=>png}),xml=unzip(result.bytes).xml('ppt/slides/slide1.xml');
+    assert.ok(!xml.includes('<a:tbl>'));assert.match(xml,/<p:pic>/);assert.ok(result.warnings.some(w=>w.code==='TABLE_AS_PICTURE'));
+  }
+});

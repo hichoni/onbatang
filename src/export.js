@@ -8,6 +8,7 @@ import { el } from './dom.js';
 import {projectCamera, cameraAllowed} from './slide-flow.js';
 import { sceneContent } from './effect-scenes.js';
 import { designView, itemView, paintCard } from './render.js';
+import { tableNodeHeight } from './table-fit.js';
 import { sceneView, scenesReady } from './scene.js';
 import { cleanDesign, settings, fontList, fontFamilyOf } from './model.js';
 import { fontFaceWeight } from './fonts.js';
@@ -45,7 +46,7 @@ function fontData(url) {
 }
 // 디자인이 쓰는 글꼴의 @font-face 들(파일이 있는 글꼴만). 못 받은 글꼴은 기본 글꼴로 나오고, 그 이름을 missing 에 적는다.
 async function fontRules(design) {
-  const used = new Set(design.items.flatMap((it) => (it.t === 'text' ? [it.font] : it.t === 'link' && it.label && it.labelFont ? [it.labelFont] : [])));
+  const used = new Set(design.items.flatMap((it) => (it.t === 'text' || it.t === 'table' ? [it.font] : it.t === 'link' && it.label && it.labelFont ? [it.labelFont] : [])));
   const missing = [];
   const rules = await Promise.all(fontList().filter((f) => used.has(f.id) && f.url).map(async (f) => {
     const data = await fontData(new URL(f.url, document.baseURI).href);
@@ -208,7 +209,7 @@ export async function designToHtmlFlow(design, {width = 1080, aspect = settings(
     for (const [i,node] of nodes.entries()) {
       signal?.throwIfAborted();
       const item = d.items[i], target = projected.items[i];
-      const w = Math.max(1,node.offsetWidth), h = Math.max(1,node.offsetHeight);
+      const w = Math.max(1,node.offsetWidth), h = Math.max(1,item.t === 'table' ? tableNodeHeight(node) : node.offsetHeight);
       // Symmetric padding retains punctuation overhang, outlines and shadows.
       const pad = Math.ceil(Math.max(8, (item.size || 0) * W / 100, (item.line || 0) * W / 100 * 2));
       const sw = Math.ceil(w + 2*pad), sh = Math.ceil(h + 2*pad);

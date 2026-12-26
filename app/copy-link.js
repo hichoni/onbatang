@@ -17,6 +17,7 @@ const MESSAGES = {
   onbatang_copy_not_ready: '보낸 사람이 아직 자료를 올리는 중이에요. 잠시 뒤 링크를 다시 열어 주세요.',
   onbatang_copy_changed: '보낸 사람이 그사이 자료를 새로 올렸어요. 링크를 다시 열어 주세요.',
   onbatang_copy_view_only: '보기 전용 링크예요. 재생 화면으로 열어요.',
+  copy_newer: '더 새 판의 온바탕에서 만든 자료예요. 화면을 새로 고친 뒤 링크를 다시 열어 주세요.',
 };
 export function copyMessage(error) {
   const text = String(error?.message || error || '');
@@ -326,7 +327,11 @@ export function copyRecords(raw, { now = Date.now(), rand = Math.random } = {}) 
     while (!isDesignId(id) || records.some((r) => r.id === id)) id = newDesignId(now + i, rand());
     let record = null;
     try { record = cleanRecord({ ...rest, id, slides, updatedAt: now, ...(fresh ? { source: { ...rest.source, sourceDocumentId: fresh } } : {}) }); }
-    catch (error) { console.warn(error); }
+    catch (error) {
+      // 더 새 판에서 만든 자료: 그 파트만 빼고 받으면 빠진 줄 모른다. 모두 멈추고 알린다.
+      if (['UNSUPPORTED_SCHEMA', 'UNSUPPORTED_ELEMENT', 'TABLE_LIMIT'].includes(error?.code)) throw Error('copy_newer', { cause: error });
+      console.warn(error);
+    }
     if (record) records.push(record);
   }
   return records;

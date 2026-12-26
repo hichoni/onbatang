@@ -672,10 +672,10 @@ export function matchItems(before, after) {
   return pairs.sort((p, q) => p[1] - q[1]);
 }
 // 짝이 된 두 요소의 내용이나 꾸밈이 다른지(글 · 그림 · 색 …). 다르면 옮겨 가는 동안 앞 것은 사라지고 새것이 나타난다(겹쳐 보이지 않게).
-const LOOK_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'color', 'bgc', 'mask', 'crop', 'font', 'typeface', 'bold', 'italic', 'under', 'align', 'stroke', 'shadow', 'line', 'lc', 'hollow', 'head', 'dash', 'op'];
+const LOOK_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'color', 'bgc', 'mask', 'crop', 'font', 'typeface', 'bold', 'italic', 'under', 'align', 'stroke', 'shadow', 'line', 'lc', 'hollow', 'head', 'dash', 'op', 'cells', 'cols', 'rows', 'hr', 'hc', 'hbg', 'valign'];
 export const looksChanged = (a, b) => LOOK_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
 // 내용(무엇을 그렸는지)만 견준다: 이것이 다르면 영상에서 앞 것과 새것 두 갈래로 그려 녹듯이 바꾼다. 꾸밈(색 · 크기 · 둥글기 …)은 이어 간다.
-const CONTENT_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'mask', 'crop'];
+const CONTENT_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'mask', 'crop', 'cells', 'cols', 'rows', 'hr', 'hc'];
 export const contentChanged = (a, b) => CONTENT_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
 const NUM_KEYS = ['x', 'y', 'w', 'h', 'size', 'op', 'r', 'lh'];
 const COLOR_KEYS = ['color', 'lc', 'bgc', 'stroke'];

@@ -3,6 +3,7 @@
 // 더 들여 쓴 줄은 한 단계 아래 내용, ">" 로 시작하는 줄은 그 장의 발표자 노트. 빈 줄은 건너뛴다.
 import { BACKGROUNDS, cleanItem, newShape, settings, textLimit } from '../src/model.js';
 import { newId, cleanNotes } from '../src/document.js';
+import { tableTexts } from '../src/table.js';
 import { slideMotion } from './designs.js';
 import { deckKind, deckPage } from './outline-deck.js';
 import { THEME_STYLES } from './themes.js';
@@ -153,15 +154,16 @@ export function outlineFromAnswer(answer) {
 
 /**
  * AI-G 에게 개요를 부탁할 때 참고로 보낼 지금 그림의 글(선생님이 고른 경우에만 보낸다). 화면을 모르는 자료.
- * 장마다 "N장" 아래에 글 조각(위에서 아래 차례) · 선 위의 글 · 발표자 노트(">")를 적는다. 지금 장은 표시한다.
+ * 장마다 "N장" 아래에 글 조각(위에서 아래 차례) · 표(줄마다 한 줄) · 선 위의 글 · 발표자 노트(">")를 적는다. 지금 장은 표시한다.
  * 숨긴 장도 적는다(선생님 자료이므로). 사진 · 영상은 보내지 않는다. 길면 지금 장에서 먼 장부터 줄이고, 그래도 길면 자른다.
  */
 export const DRAWING_TEXT_MAX = 6000;
 export function drawingText(slides, { title = '', at = 0, max = DRAWING_TEXT_MAX } = {}) {
   const pages = (Array.isArray(slides) ? slides : []).map((slide, i) => {
-    const items = (slide?.items || []).filter((it) => (it?.t === 'text' && String(it.text || '').trim()) || (it?.t === 'link' && String(it.label || '').trim()));
+    const items = (slide?.items || []).filter((it) => (it?.t === 'text' && String(it.text || '').trim()) || (it?.t === 'link' && String(it.label || '').trim()) || (it?.t === 'table' && tableTexts(it).length));
     const lines = items.slice().sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0) || (Number(a.x) || 0) - (Number(b.x) || 0))
-      .map((it) => `  - ${String(it.t === 'link' ? it.label : it.text).replace(/\s+/g, ' ').trim()}`);
+      .flatMap((it) => (it.t === 'table' ? it.rows.map((_, r) => it.cells.slice(r * it.cols.length, (r + 1) * it.cols.length).map((c) => c.text || '').join(' | ')).filter((row) => /[^ |]/.test(row)).map((row, r) => (r ? row : `(표) ${row}`)) : [it.t === 'link' ? it.label : it.text]))
+      .map((text) => `  - ${String(text).replace(/\s+/g, ' ').trim()}`);
     const notes = cleanNotes(slide?.notes).replace(/\s+/g, ' ').trim();
     if (notes) lines.push(`  > ${notes}`);
     return { i, head: `${i + 1}장${i === at ? ' (지금 장)' : ''}${slide?.hidden ? ' (숨긴 장)' : ''}`, lines };

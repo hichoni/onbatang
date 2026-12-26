@@ -18,9 +18,9 @@ import { fixWebmDuration } from '../app/webm.js';
 const APP = fileURLToPath(new URL('../app/', import.meta.url));
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-test('그림의 모양은 네 가지이고, 모르는 모양은 정사각형으로 읽는다', () => {
-  assert.deepEqual(RATIOS.map((r) => r.id), ['1:1', '4:5', '16:9', '9:16']);
-  assert.deepEqual(RATIOS.map((r) => r.name), ['정사각형', '세로', '가로', '길게']);
+test('그림의 모양은 여섯 가지이고, 모르는 모양은 정사각형으로 읽는다', () => {
+  assert.deepEqual(RATIOS.map((r) => r.id), ['1:1', '4:5', '16:9', '9:16', '210:297', '297:210']);
+  assert.deepEqual(RATIOS.map((r) => r.name), ['정사각형', '세로', '가로', '길게', 'A4 세로', 'A4 가로']);
   assert.equal(ratioOf('3:2').id, '3:2');
   assert.equal(ratioOf('bad').id, '1:1');
   assert.equal(ratioOf('16:9').aspect, 16 / 9);

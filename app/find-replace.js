@@ -3,6 +3,7 @@
 import { cleanNotes } from '../src/document.js';
 import { LINK_LABEL_MAX } from '../src/links.js';
 import { shiftRuns } from '../src/runs.js';
+import { TABLE_LIMITS, setCellText, tableLength, tableTexts } from '../src/table.js';
 
 // 요소에서 찾을 글이 든 칸: 글상자는 text, 연결선은 선 위의 글(label)
 const fieldOf = (it) => (it?.lock ? null : it?.t === 'text' ? 'text' : it?.t === 'link' && typeof it.label === 'string' ? 'label' : null);
@@ -16,7 +17,7 @@ export function findText(slides, { find = '', caseSensitive = false, notes = tru
   const re = pattern(find, caseSensitive), out = [];
   (Array.isArray(slides) ? slides : []).forEach((slide, index) => {
     let count = 0;
-    for (const it of slide?.items || []) { const key = fieldOf(it); if (key) count += countIn(it[key], re); }
+    for (const it of slide?.items || []) { const key = fieldOf(it); if (key) count += countIn(it[key], re); else if (it?.t === 'table' && !it.lock) for (const text of tableTexts(it)) count += countIn(text, re); }
     if (notes) count += countIn(slide?.notes, re);
     if (count) out.push({ index, count });
   });
@@ -36,6 +37,19 @@ export function replaceText(slides, { find = '', replace = '', caseSensitive = f
     let changed = false;
     const items = (slide?.items || []).map((it) => {
       const key = fieldOf(it);
+      // 표: 칸마다 바꾼다. 한 칸이나 표 전체의 한도를 넘게 되는 칸은 그대로 두고 센다.
+      if (it?.t === 'table' && !it.lock) {
+        let table = it;
+        it.cells.forEach((cell, at) => {
+          const hits = countIn(cell.text, re), C = it.cols.length;
+          if (!hits) return;
+          const text = cell.text.replace(re, () => replace);
+          if (text.length > TABLE_LIMITS.text || tableLength(table) - cell.text.length + text.length > TABLE_LIMITS.total) { skipped++; return; }
+          count += hits; changed = true;
+          table = setCellText(table, Math.floor(at / C), at % C, text);
+        });
+        return table;
+      }
       if (!key) return it;
       const hits = countIn(it[key], re);
       if (!hits) return it;

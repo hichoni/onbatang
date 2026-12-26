@@ -21,6 +21,7 @@ import {designWeb} from '../src/web.js';
 import {designLive} from '../src/live.js';
 import {cleanChart} from '../src/chart.js';
 import {cleanMath} from '../src/math.js';
+import {cleanTable} from '../src/table.js';
 export { SCHEMA_VERSION, DocumentError };
 
 export const RATIOS = [
@@ -28,6 +29,9 @@ export const RATIOS = [
   { id: '4:5', name: '세로', desc: '포스터처럼', aspect: 4 / 5 },
   { id: '16:9', name: '가로', desc: '발표 화면처럼', aspect: 16 / 9 },
   { id: '9:16', name: '길게', desc: '휴대폰 화면처럼', aspect: 9 / 16 },
+  // A4: 정수 비율(mm)로 적는다. 0.173.0 이하도 이 비율의 자료를 그대로 연다(이름만 "원본 비율").
+  { id: '210:297', name: 'A4 세로', desc: '가정통신문처럼', aspect: 210 / 297 },
+  { id: '297:210', name: 'A4 가로', desc: '표 · 계획서처럼', aspect: 297 / 210 },
 ];
 export const DEFAULT_RATIO = '16:9';
 export const MAX_DESIGNS = 60;        // 둘 수 있는 그림 수(내 그림의 칸 수: 한 PPT 를 나눠 담은 파트들은 한 칸으로 센다, homeEntries)
@@ -63,6 +67,8 @@ export function exportSize(sizeId, aspect) {
   return { id: size.id, width, height };
 }
 
+/** 가로 ÷ 세로가 A4 종이인가(세로 · 가로). 인쇄할 때 여백 없이 원래 크기로 뽑는다. */
+export const isPaper = (aspect) => [210 / 297, 297 / 210].some((a) => Math.abs(a - aspect) < 0.002);   // PDF · PPT 의 A4 는 비율이 조금씩 다르다
 export const ratioOf = (id) => {
   const preset = RATIOS.find((r) => r.id === id);
   if (preset) return preset;
@@ -175,7 +181,9 @@ const cleanSlide = (d, index, documentId) => {
     const chart=item.t==='chart'?cleanChart(item):null;
     // 수식: TeX 글과 그린 모양(검사한 것만)은 math.js 가 정리한다.
     const math=item.t==='math'?cleanMath(item):null;
-    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...(chart||{}), ...(math||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
+    // 표: 줄 · 칸 · 칸마다의 글과 꾸밈은 table.js 가 정리한다(배열은 위의 ITEM_FIELDS 로 옮겨지지 않는다).
+    const table=item.t==='table'?cleanTable(item):null;
+    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...(chart||{}), ...(math||{}), ...(table||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
   }) };
 };
 const MAX_DECK_PARTS = 100;

@@ -7,10 +7,10 @@ import {WATER_PHASE,WATER_TIME,waterParts} from './water-phase.js';
 import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './document.js';
 import {
   COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, newText, DEFAULT_FONT,
-  cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newMath, refitMath, newPhoto, moveItem, rotateItem,
+  cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newTable, newMath, refitMath, newPhoto, moveItem, rotateItem,
   designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
   designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, placeRange, regroup, newGroupId,
-  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, longTextLimit, roomyText, splitText, restyle, sharedLook,
+  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, longTextLimit, roomyText, splitText, restyle, sharedLook, paperWidth, pointsOf, sizeOfPoints, smallText,
 } from './model.js';
 import { ENTERS, COMBOS, TRANSITIONS, EMPHASES, IDLES, EXITS, SPEEDS, DELAYS, STILL, planMotion, playEnter, playEmphasis, playExit, playIdle, playDesign, playTransition, morphs, enterTime, emphasisTime, exitTime } from './motion.js';
 import { searchStickers } from './stickers.js';
@@ -19,6 +19,8 @@ import { designView, itemView, placeItem, paintCard, shapeThumb, webCard, ytKeep
 import { designWeb, embedOf, blockedSite, isYouTubePage, webHost } from './web.js';
 import { styleRuns, runsAll, dropRunKey, shiftRuns } from './runs.js';
 import { CHART_KINDS } from './chart.js';
+import { createTableEditor, TABLE_STYLE_KEYS } from './table-edit.js';
+import { TABLE_LIMITS, sampleTable, pastedTable } from './table.js';
 import { openChartDialog, chartKindIcon } from './chart-dialog.js';
 import { openTemplatePicker } from './template-picker.js';
 import { openMathDialog } from './math-dialog.js';
@@ -63,7 +65,10 @@ const TOOL_GROUPS = [
 const VIDEO_LIMITS = { maxSeconds: 60, maxFileSeconds: 300, maxBytes: 200 * 1024 * 1024 };
 const ALIGN_NAME = { l: '왼쪽', c: '가운데', r: '오른쪽' };
 const ALIGN_ICON = { l: 'alignL', c: 'alignC', r: 'alignR' };
-const ITEM_ICON = { text: 'text', emoji: 'shapes', shape: 'shapes', art: 'shapes', image: 'image', yt: 'video', chart: 'chart', math: 'math' };
+const ITEM_ICON = { text: 'text', emoji: 'shapes', shape: 'shapes', art: 'shapes', image: 'image', yt: 'video', chart: 'chart', math: 'math', table: 'table' };
+const VALIGN_NAME = { top: '위', middle: '가운데', bottom: '아래' };
+const VALIGN_ICON = { top: 'pageT', middle: 'pageM', bottom: 'pageB' };
+const NEXT_VALIGN = { top: 'middle', middle: 'bottom', bottom: 'top' };
 const NEXT_ALIGN = { l: 'c', c: 'r', r: 'l' };
 const LONG_PRESS = 550;       // 손가락으로 이만큼(ms) 누르고 있으면 오른쪽 누르기 메뉴가 열린다
 // 복사해 둔 요소들(이 화면 안에서만 쓰는 클립보드. 다른 카드에 붙여 넣을 수 있다). 여럿을 함께 복사하면 여럿이 들어 있다.
@@ -109,7 +114,7 @@ const BLOB_CACHE = 12;         // 이번에 올린 사진의 파일 내용을 �
  */
 export function createEditor({
   design = null, onChange = () => {}, uploadImage = null, loadImageBlob = null, fonts = fontList, notify = toast, onAspect = () => {},
-  uploads = null, usedElsewhere = null, onRemoveUpload = null, onMotionAll = null, motionSets = null, slideFlow = null, onPhotoStudy = null, canPaste = () => true,
+  uploads = null, usedElsewhere = null, onRemoveUpload = null, onMotionAll = null, motionSets = null, slideFlow = null, onPhotoStudy = null, canPaste = () => true, tableNote = () => '',
   documentImport = null, colorPalettes = null,
   inspector = false, onToolOpen = null, onToolClose = null, onShowCanvas = onToolClose, onInsert = null,
   saveVideo = null, createCamera = null, videoLimits = null, videoNote = '', videoHint = '',
@@ -340,6 +345,37 @@ export function createEditor({
   // 고른 것이 꼭 한 그룹인지(그룹 해제 단추를 보일지).
   const isGroup = () => many.length >= 2 && !!items()[many[0]]?.g && many.every((i) => items()[i].g === items()[many[0]].g) && groupOf(many[0]).length === many.length;
   const focusStage = () => stage.focus({ preventScroll: true });
+  // 표를 장 위에서 고치는 일(table-edit.js): 고른 칸 · 칸에 글쓰기 · 줄과 칸. 끌기와 기록은 여기서 맡는다.
+  const tables = createTableEditor({
+    stage, cardEl, notify, focusStage, itemAt, undo, redo, stopDrag, remember,
+    cur: () => (many.length ? null : cur()), at: () => sel, node: () => nodes[sel], sizeRange,
+    put: (next, options) => put(next, options), onChange: () => onChange(), syncSel: () => syncSel(), renderUi: () => renderUi(), renderBar: () => renderBar(),
+    forget: () => { past.pop(); future = lost; onUnremember?.(); markHistory(); },
+    find: (id) => { const i = items().findIndex((it) => it.id === id); if (i >= 0) select(i); return i >= 0 && sel === i; },
+    stopLinking: () => stopLinking(),
+    copied: () => { clipboard = null; clipTicket++; clipStamp = null; },
+    // 클립보드의 글이 방금 복사한 조각(글이 없는 것)을 가리키는 표시인지
+    isPieces: (text) => !!clipboard?.length && clipStamp !== null && text === clipStamp && !clipboard.some((it) => it.t === 'text' && it.text),
+    menu: (x, y) => openMenu(x, y, { keep: true }),
+    swatches: (value, onPick, options) => swatches(value, onPick, options),
+    chip: (label, on, onClick, data) => el('button', { class: `fe-chip${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!on), dataset: data, onClick }, label),
+  });
+  overlay.insertBefore(tables.box, selBox);
+  overlay.append(tables.quick);
+  // 글을 쓰는 중인 조각의 번호(글상자나 표의 칸). 없으면 -1.
+  const writing = () => (editing >= 0 ? editing : tables.live() ? sel : -1);
+  // 글이 칸보다 많아졌으면 표의 줄을 늘린다(글꼴 · 크기 · 너비가 바뀐 뒤). 늘렸으면 true.
+  function fitTable(i) {
+    const it = items()[i];
+    if (it?.t !== 'table' || !nodes[i]) return false;
+    const next = tables.fit(it, nodes[i]);
+    if (next === it) return false;
+    const list = items().slice();
+    list[i] = cleanItem(next, { keepSpaces: true });
+    placeItem(nodes[i], list[i]);
+    card.items = list;
+    return true;
+  }
 
   // ---------- 실행 취소 · 다시 실행 ----------
   // 카드의 모양(aspect)도 함께 적어 둔다: 모양을 바꾼 것도 실행 취소로 되돌아가고, 요소의 높이(세로에 대한 %)가 그때의 모양과 짝이 맞는다.
@@ -1048,12 +1084,13 @@ export function createEditor({
       if (endsAt) { k.style.left = `${endsAt[n][0]}%`; k.style.top = `${endsAt[n][1]}%`; }
     });
     syncFrame();
+    tables.draw(!!node && it?.t === 'table' && !cropJob && !linking);
     selBox.hidden = !it || !node || !!cropJob || it.t === 'link';
     if (selBox.hidden) return;
     selBox.style.left = `${it.x}%`;
     selBox.style.top = `${it.y}%`;
     // 잠근 것은 손잡이가 없고, 글을 고치는 중에는 글상자의 테(.editing)와 어긋나 보이니, 그때는 꼭 맞게 두른다.
-    const least = it.lock || editing === sel ? 0 : minBox();
+    const least = it.lock || editing === sel || it.t === 'table' ? 0 : minBox();
     const [w, h] = [node.offsetWidth, node.offsetHeight];
     selBox.style.width = `${Math.max(w, least)}px`;
     selBox.style.height = `${Math.max(h, least)}px`;
@@ -1125,6 +1162,7 @@ export function createEditor({
     if (cropJob || linking || editing >= 0) return null;
     const set = many.length ? (isGroup() ? many.slice() : null) : sel >= 0 ? [sel] : null;
     if (!set || set.some((i) => !items()[i] || !nodes[i] || items()[i].lock || items()[i].t === 'link')) return null;
+    if (set.length === 1 && items()[set[0]].t === 'table') return null;      // 표에는 줄과 칸을 더하는 + 가 따로 있다
     return set;
   }
   function drawGrow() {
@@ -1219,6 +1257,7 @@ export function createEditor({
       return;
     }
     endEdit();
+    tables.clear();
     stopDrag();
     if (i >= 0) stopPreview();           // 미리 보느라 숨겨 둔 요소를 고르는 일이 없게
     textRange = null;                    // 다른 조각을 고르면 고른 글자 구간은 잊는다
@@ -1289,17 +1328,19 @@ export function createEditor({
   function change(patch, { keepPop = true } = {}) {
     if (!cur()) return;
     if (rangeChange(patch)) return;
+    // 표의 꾸밈: 고른 칸이 있으면 그 칸에만, 없으면 표 전체에
+    if (cur().t === 'table' && !cur().lock && Object.keys(patch).every((k) => TABLE_STYLE_KEYS.includes(k))) { tables.style(patch); return; }
     endEdit();
     stopDrag();
     let merged = { ...cur(), ...patch };
     // 글상자 전체의 굵게 · 기울임 · 밑줄 · 색을 바꾸면 그 서식의 부분 서식은 지운다(전체가 정말 그렇게 되게).
     if (merged.t === 'text' && merged.runs?.length) for (const [key, k] of RUN_KEYS) if (key in patch) merged = { ...merged, runs: dropRunKey(merged, k) };
-    const next = cleanItem(merged, { keepSpaces: true });
+    const next = cleanItem(smallText(merged), { keepSpaces: true });
     if (!next) return;
     const tall = tallOf(sel);
     remember();
     put(next, { rebuild: true });
-    if (holdTop(sel, tall)) syncSel();
+    if (holdTop(sel, tall) || fitTable(sel)) syncSel();
     if (!keepPop) pop = null;
     renderUi();
     onChange();
@@ -1536,6 +1577,7 @@ export function createEditor({
   function startLinking(from = -1) {
     if (items().filter((it) => it.t !== 'link').length < 2) { notify('먼저 이을 조각(도형·글·사진)을 두 개 넣어 주세요. 그다음 차례로 누르면 화살표로 이어져요.', 4500); return; }
     endEdit();
+    if (tables.inCells()) { tables.clear(); syncSel(); }
     stopDrag();
     if (pop) toggle(pop);
     linking = { from: from >= 0 && items()[from] && items()[from].t !== 'link' ? from : null };
@@ -1627,15 +1669,42 @@ export function createEditor({
     const mine = clipboard?.length && !images.length && (clipStamp === null || value === clipStamp);
     if (mine) { clipPaste(at); return true; }
     if (images.length && (!value.trim() || /<img[\s>]/i.test(html))) { addPhotoFiles(images.slice(0, 1)); return true; }
-    const one = value.trim();
+    // 엑셀 · 한글 · 구글 시트의 표는 표 조각으로. 글과 표가 섞인 문서를 통째로 복사한 것은 글로 넣는다.
+    const { grid, text: plain } = pastedTable({ text: value, html });
+    if (grid?.over) { notify(`표가 너무 커요. 줄 ${TABLE_LIMITS.rows}개, 칸 ${TABLE_LIMITS.cols}개, 모두 ${TABLE_LIMITS.cells}칸까지 나눠서 복사해 주세요.`, 6000); return true; }
+    if (grid && grid.R * grid.C > 1) { addGrid(grid, at); return true; }
+    const one = plain.trim();
     if (!one) {
       if (clipboard?.length) { clipPaste(at); return true; }
       return false;
     }
     if (!/\s/.test(one) && parseYouTube(one)) { addYouTube(one); return true; }
     if (/^https?:\/\/\S+$/i.test(one)) { addWebBox(one); return true; }
-    pasteText(value.replace(/^\n+|\s+$/g, ''), at);
+    pasteText(plain.replace(/^\n+|\s+$/g, ''), at);
     return true;
+  }
+  // 복사해 온 표를 표 조각으로 놓는다. 장보다 길면 글자를 줄여 보고, 그래도 길면 알린다.
+  function addGrid(grid, at) {
+    const note = tableNote();
+    if (note) { notify(note, 6000); return; }
+    const { R, C } = grid;
+    const made = newTable({ cols: grid.cols || new Array(C).fill(1), rows: new Array(R).fill(1), cells: grid.cells }, { color: backgroundOf(card.bg).ink, ...(at || {}) });
+    if (!made) { notify('이 표는 글이 너무 길어 넣지 못했어요. 나눠서 복사해 주세요.', 5000); return; }
+    const before = items().length;
+    add({ ...made, id: newId() }, { edit: false });
+    if (items().length === before) return;
+    fitTable(sel);
+    const low = sizeRange(cur()).min;
+    for (let n = 0; n < 12 && cur().h > 94 && cur().size > low; n++) {
+      const it = cur(), size = Math.max(low, it.size * 0.9);
+      put(cleanItem({ ...it, size, h: R * size * 2.2 * settings().aspect }, { keepSpaces: true }), { rebuild: true });
+      fitTable(sel);
+    }
+    const it = cur(), half = it.h / 2;
+    put(cleanItem({ ...it, y: it.h > 94 ? 3 + half : Math.min(97 - half, Math.max(3 + half, it.y)) }, { keepSpaces: true }));
+    renderUi();
+    onChange();
+    if (it.h > 94) notify('표가 길어 장 아래로 넘어가요. 줄을 나눠 다음 장에 옮기면 보기 좋아요.', 6000);
   }
   const OVER_NOTE = '글을 모두 넣었지만 길어서 장 밖으로 넘쳐요. 여러 장에 나눠 담으면 보기 좋아요.';
   // 글을 글상자로 놓는다. 보통 한도(120자)를 넘어도 한 상자에 다 넣고(roomyText), 장보다 길면 글자를 줄이거나(fitText) 나란히 여러 상자로 나눈다(fitColumns).
@@ -1709,6 +1778,7 @@ export function createEditor({
   // at({ x, y })을 주면 그 자리에(오른쪽 누르기 메뉴로 빈 곳에 붙일 때. 여럿이면 그 가운데가 거기에), 아니면 원래 자리에서 조금 옆에.
   function clipPaste(at = null) {
     if (!clipboard?.length) { notify('먼저 조각을 복사해요 (오른쪽 누르기 → 복사).'); return; }
+    if (clipboard.some((item) => item.t === 'table') && tableNote()) { notify(tableNote(), 6000); return; }
     if (!clipboard.every(item => canPaste(item))) {
       notify('이 그림에 없는 원본 자료가 연결되어 있어요. 원래 그림을 복사해서 사용해 주세요.', 5000);
       return;
@@ -1794,6 +1864,7 @@ export function createEditor({
     if (!keep) {
       const at = itemAt(x, y, touch);
       if (!(many.length && many.includes(at))) select(at);       // 여럿 고른 것 위에서 열면 그 묶음에 할 일이 나온다
+      if (tables.inCells()) tables.pickAt(x, y);
     }
     const it = cur();
     const rect = stage.getBoundingClientRect();
@@ -1842,9 +1913,11 @@ export function createEditor({
       ];
     } else if (it.lock) {
       groups = [[row('unlock', '잠금 해제', '', () => change({ lock: false })), row('copy', '복사', 'Ctrl+C', () => { clipCopy(); focusStage(); })]];
+    } else if (tables.inCells()) {
+      groups = [...tables.menuGroups(row), [row('trash', '표 지우기', '', remove, { danger: true })]];
     } else {
       groups = [
-        it.t === 'text' ? [row('pencil', '글 고치기', 'Enter', () => startEdit(true))] : [],
+        it.t === 'text' ? [row('pencil', '글 고치기', 'Enter', () => startEdit(true))] : it.t === 'table' ? [row('pencil', '표 고치기', 'Enter', tables.begin)] : [],
         [
           row('copy', '복사', 'Ctrl+C', () => { clipCopy(); focusStage(); }),
           row('cut', '잘라내기', 'Ctrl+X', clipCut),
@@ -1868,7 +1941,7 @@ export function createEditor({
           row('toBack', '맨 뒤로', '', () => order('bottom', { keepOpen: false }), { disabled: sel === 0 }),
         ],
         // 글상자는 뒤집지 않는다(도구 막대와 같은 기준)
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' ? [] : [
+        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' ? [] : [
           row('flipH', '좌우 뒤집기', '', () => change({ fx: !cur().fx }, { keepPop: false })),
           row('flipV', '상하 뒤집기', '', () => change({ fy: !cur().fy }, { keepPop: false })),
         ],
@@ -1944,6 +2017,7 @@ export function createEditor({
     if (!card) return;
     // 글을 고치는 중에는 브라우저의 메뉴(붙여넣기·맞춤법 등)를 그대로 쓴다.
     if (editing >= 0 && nodes[editing]?.contains(e.target)) return;
+    if (tables.live() && String(window.getSelection())) return;             // 칸에서 글자를 골랐으면 그 글자의 메뉴(복사 · 맞춤법)
     e.preventDefault();
     if (menu) return;                 // 길게 눌러 이미 열었다
     openMenu(e.clientX, e.clientY);
@@ -1958,6 +2032,8 @@ export function createEditor({
   function applyLayout(id, sure = false) {
     const layout = layoutList().find((l) => l.id === id);
     if (!layout) return;
+    const barred = layoutItems(id).some((it) => it.t === 'table') && tableNote();
+    if (barred) { notify(barred, 6000); return; }
     endEdit();
     stopDrag();
     // 올려 둔 사진은 템플릿을 바꿔도 남긴다(맨 아래에 깔린 채로). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
@@ -2043,7 +2119,7 @@ export function createEditor({
     const list = items().slice();
     let changed = 0;
     for (const i of idx) {
-      const next = cleanItem(applyStyle(list[i], styleClip), { keepSpaces: true });
+      const next = cleanItem(smallText(applyStyle(list[i], styleClip)), { keepSpaces: true });
       if (next && JSON.stringify(next) !== JSON.stringify(list[i])) { list[i] = next; changed++; }
     }
     if (!changed) { notify('이 요소에는 담아 둔 스타일에서 옮길 것이 없어요.'); return; }
@@ -2184,6 +2260,7 @@ export function createEditor({
     stopDrag();
     if (record) remember();
     put(next);
+    if (fitTable(sel)) syncSel();
     syncFrame(true);
     onChange();
   }
@@ -2267,6 +2344,7 @@ export function createEditor({
     bar.querySelector('.fe-tb.edit')?.classList.toggle('on', editing >= 0 && editing === sel);
   }
   function endEdit() {
+    tables.close();
     if (editing < 0) return;
     const i = editing;
     editing = -1;
@@ -2317,6 +2395,7 @@ export function createEditor({
   stage.addEventListener('paste', (e) => {
     clearTimeout(pasteWait); pasteWait = 0;
     if (editing >= 0 || cam) return;
+    if (tables.inCells() && tables.paste({ text: e.clipboardData?.getData('text/plain') || '', html: e.clipboardData?.getData('text/html') || '' })) { e.preventDefault(); return; }
     e.preventDefault();
     const data = e.clipboardData;
     const files = [...(data?.files || [])];
@@ -2437,6 +2516,8 @@ export function createEditor({
     }
     if (e.target.closest?.('.fe-empty-go, .fe-grow')) return;   // 빈 장의 빠른 시작 · 이어서 하나 더 단추는 그냥 누른다  // 빈 장의 빠른 시작 단추는 그냥 누른다(고르기 · 끌기를 시작하지 않는다)
     if (editing >= 0 && nodes[editing]?.contains(e.target)) return;   // 글을 고치는 중에는 글 안을 눌러 자리를 옮길 수 있게 둔다
+    flushField();                                   // 적다 만 숫자를 먼저 넣는다(칸을 연 뒤에 들어가면 그 칸의 글쓰기가 끝난다)
+    if (tables.pointerdown(e)) { stopPreview(); return; }        // 표의 칸을 고르는 중: 칸 옮기기 · 여러 칸 고르기
     textRange = null;                               // 카드의 다른 곳을 누르면 고른 글자 구간은 잊는다
     flushField();                                   // 적다 만 숫자를 먼저 넣는다(뒤늦게 들어가 막 시작한 끌기를 멈추지 않게)
     endEdit();
@@ -2650,6 +2731,12 @@ export function createEditor({
     }
     const rect = drag.rect = stage.getBoundingClientRect();     // 끄는 도중에 장이 확대되거나 밀려도 지금 크기로 셈한다
     let next = from;
+    if (mode === 'col' || mode === 'row') {
+      // 표의 칸 · 줄 경계: 글이 들어갈 만큼은 늘 남긴다
+      const spot = spotOf(e, rect), made = tables.dragEdge(mode, from, Number(drag.corner), (spot[0] - drag.from0[0]) / 100 * rect.width, (spot[1] - drag.from0[1]) / 100 * rect.height);
+      if (made) put(cleanItem(tables.fit(cleanItem(made, { keepSpaces: true }), nodes[sel]), { keepSpaces: true }));
+      return;
+    }
     if (mode === 'label') {
       const labelAt = linkLabelT(from, [(e.clientX - rect.left) / rect.width * 100, (e.clientY - rect.top) / rect.height * 100], settings().aspect);
       if (labelAt !== (items()[sel].labelAt ?? 0.5)) put({ ...from, labelAt }, { rebuild: true });   // 선의 길은 그대로라 다시 그려야 글이 따라온다
@@ -2688,6 +2775,7 @@ export function createEditor({
       // rendered height so its opposite corner stays still after that reflow.
       const node = nodes[sel];
       placeItem(node, next);
+      if (next.t === 'table') { next = cleanItem(tables.fit(next, node, { hold: false }), { keepSpaces: true }); placeItem(node, next); }
       next = anchorResizedItem(from, next, { ...box, afterWidth: node.offsetWidth, afterHeight: node.offsetHeight });
       const tall = tallOf(sel), was = box.height / rect.height * 100;
       // 장보다 긴 글상자: 너비를 바꿔 줄 수가 달라져도 글의 처음이 있던 자리에 남는다.
@@ -2733,6 +2821,8 @@ export function createEditor({
       if (under >= 0 && under !== sel && !items()[under].lock) select(under);      // 잠근 것(배경으로 깐 사진)으로는 넘어가지 않는다
       return;
     }
+    // 이미 고른 표를 한 번 더 누르면(마우스도) 그 칸에 커서를 넣는다.
+    if (again && mode === 'move' && e.type === 'pointerup' && cur()?.t === 'table') { if (!cur().lock) tables.openAt(e.clientX, e.clientY); return; }
     // 이미 고른 텍스트를 손가락으로 한 번 더 누르면 글을 고친다(마우스는 두 번 누르기).
     if (again && mode === 'move' && e.type === 'pointerup' && e.pointerType && e.pointerType !== 'mouse') {
       if(cur()?.t==='image')openCrop();else startEdit();
@@ -2759,6 +2849,7 @@ export function createEditor({
     // 차트를 두 번 누르면 표 고치기 창을, 수식은 수식 창을 연다.
     if (it?.t === 'chart' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { editChart(); return; }
     if (it?.t === 'math' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { editMath(); return; }
+    if (it?.t === 'table') { if (!it.lock && !tables.inCells()) tables.openAt(e.clientX, e.clientY); return; }
     const box = nodes[sel]?.getBoundingClientRect();
     if (!it || !['text','image'].includes(it.t) || !box) return;
     if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
@@ -2790,6 +2881,7 @@ export function createEditor({
       }
       return;                                       // 글을 고치는 중에는 글자판이 글로 간다
     }
+    if ((!linking || tables.live()) && tables.inCells() && tables.key(e)) return;  // 표의 칸을 고른 중에는 글쇠가 칸으로 간다
     // 글쇠의 자리(e.code)로 견준다. 한글 입력 상태에서는 e.key 가 'ㅋ' 처럼 와서 Ctrl+Z 를 놓친다.
     const key = e.code;
     const mod = e.ctrlKey || e.metaKey;
@@ -2844,8 +2936,10 @@ export function createEditor({
     } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
     else if (e.key === 'Escape') select(-1);
     else if (e.key === 'Enter' && it.t === 'text') { e.preventDefault(); startEdit(true); }
+    else if (e.key === 'Enter' && it.t === 'table' && !e.target.closest?.('button')) { e.preventDefault(); tables.begin(); }
     else if (e.key === 'Enter' && it.t === 'image') { e.preventDefault(); openCrop(); }
     else if (mod && key === 'KeyB' && it.t === 'text') { e.preventDefault(); change({ bold: !it.bold }); }
+    else if (mod && key === 'KeyB' && it.t === 'table') { e.preventDefault(); change({ bold: !tables.look().bold }); }
   });
 
   // 카드 크기가 바뀌면(창 크기·화면 돌리기) 테두리를 다시 맞춘다.
@@ -3268,6 +3362,31 @@ export function createEditor({
   }
 
   // ---------- 도구 막대(카드 위): 고른 요소에 따라 바뀐다 ----------
+  // 글자 크기를 적는 글: 종이 문서(A4)에서는 pt, 아니면 장 너비에 대한 크기.
+  const sizeText = (size) => (paperWidth() ? `${Math.round(pointsOf(size) * 2) / 2}pt` : String(Math.round(size * 10) / 10));
+  // 크기 단추 한 번: 종이 문서에서는 1pt 씩, 반올림한 pt 로 맞춰 간다(11.5pt 다음은 12pt).
+  const stepSize = (size, d) => {
+    if (!paperWidth()) return size + d;
+    const pt = Math.round(pointsOf(size) * 10) / 10;
+    return sizeOfPoints(d > 0 ? Math.floor(pt) + 1 : Math.ceil(pt) - 1);
+  };
+  // 글꼴 고르기(글상자 · 표)
+  function fontPick(it) {
+    const choices = fonts();
+    const font = el('select', { class: 'fe-font', 'aria-label': '글꼴', title: '글꼴', onChange: () => {
+      if (font.value) change({ font: font.value, typeface: undefined });
+    } },
+      it.typeface ? el('option', { value: '', text: `${it.typeface} (원본 글꼴)` }) : null,
+      ...choices.map((f) => {
+        const o = el('option', { value: f.id, text: f.name });
+        const family = fontFamilyOf(f.id);
+        if (family && fontReady(f.id)) o.style.fontFamily = `"${family}", sans-serif`;
+        return o;
+      }),
+      choices.some((f) => f.id === it.font) ? null : el('option', { value: it.font, text: '(지금은 고를 수 없는 글꼴)' }));
+    font.value = it.typeface ? '' : it.font;
+    return font;
+  }
   function renderBar() {
     if (!card) { bar.replaceChildren(); popBox.hidden = true; return; }
     // 글자판으로 글꼴 목록이나 막대를 움직이던 중이면, 다시 그린 뒤에도 그 칸에 머물게 한다.
@@ -3275,7 +3394,7 @@ export function createEditor({
     const back = toolbar.contains(at) ? (at.classList.contains('fe-font') ? '.fe-font' : at.classList.contains('fe-size-exact') ? '.fe-size-exact' : at.type === 'range' ? '.fe-pop input[type=range]' : null) : null;
     if (inspector) {
       const it = cur();
-      const names = { text: '글', image: '사진', shape: '도형', emoji: '그래픽', art: '그림', link: '연결선', math: '수식', chart: '차트', web: '웹사이트', yt: '유튜브' };
+      const names = { text: '글', image: '사진', shape: '도형', emoji: '그래픽', art: '그림', link: '연결선', math: '수식', chart: '차트', table: '표', web: '웹사이트', yt: '유튜브' };
       inspectorTitle.textContent = cropJob ? '사진 자르기' : many.length ? `${many.length}개 조각` : it ? names[it.t] || '선택한 조각' : '현재 장';
       inspectorNote.textContent = it?.lock ? '잠긴 조각 · 잠금을 풀어 고쳐요' : many.length ? '함께 꾸미고 정렬하고 묶어요' : it ? '선택한 조각에 적용해요' : `${items().length}개 조각 · 장의 바탕을 꾸며요`;
       historyTools.replaceChildren(
@@ -3402,30 +3521,17 @@ export function createEditor({
           picker.querySelector('.fe-cinema-fields textarea')?.focus({preventScroll:true});
         }));
       }
-      const choices = fonts();
-      const font = el('select', { class: 'fe-font', 'aria-label': '글꼴', title: '글꼴', onChange: () => {
-        if (font.value) change({ font: font.value, typeface: undefined });
-      } },
-        it.typeface ? el('option', { value: '', text: `${it.typeface} (원본 글꼴)` }) : null,
-        ...choices.map((f) => {
-          const o = el('option', { value: f.id, text: f.name });
-          const family = fontFamilyOf(f.id);
-          if (family && fontReady(f.id)) o.style.fontFamily = `"${family}", sans-serif`;
-          return o;
-        }),
-        choices.some((f) => f.id === it.font) ? null : el('option', { value: it.font, text: '(지금은 고를 수 없는 글꼴)' }));
-      font.value = it.typeface ? '' : it.font;
       const size = sizeRange(it);
       const ink = el('span', { class: 'fe-ink' });
       ink.style.background = it.color;
       // 단추가 하는 일은 "누르는 때"의 요소(cur())로 정한다. 도구 막대를 그릴 때 잡아 둔 it 는 글을 치거나 화살표로 옮긴 뒤에는 옛것이라,
       // 그것을 통째로 넣으면 방금 쓴 글이 사라진다. 그래서 바뀌는 값만 넘긴다.
-      const step = (d) => change({ size: Math.min(size.max, Math.max(size.min, cur().size + d)) });
+      const step = (d) => change({ size: Math.min(size.max, Math.max(size.min, stepSize(cur().size, d))) });
       own.push(
-        font,
+        fontPick(it),
         el('span', { class: 'fe-size', role: 'group', 'aria-label': '글자 크기' },
           tb(icon('minus'), () => step(-1), { name: '글자 작게', cls: 'icon smaller' }),
-          el('span', { class: 'fe-num', text: String(Math.round(it.size * 10) / 10) }),
+          el('span', { class: 'fe-num', text: sizeText(it.size) }),
           tb(icon('plus'), () => step(1), { name: '글자 크게', cls: 'icon bigger' })),
         tb(el('span', { class: 'fe-a' }, 'A', ink), () => toggle('color'), { name: '글자 색', on: pop === 'color', cls: 'has-pop icon color' }),
         tb('B', () => change({ bold: !cur().bold }), { on: it.bold, title: '굵게 (Ctrl+B)', name: '굵게', cls: 'icon b' }),
@@ -3476,6 +3582,26 @@ export function createEditor({
       own.push(
         tb(lab('math', '수식 고치기'), editMath, { title: '수식 고치기 (수식을 두 번 눌러도 돼요)', name: '수식 고치기', cls: 'math-edit' }),
         tb([icon('palette'), el('span', { class: 'fe-lbl', text: '색' }), ink], () => toggle('color'), { title: '수식 색', name: '수식 색', on: pop === 'color', cls: 'has-pop color' }));
+    } else if (it.t === 'table') {
+      // 표: 고른 칸이 있으면 그 칸에, 없으면 표 전체에 입힌다. 줄 · 칸 · 선은 펼치는 칸에서.
+      const look = tables.look(), ink = el('span', { class: 'fe-ink' }), fill = el('span', { class: `fe-ink dot${look.bgc ? '' : ' none'}` });
+      ink.style.background = look.color || 'transparent';
+      if (look.bgc) fill.style.background = look.bgc;
+      own.push(
+        tb(lab('table', '줄과 칸'), () => toggle('tgrid'), { title: '줄과 칸 넣기 · 지우기 · 합치기 · 제목 줄', name: '줄과 칸', on: pop === 'tgrid', cls: 'has-pop table-grid' }),
+        fontPick(it),
+        el('span', { class: 'fe-size', role: 'group', 'aria-label': `글자 크기 (${tables.who()})` },
+          tb(icon('minus'), () => tables.sizeBy((size) => (paperWidth() ? stepSize(size, -1) : size - 0.2)), { name: '글자 작게', cls: 'icon smaller' }),
+          el('span', { class: 'fe-num', text: look.size ? sizeText(look.size) : '여럿' }),
+          tb(icon('plus'), () => tables.sizeBy((size) => (paperWidth() ? stepSize(size, 1) : size + 0.2)), { name: '글자 크게', cls: 'icon bigger' })),
+        tb(el('span', { class: 'fe-a' }, 'A', ink), () => toggle('color'), { name: '글자 색', on: pop === 'color', cls: 'has-pop icon color' }),
+        tb('B', () => change({ bold: !look.bold }), { on: !!look.bold, title: '굵게 (Ctrl+B)', name: '굵게', cls: 'icon b' }),
+        tb('I', () => change({ italic: !look.italic }), { on: !!look.italic, name: '기울임', cls: 'icon i' }),
+        tb('U', () => change({ under: !look.under }), { on: !!look.under, name: '밑줄', cls: 'icon u' }),
+        tb(icon(ALIGN_ICON[look.align || 'l']), () => change({ align: NEXT_ALIGN[look.align || 'r'] }), { title: `정렬: ${ALIGN_NAME[look.align] || '여럿'} (누를 때마다 왼쪽 → 가운데 → 오른쪽)`, name: `정렬: ${ALIGN_NAME[look.align] || '여럿'}`, cls: 'icon align' }),
+        tb(icon(VALIGN_ICON[look.valign || 'middle']), () => change({ valign: NEXT_VALIGN[look.valign || 'bottom'] }), { title: `세로 자리: ${VALIGN_NAME[look.valign] || '여럿'} (누를 때마다 위 → 가운데 → 아래)`, name: `세로 자리: ${VALIGN_NAME[look.valign] || '여럿'}`, cls: 'icon valign' }),
+        tb([icon('fill'), el('span', { class: 'fe-lbl', text: '칸 바탕' }), fill], () => toggle('tbg'), { title: `칸 바탕색 (${tables.who()})`, name: '칸 바탕색', on: pop === 'tbg', cls: 'has-pop table-bg' }),
+        pick('border', '선', 'tline', { title: `선의 종류 · 굵기 · 색 (${tables.who()})` }));
     } else if (it.t === 'chart') {
       // 차트: 표 · 종류 · 제목 · 색은 "차트 고치기" 창에서(차트를 두 번 눌러도 열린다). 글자 색은 여기서.
       const ink = el('span', { class: 'fe-ink dot' });
@@ -3510,7 +3636,7 @@ export function createEditor({
       el('span', { class: 'fe-sep' }),
       group('배치',
         it.t === 'text' || it.t === 'link' ? null : pick('resize', '크기', 'size', { title: '조각의 크기 (가로세로 비율은 그대로)' }),      // 텍스트는 − 숫자 + 로 바꾼다
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'link' ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
+        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.t === 'link' ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
         pick('layers', '위치', 'pos', { title: '숫자로 적는 자리와 크기, 겹치는 순서, 페이지 정렬' })),
       el('span', { class: 'fe-sep' }),
       group('작업',
@@ -3540,7 +3666,7 @@ export function createEditor({
       const node = itemView(list[i]), tall = tallOf(i);
       nodes[i].replaceWith(node);
       nodes[i] = node;
-      holdTop(i, tall);
+      if (!holdTop(i, tall)) fitTable(i);
     }
     if (key !== 'op') syncLook();
     syncSel();
@@ -3561,14 +3687,15 @@ export function createEditor({
         known ? null : el('option', { value: '', text: font.mixed ? '여러 글꼴' : `${font.value} (원본 글꼴)` }),
         ...choices.map((f) => { const o = el('option', { value: f.id, text: f.name }), family = fontFamilyOf(f.id); if (family && fontReady(f.id)) o.style.fontFamily = `"${family}", sans-serif`; return o; }));
       pickFont.value = known ? font.value : '';
-      let shown = size.mixed ? '' : String(Math.round(size.value * 10) / 10);
-      const mine = many.join(), exact = el('input', { class: 'fe-size-exact', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: shown, dataset: { shown }, placeholder: '여럿', 'aria-label': size.mixed ? '글자 크기 (지금은 서로 달라요)' : '글자 크기', title: `적은 크기로 모두 맞추기: ${only(size, '글')}` });
+      const paper = !!paperWidth();                       // 종이 문서에서는 pt 로 보이고 pt 로 받는다
+      let shown = size.mixed ? '' : String(paper ? Math.round(pointsOf(size.value) * 2) / 2 : Math.round(size.value * 10) / 10);
+      const mine = many.join(), exact = el('input', { class: 'fe-size-exact', type: 'text', inputmode: 'decimal', autocomplete: 'off', value: shown, dataset: { shown }, placeholder: '여럿', 'aria-label': `글자 크기${paper ? '(pt)' : ''}${size.mixed ? ' (지금은 서로 달라요)' : ''}`, title: `적은 크기${paper ? '(pt)' : ''}로 모두 맞추기: ${only(size, '글')}` });
       const save = () => {
         const typed = exact.value.trim(), v = typed ? Number(typed.replace(',', '.')) : NaN;
         if (typed === shown || many.join() !== mine) return;
         if (!(v > 0)) { exact.value = shown; return; }
         shown = typed;                                    // 막대를 다시 그리며 이 칸이 사라질 때 한 번 더 불리지 않게
-        dressMany('size', v);
+        dressMany('size', paper ? sizeOfPoints(v) : v);
       };
       pendingField = save;
       exact.addEventListener('focus', () => exact.select());
@@ -3578,12 +3705,12 @@ export function createEditor({
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); save(); }
         else if (e.key === 'Escape') { e.preventDefault(); exact.value = shown; focusStage(); }
-        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const d = e.key === 'ArrowUp' ? 1 : -1; dressMany('size', (v) => v + d, { record: !e.repeat }); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const d = e.key === 'ArrowUp' ? 1 : -1; dressMany('size', (v) => stepSize(v, d), { record: !e.repeat }); }
         else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY') && exact.value === shown) { e.preventDefault(); if (e.code === 'KeyY' || e.shiftKey) redo(); else undo(); }
       });
       out.push(pickFont, el('span', { class: 'fe-size', role: 'group', 'aria-label': '글자 크기' },
-        tb(icon('minus'), () => dressMany('size', (v) => v - 1), { name: '글자 모두 작게', cls: 'icon smaller' }), exact,
-        tb(icon('plus'), () => dressMany('size', (v) => v + 1), { name: '글자 모두 크게', cls: 'icon bigger' })));
+        tb(icon('minus'), () => dressMany('size', (v) => stepSize(v, -1)), { name: '글자 모두 작게', cls: 'icon smaller' }), exact,
+        tb(icon('plus'), () => dressMany('size', (v) => stepSize(v, 1)), { name: '글자 모두 크게', cls: 'icon bigger' })));
     }
     if (color.count) {
       const ink = el('span', { class: `fe-ink dot${color.mixed ? ' mixed' : ''}` });
@@ -3647,8 +3774,10 @@ export function createEditor({
       body = [el('div', { class: 'fe-poshead', text: '채우기 색' }),
         swatches(it.hollow ? '' : it.color, fillWith, { none: true, noneName: '채우기 없음 (테두리만)', label: '채우기 색' })];
     } else if (pop === 'color' && it.t !== 'image' && it.t !== 'emoji' && it.t !== 'yt' && it.t !== 'web' && (it.t !== 'art' || it.color)) {
-      const label = it.t === 'text' || it.t === 'chart' ? '글자 색' : it.t === 'math' ? '수식 색' : it.t === 'art' ? '그림 색' : it.t === 'link' ? '선 색' : '도형 색';
-      body = [el('div', { class: 'fe-poshead', text: label }), swatches(it.t === 'chart' ? it.color || '#273f3a' : it.color, (hex) => change({ color: hex }), { label })];
+      const label = it.t === 'text' || it.t === 'chart' || it.t === 'table' ? '글자 색' : it.t === 'math' ? '수식 색' : it.t === 'art' ? '그림 색' : it.t === 'link' ? '선 색' : '도형 색';
+      body = [el('div', { class: 'fe-poshead', text: label }), swatches(it.t === 'chart' ? it.color || '#273f3a' : it.t === 'table' ? tables.look().color : it.color, (hex) => change({ color: hex }), { label })];
+    } else if (it.t === 'table' && !it.lock && ['tbg', 'tline', 'tgrid'].includes(pop)) {
+      body = tables.popBody(pop, it);
     } else if (pop === 'edge' && canEdge(it)) {
       body = [el('div', { class: 'fe-poshead', text: '테두리 색' }),
         swatches(it.line ? it.lc : '', edgeWith, { none: true, noneName: '테두리 없음', label: '테두리 색' }),
@@ -3766,7 +3895,7 @@ export function createEditor({
         el('p', { class: 'fe-note', text: '발표할 때 이 상자 안에서 사이트를 바로 누르고 써요. 상자 밖을 누르거나 → 를 치면 다음 장으로 가요.' })];
     } else if (pop === 'ytstart' && it.t === 'yt') {
       body = ytStartBody(it);
-    } else if (pop === 'flip' && it.t !== 'text' && it.t !== 'yt' && it.t !== 'web' && it.t !== 'chart' && it.t !== 'math') {
+    } else if (pop === 'flip' && it.t !== 'text' && it.t !== 'yt' && it.t !== 'web' && it.t !== 'chart' && it.t !== 'table' && it.t !== 'math') {
       body = [
         el('div', { class: 'fe-poshead', text: '뒤집기' }),
         el('div', { class: 'fe-grid two' },
@@ -4236,6 +4365,8 @@ export function createEditor({
   function layoutGroups() {
     const groups = [];
     for (const l of layoutList()) {
+      // 종이 문서 틀은 같은 모양의 종이에서만 보여 준다(발표 화면에 놓으면 글자가 너무 작다).
+      if (l.paper && paperWidth() !== Number(l.ratio.split(':')[0])) continue;
       const name = typeof l.group === 'string' ? l.group : '';
       let g = groups.find((k) => k.name === name);
       if (!g) groups.push(g = { name, list: [] });
@@ -4710,6 +4841,9 @@ export function createEditor({
         el('button', { class: 'fe-link-start', type: 'button', dataset: { startLink: '' }, onClick: () => startLinking(sel) },
           el('span', { class: 'fe-link-start-art', html: linkArt }),
           el('span', { class: 'fe-link-start-text' }, el('b', { text: '연결선' }), el('small', { text: '두 조각을 화살표로 이어요. 조각을 옮기면 선이 따라와요 (순서도 · 마인드맵)' }))),
+        // 표: 줄과 칸 수를 고르면 빈 표를 놓고 첫 칸에 커서를 넣는다(엑셀 · 한글에서 복사한 표는 Ctrl+V 로 바로).
+        el('div', { class: 'fe-head', text: '표' }),
+        tablePicker(),
         // 차트: 종류를 누르면 보기 표로 놓고 바로 표 고치기 창을 연다(엑셀 · 구글 시트에서 붙여 넣어도 된다).
         el('div', { class: 'fe-head', text: '차트' }),
         el('div', { class: 'fe-chart-adds', role: 'group', 'aria-label': '차트 넣기' }, ...CHART_KINDS.map(([kind, name]) => el('button', {
@@ -4956,6 +5090,32 @@ export function createEditor({
       onApply: (content) => { if (sel !== at || cur()?.t !== 'math') select(at); const next = refitMath(cur(), content); if (next) change(next, { keepPop: false }); },
       onClose: () => focusStage(),
     });
+  }
+  // 표: 줄 수 · 칸 수를 네모판에서 고른다(화살표 글쇠로도).
+  function tablePicker() {
+    const ROWS = 6, COLS = 8, out = el('p', { class: 'fe-table-size', role: 'status', text: '줄과 칸 수를 골라요' });
+    const cells = [];
+    const show = (r, c) => { cells.forEach((b, k) => b.classList.toggle('on', Math.floor(k / COLS) <= r && k % COLS <= c)); out.textContent = r < 0 ? '줄과 칸 수를 골라요' : `${r + 1}줄 × ${c + 1}칸`; };
+    for (let k = 0; k < ROWS * COLS; k++) {
+      const r = Math.floor(k / COLS), c = k % COLS;
+      cells.push(el('button', { class: 'fe-table-spot', type: 'button', tabindex: k ? '-1' : '0', 'aria-label': `${r + 1}줄 ${c + 1}칸 표 넣기`, dataset: { addTable: `${r + 1}x${c + 1}` },
+        onPointerenter: () => show(r, c), onFocus: () => show(r, c), onClick: () => addTable(r + 1, c + 1) }));
+    }
+    const board = el('div', { class: 'fe-table-spots', role: 'group', 'aria-label': '표의 줄과 칸 수', onPointerleave: () => show(-1, -1), onKeydown: (e) => {
+      const at = cells.indexOf(document.activeElement), move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -COLS, ArrowDown: COLS }[e.key];
+      if (at < 0 || !move) return;
+      e.preventDefault();
+      if (cells[at + move] && !(Math.abs(move) === 1 && Math.floor((at + move) / COLS) !== Math.floor(at / COLS))) cells[at + move].focus();
+    } }, ...cells);
+    return el('div', { class: 'fe-table-add' }, board, out, el('p', { class: 'fe-note', text: '엑셀이나 한글에서 복사한 표는 장에서 Ctrl+V 를 누르면 표로 들어가요.' }));
+  }
+  function addTable(R, C) {
+    if (!card) return;
+    const note = tableNote();
+    if (note) { notify(note, 6000); return; }
+    const before = items().length;
+    add({ ...newTable(sampleTable(R, C), { color: backgroundOf(card.bg).ink }), id: newId() }, { edit: false });
+    if (items().length > before) tables.begin();
   }
   // 차트: 보기 표로 놓고 표 고치기 창을 연다. 창에서 "취소"해도 놓은 차트는 남는다(지우거나 다시 고친다).
   function addChart(kind) {
@@ -5322,12 +5482,12 @@ export function createEditor({
   // ---------- 함께 꾸밀 때: 다른 사람이 바꾼 것 끼워 넣기 ----------
   // 지금 끼워 넣어도 되는지: 끄는 중 · 레이어를 끄는 중 · 메뉴가 열린 중에는 기다린다(손 밑의 것이 바뀌지 않게).
   // 글을 고치는 중에는 기다리지 않는다(오래 걸린다): 고치는 글상자만 그대로 두고 끼워 넣는다(merge).
-  const idle = () => !!card && !drag && !sorting && !menu && !press && !cropJob;
+  const idle = () => !!card && !drag && !sorting && !menu && !press && !cropJob && !tables.spreading();
   // 되돌리기 기록에도 다른 사람이 바꾼 것을 끼워 넣는다. 그래서 실행 취소는 내가 한 것만 되돌리고, 친구가 바꾼 것은 그대로 둔다.
   // patch: { items: Map(이름표 → 새 요소 또는 null(지워졌다)), added: Set(다른 사람이 새로 넣은 이름표), order: [지금 이름표 차례], bg?, pa?, tr? }
   // 다른 사람이 새로 넣은 것만 예전 기록에도 끼워 넣는다(내가 넣고 친구가 고친 것은, 내가 넣기 전 기록에 생기지 않게).
   function rebase(patch) {
-    if (!past.length && !future.length) return;
+    if (!past.length && !future.length && !lost?.length) return;
     // 사진 주소는 기록처럼 번호로 바꿔 둔다(한 번만)
     const items = new Map([...patch.items].map(([id, v]) => [id, v && v.t === 'image' && typeof v.url === 'string' && v.url.length > 200 ? { ...v, url: shotOf(v.url) } : v]));
     const fix = (text) => {
@@ -5339,6 +5499,7 @@ export function createEditor({
     };
     past = past.map(fix);
     future = future.map(fix);
+    if (lost?.length) lost = lost.map(fix);
   }
   /**
    * 다른 사람이 바꾼 것을 끼워 넣는다(되돌리기 기록에 남기지 않고, onChange 도 부르지 않는다). 부르기 전에 idle() 을 본다.
@@ -5355,11 +5516,11 @@ export function createEditor({
     // 고치던 글상자를 친구가 지웠으면 고치기를 끝낸다.
     let keepId = '';
     let keepNode = null;
-    if (editing >= 0) {
-      const mine = items()[editing];
+    if (writing() >= 0) {
+      const at = writing(), mine = items()[at];
       if (mine?.id && next.items.some((it) => it.id === mine.id)) {
         keepId = mine.id;
-        keepNode = nodes[editing];
+        keepNode = nodes[at];
         next = { ...next, items: next.items.map((it) => (it.id === keepId ? mine : it)) };
         if (patch.items.has(keepId)) patch = { ...patch, items: new Map([...patch.items].filter(([id]) => id !== keepId)) };
       } else endEdit();
@@ -5391,7 +5552,7 @@ export function createEditor({
       for (const n of [...cardEl.children]) if (n !== scene?.layer && n !== keepNode) n.remove();
       keepNode.before(...nodes.slice(0, at));
       keepNode.after(...nodes.slice(at + 1));
-      editing = at;
+      if (editing >= 0) editing = at;
       syncSel();
     } else renderStage();
     const now = cur();
@@ -5427,6 +5588,7 @@ export function createEditor({
     armed = null;
     armedFile = null;
     editing = -1;
+    tables.reset();
     sorting?.stop();
     stopDrag();
     stopPress();
@@ -5535,7 +5697,7 @@ export function createEditor({
     /** 밖에서 디자인을 바꿨을 때(배경 등) 다시 그린다. */
     refresh: () => { if (card) { renderStage(); renderBar(); renderPanel(); } },
     /** 고를 수 있는 글꼴이 바뀌었을 때(fonts() 가 다른 목록을 돌려주게 됐을 때) 도구 막대를 다시 그린다. */
-    refreshFonts: () => { if (card && editing < 0 && !drag) renderBar(); },
+    refreshFonts: () => { if (card && writing() < 0 && !drag) renderBar(); },
     /**
      * 영상을 찍거나 넣는 중인지: 'recording'(카메라로 찍는 중) · 'saving'(찍은 것을 넣는 중) · 'filing'(고른 파일을 넣는 중) · ''(아니다).
      * 그동안 다른 장으로 가거나 편집기를 치우면 찍던 것이 사라지므로, 프로젝트는 이것을 보고 그런 일을 미룬다.
@@ -5557,7 +5719,7 @@ export function createEditor({
     markHistory: () => { if (card) markHistory(); },
     /** 고른 요소(들)를 지운다. 그림판 밖에 초점이 있을 때 프로젝트가 Delete 글쇠로 부른다. 지웠으면 true(글을 고치는 중 · 잠근 요소 · 고른 것이 없으면 false). */
     removeSelected: () => {
-      if (!card || cam || cropJob || editing >= 0) return false;
+      if (!card || cam || cropJob || editing >= 0 || tables.inCells()) return false;
       if (many.length) { remove(); return true; }
       const it = cur();
       if (!it || it.lock) return false;
@@ -5573,6 +5735,7 @@ export function createEditor({
       document.removeEventListener('pointerdown',onCropOutside,true);
       document.removeEventListener('pointerup',onCropLift,true);document.removeEventListener('pointercancel',onCropLift,true);
       sampling?.controller.abort();sampling=null;
+      tables.destroy();
       closeMenu();
       stopPress();
       stopDrag();

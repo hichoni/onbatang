@@ -977,6 +977,8 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start {
 }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view { display: grid; place-items: center; aspect-ratio: 16 / 9; background: #eef1f7; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view .fe-card { width: auto; height: 100%; }
+.cv-blank-paper { display: grid; place-items: center; height: 88%; background: #fff; border: 1.5px dashed #a8b2dc; color: #4a5bb8; }
+.cv-blank-paper svg { width: 22px; height: 22px; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view .fe-card.is-wide { width: 100%; height: auto; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start:hover:not(:disabled) { border-color: #b4bde8; background: #f0f3ff; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start:hover:not(:disabled) .cv-start-view { transform: none; outline-color: transparent; }
@@ -1018,7 +1020,7 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-home > .cv-note { max-w
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-arrows { order: 1; flex: none; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg { order: 2; display: flex; flex: 1 0 100%; box-sizing: border-box; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg::-webkit-scrollbar { display: none; }
-  body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg-btn { flex: 1 0 auto; padding: 5px clamp(2px, 1.4vw, 6px); font-size: clamp(.72rem, 3.5vw, .82rem); white-space: nowrap; }
+  body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg-btn { flex: 1 0 auto; padding: 5px clamp(1px, 1.1vw, 6px); font-size: clamp(.68rem, 3.3vw, .82rem); white-space: nowrap; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-list { grid-auto-columns: 148px; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-account { width: 100%; margin-left: 0; }

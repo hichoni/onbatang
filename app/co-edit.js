@@ -18,6 +18,8 @@ export const cleanName = (value) => Array.from(String(value ?? '').replace(/[\p{
 const LOCAL_ONLY = new Set(['voice']);       // 이 기기에만 있는 것(녹음 파일의 구간)
 const FIXED = new Set(['id', 'items']);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+// 표의 줄 · 칸 · 내용은 한 덩어리다: 따로 섞이면 칸의 수가 어긋난다
+const TABLE_KEYS = ['cols', 'rows', 'cells'];
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -36,6 +38,7 @@ function fieldDiff(before, after, skip) {
     if (!(k in after)) unset.push(k);
     else if (!(k in before) || !same(before[k], after[k])) set[k] = after[k];
   }
+  if (after.t === 'table' && TABLE_KEYS.some((k) => k in set)) for (const k of TABLE_KEYS) set[k] = after[k];
   return Object.keys(set).length || unset.length ? { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) } : null;
 }
 
@@ -88,7 +91,7 @@ function reorder(list, ids) {
  */
 export function applyOps(state, ops) {
   let slides = state.slides.slice();
-  const out = { ratio: state.ratio, size: state.size };
+  const out = { ratio: state.ratio, size: state.size, ...(state.originalSize ? { originalSize: state.originalSize } : {}) };
   const changed = new Map();
   let moved = false;
   let ratio = false;
@@ -278,6 +281,9 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  *   end(reason: 'host' 시작한 사람이 끝냄 · 'closed' 내가 닫음) · error(message) 들어가지 못했다 }
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
+/** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
+export const CO_CAPS = Object.freeze(['table', 'size3']);     // 표 · 소수 셋째 자리까지의 글자 크기
+const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
   const peers = new Map();         // id → { id, name, color, slide, sel, seen, host? }
@@ -298,10 +304,11 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   let asked = 0, asks = 0;         // 다시 받기를 청한 때 · 번 수(그림이 계속 어긋나도 끝없이 청하지 않게)
   let mine = { slide: '', sel: '' };
   let ended = false;
+  let caps = null;                 // 들어온 사람: 시작한 사람의 판이 아는 것(받기 전에는 모른다)
   if (host) peers.set(me.id, { id: me.id, name: me.name, color: CO_COLORS[0], slide: '', sel: '', seen: now(), host: true });
 
   const call = (fn, ...args) => { try { fn?.(...args); } catch (error) { console.warn(error); } };
-  const list = () => [...peers.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, slide: p.slide, sel: p.sel, ...(p.host ? { host: true } : {}), ...(p.id === me.id ? { me: true } : {}) }));
+  const list = () => [...peers.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, slide: p.slide, sel: p.sel, ...(p.host ? { host: true } : {}), ...(p.id === me.id ? { me: true } : {}), ...(p.caps?.length ? { caps: p.caps } : {}) }));
   const tellPeers = () => call(on.peers, list());
   const myHash = () => { if (hashDirty) { hash = stateHash(base); hashDirty = false; } return hash; };
   const setBase = (state) => { base = state; hashDirty = true; };
@@ -361,7 +368,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   }
   function sendFull(to) {
     flush();
-    wire.send({ k: 'full', to, seq, state: { ...base, slides: base.slides.map(shareSlide) }, info: doc.info?.() || {}, peers: list() });
+    wire.send({ k: 'full', to, seq, state: { ...base, slides: base.slides.map(shareSlide) }, info: doc.info?.() || {}, caps: CO_CAPS, peers: list() });
   }
   // 들어온 사람: 시작한 사람이 나눠 준 것을 차례대로 끼워 넣는다.
   function commit(m) {
@@ -398,6 +405,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     pending.clear();
     setBase(doc.read());
     phase = 'live';
+    caps = capsOf(m.caps);
     seen();
     peersFrom(m.peers);
     here();
@@ -410,7 +418,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     asked = now();
     asks++;
     for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].k === 'commit') inbox.splice(i, 1);
-    wire.send({ k: 'sync', name: me.name });
+    wire.send({ k: 'sync', name: me.name, caps: CO_CAPS });
   }
   function seen() {
     hostSeen = now();
@@ -424,24 +432,25 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       keep.add(p.id);
       const old = peers.get(p.id);
       peers.set(p.id, { id: p.id, name: cleanName(p.name) || '이름 없음', color: CO_COLORS.includes(p.color) ? p.color : CO_COLORS[1],
-        slide: old ? old.slide : (typeof p.slide === 'string' ? p.slide : ''), sel: old ? old.sel : (typeof p.sel === 'string' ? p.sel : ''), seen: now(), ...(p.host ? { host: true } : {}) });
+        slide: old ? old.slide : (typeof p.slide === 'string' ? p.slide : ''), sel: old ? old.sel : (typeof p.sel === 'string' ? p.sel : ''), seen: now(), caps: capsOf(p.caps), ...(p.host ? { host: true } : {}) });
     }
     for (const id of [...peers.keys()]) if (!keep.has(id)) peers.delete(id);
     tellPeers();
   }
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...(inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  // 글자 크기를 성글게 적는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !p.caps?.includes('size3')) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;
-    if (!ended) wire.send({ k: 'here', name: me.name, slide: mine.slide, sel: mine.sel });
+    if (!ended) wire.send({ k: 'here', name: me.name, slide: mine.slide, sel: mine.sel, caps: CO_CAPS });
   }
   // 시작한 사람: 처음 보는 사람이면 넣는다(인사 없이 고친 것이 먼저 오기도 한다: 창이 뒤에 숨었다 돌아온 사람).
   function welcome(m) {
     const known = peers.get(m.from);
-    if (known) { known.seen = now(); if (cleanName(m.name)) known.name = cleanName(m.name); return known; }
+    if (known) { known.seen = now(); if (m.caps) known.caps = capsOf(m.caps); if (cleanName(m.name)) known.name = cleanName(m.name); return known; }
     const used = new Set([...peers.values()].map((p) => p.color));
     const color = CO_COLORS.find((c) => !used.has(c)) || CO_COLORS[peers.size % CO_COLORS.length];
-    const p = { id: m.from, name: cleanName(m.name) || `친구 ${peers.size}`, color, slide: '', sel: '', seen: now() };
+    const p = { id: m.from, name: cleanName(m.name) || `친구 ${peers.size}`, color, slide: '', sel: '', seen: now(), caps: capsOf(m.caps) };
     peers.set(m.from, p);
     call(on.join, { ...p });
     tellPeers();
@@ -466,7 +475,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       if (phase !== 'live') return;
       peersFrom(m.peers);
       // 지문이 다르면 다시 받는다(내 것이 모두 돌아왔고, 같은 차례까지 받았을 때만 견준다)
-      if (typeof m.hash === 'string' && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
+      if (typeof m.hash === 'string' && caps?.includes('size3') && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
       return;
     }
     if (m.k === 'here') { const p = peers.get(m.from); if (p) { where(p, m); tellPeers(); } return; }
@@ -482,7 +491,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     }, beat);
   } else {
     const started = now();
-    const hello = () => wire.send({ k: 'hello', name: me.name });
+    const hello = () => wire.send({ k: 'hello', name: me.name, caps: CO_CAPS });
     hello();
     helloTimer = setInterval(() => {
       if (phase !== 'waiting') { clearInterval(helloTimer); return; }
@@ -528,6 +537,8 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     /** 다시 알린다(창이 앞으로 돌아왔을 때). */
     ping() { if (ended) return; if (host) hostPeers(); else here(); },
     peers: list,
+    /** 함께하는 사람 가운데 cap 을 모르는 옛 판이 있는지. 들어온 사람은 시작한 사람이 알려 준 목록으로 다른 사람까지 본다. */
+    lacks: (cap) => (!host && !!caps && !caps.includes(cap)) || ((host || !!caps) && [...peers.values()].some((p) => !p.host && p.id !== me.id && !p.caps?.includes(cap))),
     /** 그 장(slide)의 그 요소(id)를 다른 사람이 고르고 있으면 그 사람 { name, color }. */
     lockedBy(slide, id) {
       if (!id) return null;

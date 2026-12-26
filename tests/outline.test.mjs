@@ -132,3 +132,11 @@ test('the drawing words for AI-G: slides in order, words top to bottom, line lab
   assert.ok(text.includes('가'.repeat(900) + '10'), 'the current slide keeps its words');
   assert.ok(text.includes('20장'), 'every slide is still listed');
 });
+
+test('table words reach AI-G row by row', async () => {
+  const {drawingText} = await import('../app/outline.js');
+  const table = {t: 'table', y: 50, x: 50, cols: [1, 1], rows: [1, 1], cells: [{text: '요일'}, {text: '과목'}, {text: '월'}, {text: '국어\n이야기'}]};
+  const text = drawingText([{items: [table]}]);
+  assert.match(text, /요일 \| 과목/);
+  assert.match(text, /월 \| 국어 이야기/);
+});
