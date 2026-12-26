@@ -25,6 +25,7 @@ import { cleanRuns, dropRunKey } from './runs.js';
 import { designWeb, cleanWebUrl, webHost } from './web.js';
 import { cleanChart, sampleChart, chartSummary } from './chart.js';
 import { cleanMath, mathBox, mathLabel } from './math.js';
+import { cleanTable, sampleTable, styleTable, rangeLook, tableSummary, TABLE_SIZE, TABLE_LINE } from './table.js';
 import { designLive, cleanLook } from './live.js';
 import { LINK_HEADS, LINK_LINE, LINK_SIDES, LINK_BEND, LINK_SHAPES, LINK_LABEL_MAX, LINK_LABEL_AT, LINK_LABEL_SIZES, LINK_LABEL_STYLES, LINK_POS, CURVE_BEND, layoutLinks } from './links.js';
 
@@ -109,6 +110,7 @@ export function configure(next = {}) {
   if (typeof next.cleanImage === 'function') config.cleanImage = next.cleanImage;
   if (Array.isArray(next.backgrounds) && next.backgrounds.length) config.backgrounds = next.backgrounds;
   if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(4, Math.max(0.25, next.aspect));
+  if (next.sheet === null || (next.sheet?.mm > 0 && next.sheet.aspect > 0)) config.sheet = next.sheet;
   if (Number.isFinite(next.photoEdge) && next.photoEdge >= 400 && next.photoEdge <= 2400) config.photoEdge = Math.round(next.photoEdge);
   for (const key of ['maxItems', 'maxPhotos', 'maxText', 'maxUploads']) {
     if (Number.isInteger(next[key]) && next[key] >= 0) config[key] = next[key];
@@ -195,6 +197,22 @@ export function splitText(text, max = longTextLimit()) {
   return out;
 }
 const textMin = item => pptxItem(item) ? 0.1 : TEXT_SIZE.min;
+/** 종이 문서인가: 장의 모양이 A4 면 종이 너비(mm)를, 아니면 0. 글자 크기를 pt 로 보이고 작은 글씨를 쓸 수 있는 곳을 가른다. */
+export const paperWidth = (aspect = config.aspect) => {
+  const mm = Math.abs(aspect - 210 / 297) < 0.002 ? 210 : Math.abs(aspect - 297 / 210) < 0.002 ? 297 : 0, { sheet } = config;
+  // 가져온 자료의 실제 종이 크기를 알면(A3 · B5 도 비율은 A4 와 거의 같다) 그 크기가 A4 일 때만
+  return mm && sheet && Math.abs(sheet.aspect - aspect) < 0.002 && Math.abs(sheet.mm - mm) > 6 ? 0 : mm;
+};
+/** 글자 크기(장 너비의 %) ↔ pt. 종이 문서가 아니면 0. */
+export const pointsOf = (size, aspect) => size * paperWidth(aspect) / 100 * 72 / 25.4;
+export const sizeOfPoints = (pt, aspect) => { const mm = paperWidth(aspect); return mm ? Math.round(pt * 25.4 / 72 / mm * 100 * 1000) / 1000 : 0; };
+export const PAPER_POINTS = 8;           // 종이 문서에서 고를 수 있는 가장 작은 글자(pt)
+const sizeMin = item => (item.source?.kind === 'pptx' || !paperWidth() || (pptxItem(item) && !item.long) ? textMin(item) : sizeOfPoints(PAPER_POINTS));
+/**
+ * 보통 글상자의 최소 크기보다 작은 글(종이 문서의 본문)에는 긴 글과 같은 표(roomyText)를 단다. 표가 없으면 저장할 때 최소 크기로 커진다.
+ * 이 표는 0.173.0 도 읽으므로 같은 크기로 열린다. 글자를 다시 키우면 cleanItem 이 표를 뗀다.
+ */
+export const smallText = item => (item?.t === 'text' && item.size < TEXT_SIZE.min && !pptxItem(item) ? { ...item, layout: 'slide', long: true, hangingPunct: item.hangingPunct === true } : item);
 const widthMin = item => pptxItem(item) ? 0.1 : 10;
 const shapeMin = item => pptxItem(item) ? 0.01 : SIZE.min;
 const heightMin = item => pptxItem(item) ? 0.01 : 0.6;
@@ -216,6 +234,7 @@ export const EDGE = { min: 0.4, max: 4, step: 0.4, base: 1.2 };
 const OLD_ROUND = 4;
 const SIZE = { min: 2, max: 140 };
 const PHOTO_MIN = 5;
+const TABLE_TALL = 300;         // 표는 줄이 늘면 장보다 길어질 수 있다(넘친 것을 보고 나누거나 줄인다)
 const photoMin = item => pptxItem(item) ? 0.1 : PHOTO_MIN;
 const PHOTO_MAX = 300;          // 사진은 카드보다 크게 키워 배경처럼 깔 수 있다
 const shapeIds = SHAPES.map((s) => s.id);
@@ -226,6 +245,8 @@ const num = (v, lo, hi, fallback, precision = 10) => {
   if (!Number.isFinite(n)) return fallback;
   return Math.round(Math.min(hi, Math.max(lo, n)) * precision) / precision;
 };
+// 글자 크기: 종이 문서에서는 pt 로 맞출 수 있게 잘게 적는다
+const measureSize = (item, ...args) => num(...args, pptxItem(item) ? 10000 : paperWidth() ? 1000 : 10);
 const measure = (item, ...args) => num(...args, pptxItem(item) ? 10000 : 10);
 // Screen-pixel nudges and anchored resizing need sub-tenth-percent positions,
 // including after save/reopen. Dimension limits and their precision stay intact.
@@ -322,7 +343,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
     }
     return {
       t: 'text', ...base, ...(long ? { long: true } : {}), w: measure(base,it.w, widthMin(base), 100, 80), text,
-      size: measure(base,it.size, textMin(base), TEXT_SIZE.max, 7),
+      size: num(it.size, textMin(base), TEXT_SIZE.max, 7, pptxItem(base) ? 10000 : 1000),
       ...(typeof it.hangingPunct === 'boolean' ? {hangingPunct:it.hangingPunct} : {}),
       // 줄 간격(글자 크기의 배수). 가져온 PPT 의 값도, 도구 막대의 줄 간격 단계도 이것이다. 정하지 않으면 기본(1.3).
       ...(given(it.lh) ? {lh:measure(base,it.lh,0.5,4,1.25)} : {}),
@@ -406,6 +427,17 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
     const chart = cleanChart(it);
     if (!chart) return null;
     return { t: 'chart', ...base, w: num(it.w, SIZE.min * 4, SIZE.max, 60), h: num(it.h, 4, SIZE.max, 40), ...chart };
+  }
+  if (it.t === 'table') {
+    // 표(table.js): 줄 · 칸 · 칸마다의 글과 꾸밈. 글자 크기와 선 굵기는 여기(표 전체)에만 절대 크기로 적는다. 뒤집지 않는다.
+    const table = cleanTable(it);
+    if (!table) return null;
+    return {
+      t: 'table', ...base, w: num(it.w, 4, SIZE.max, 80, 100), h: num(it.h, 1, TABLE_TALL, 30, 100),
+      size: num(it.size, TABLE_SIZE.min, TABLE_SIZE.max, TABLE_SIZE.base, 1000), font: cleanFont(it.font), color: cleanColor(it.color),
+      align: ALIGNS.includes(it.align) ? it.align : 'c', valign: ['top', 'middle', 'bottom'].includes(it.valign) ? it.valign : 'middle',
+      line: num(it.line, TABLE_LINE.min, TABLE_LINE.max, TABLE_LINE.base, 100), lc: cleanColor(it.lc, '#5a6376'), ...table,
+    };
   }
   if (it.t === 'web') {
     // 웹사이트 상자(web.js): 장 안의 한 자리에 다른 사이트를 연다. 주소만 저장한다(https). 뒤집지 않는다.
@@ -636,6 +668,12 @@ export function refitMath(item, content) {
 export function newChart(kind = 'bar', extra = {}) {
   return cleanItem({ t: 'chart', x: 50, y: 50, w: 64, h: tall(64 * 3 / 4), ...sampleChart(kind), ...extra });
 }
+/** 표: 줄마다 글 한 줄이 넉넉히 들어갈 높이로, 가운데에 놓는다. 종이 문서에서는 11pt 로 본문 너비에 맞춘다. content: { cols, rows, cells, … } */
+export function newTable(content = sampleTable(), extra = {}) {
+  const paper = paperWidth(), size = paper ? sizeOfPoints(11) : TABLE_SIZE.base;
+  const w = paper ? Math.round((paper - 40) / paper * 1000) / 10 : 80;
+  return cleanItem({ t: 'table', x: 50, y: 50, w, h: tall(size * 2.2) * content.rows.length, size, ...content, ...extra });
+}
 /** 웹사이트 상자: 카드 너비의 56% 로, 16:10 쯤의 비율로 가운데에 놓는다. 주소가 https 가 아니면 null. */
 export function newWebBox(url, extra = {}) {
   return cleanItem({ t: 'web', x: 50, y: 50, url, w: 56, h: tall(56 * 10 / 16), ...extra });
@@ -705,11 +743,17 @@ export function moveItem(item, x, y, { snap = true, tall = 0 } = {}) {
 export function scaleItem(item, k) {
   const f = Number.isFinite(k) && k > 0 ? k : 1;
   if (item.t === 'text') {
-    const size = measure(item,item.size * f, textMin(item), TEXT_SIZE.max, item.size);
+    const size = measureSize({ ...item, ...(item.size * f < TEXT_SIZE.min ? { layout: 'slide' } : {}) }, item.size * f, Math.min(sizeMin(item), item.size), TEXT_SIZE.max, item.size);
     const real = size / item.size;
-    return { ...item, size, w: measure(item,item.w * real, widthMin(item), 100, item.w), ...(given(item.h)?{h:measure(item,item.h*real,0.01,140,item.h)}:{}) };
+    return smallText({ ...item, size, w: measure(item,item.w * real, widthMin(item), 100, item.w), ...(given(item.h)?{h:measure(item,item.h*real,0.01,140,item.h)}:{}) });
   }
   if (item.t === 'emoji') return { ...item, w: num(item.w * f, 4, SIZE.max, item.w) };
+  if (item.t === 'table') {
+    // 표: 글자도 같은 비율로(칸의 크기는 배율이라 함께 바뀐다). 선 굵기는 도형의 테두리처럼 그대로 둔다.
+    const lo = Math.max(TABLE_SIZE.min / item.size, 4 / item.w, 1 / item.h), hi = Math.min(TABLE_SIZE.max / item.size, SIZE.max / item.w, TABLE_TALL / item.h);
+    const real = Math.min(hi, Math.max(lo, f));
+    return { ...item, size: num(item.size * real, TABLE_SIZE.min, TABLE_SIZE.max, item.size, 1000), w: num(item.w * real, 4, SIZE.max, item.w, 100), h: num(item.h * real, 1, TABLE_TALL, item.h, 100) };
+  }
   // 도형·사진: 가로세로 비율을 지킨다.
   const max = item.t === 'image' ? photoMax() : { w: SIZE.max, h: SIZE.max };
   const lo = item.t === 'image' ? Math.max(photoMin(item) / item.w, photoMin(item) / item.h) : Math.max(shapeMin(item) / item.w, heightMin(item) / item.h);
@@ -829,13 +873,14 @@ export function itemLabel(it) {
   if (it.t === 'web') return `웹사이트: ${webHost(it.url)}`;
   if (it.t === 'chart') return chartSummary(it).slice(0, 60);
   if (it.t === 'math') return mathLabel(it.tex);
+  if (it.t === 'table') return tableSummary(it).slice(0, 60);
   if (it.t === 'link') return `연결선${it.head === 'none' ? '' : ' (화살표)'}${it.label ? ` "${it.label}"` : ''}`;
   return '사진';
 }
 
 /** 크기를 한 숫자로(크기 막대용): 글상자는 글자 크기, 나머지는 너비. */
 export function sizeOf(item) {
-  return item.t === 'text' ? item.size : item.w;
+  return item.t === 'text' || item.t === 'table' ? item.size : item.w;
 }
 /** 크기 막대에서 고른 값으로 맞춘다(비율은 지킨다). */
 export function resizeTo(item, value) {
@@ -844,8 +889,10 @@ export function resizeTo(item, value) {
 }
 /** 크기 막대의 범위. */
 export function sizeRange(item) {
-  if (item.t === 'text') return { min: textMin(item), max: TEXT_SIZE.max, step: pptxItem(item)?0.1:0.5 };
+  // 이미 더 작은 글이면(문서를 줄여 놓은 것) 그 크기까지: '작게'가 글을 키우지 않게
+  if (item.t === 'text') return { min: Math.min(sizeMin(item), item.size), max: TEXT_SIZE.max, step: pptxItem(item)?0.1:0.5 };
   if (item.t === 'emoji') return { min: 4, max: 100, step: 1 };
+  if (item.t === 'table') return { min: Math.min(paperWidth() ? sizeOfPoints(PAPER_POINTS) : TABLE_SIZE.min * 2, item.size), max: TABLE_SIZE.max, step: 0.1 };
   return { min: item.t === 'image' ? photoMin(item) : shapeMin(item), max: item.t === 'image' ? 200 : 100, step: 1 };
 }
 
@@ -963,6 +1010,7 @@ const STYLE_KEYS = {
   emoji: ['op'],
   image: ['mask', 'op'],
   yt: ['op'],
+  table: ['color', 'font', 'align', 'valign', 'line', 'lc', 'hbg', 'op'],
   link: ['color', 'line', 'head', 'startShape', 'endShape', 'dash', 'curve', 'elbow', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'op'],
 };
 /** 요소의 꾸밈 값 { t, values } (스타일을 옮길 수 없는 것이면 null). */
@@ -986,7 +1034,7 @@ export function applyStyle(item, style) {
 
 // ---------- 여럿을 함께 꾸미기 ----------
 // 고른 것마다 종류가 달라도, 그 값을 가진 것에만 입힌다. 투명도(op)는 모두에게 있다.
-const LOOK_KINDS = { color: ['text', 'shape', 'art', 'link', 'math', 'chart'], font: ['text'], size: ['text'], bold: ['text'], align: ['text'] };
+const LOOK_KINDS = { color: ['text', 'shape', 'art', 'link', 'math', 'chart', 'table'], font: ['text', 'table'], size: ['text', 'table'], bold: ['text', 'table'], align: ['text', 'table'] };
 /** 그 꾸밈(key: color · font · size · bold · align · op)을 바꿀 수 있는 조각인가(잠긴 것은 아니다). */
 export function canLook(item, key) {
   if (!item || item.lock) return false;
@@ -995,6 +1043,7 @@ export function canLook(item, key) {
 }
 /** 지금 값. 속을 비운 도형의 색은 테두리 색이고, 가져온 글꼴은 그 이름이 먼저다. */
 export function lookValue(item, key) {
+  if (item.t === 'table' && ['color', 'size', 'bold', 'align'].includes(key)) return key === 'size' ? item.size : rangeLook(item)[key];
   if (key === 'color') return item.t === 'shape' && item.hollow ? item.lc : item.t === 'chart' ? item.color || '#273f3a' : item.color;
   return key === 'font' ? item.typeface || item.font : item[key];
 }
@@ -1009,13 +1058,17 @@ export function restyle(item, key, value) {
   if (!canLook(item, key)) return item;
   let next = typeof value === 'function' ? value(lookValue(item, key)) : value;
   if (key === 'size') { const { min, max } = sizeRange(item); next = Math.min(max, Math.max(min, next)); }
+  if (item.t === 'table' && ['color', 'size', 'bold', 'align'].includes(key)) {
+    const styled = cleanItem(styleTable(item, null, { [key]: next }), { keepSpaces: true });
+    return JSON.stringify(styled) !== JSON.stringify(cleanItem(item, { keepSpaces: true })) ? styled : item;
+  }
   const patch = key === 'font' ? { font: next, typeface: undefined } : key === 'color' && item.t === 'shape' && item.hollow ? { lc: next } : { [key]: next };
   const style = styleOf(item);
   let made = style ? applyStyle(item, { t: item.t, values: { ...style.values, ...patch } }) : { ...item, ...patch };
   // 글상자 전체의 굵기 · 색을 바꾸면 그 서식의 부분 서식은 지운다(하나만 골라 바꿀 때와 같다).
   const run = { bold: 'b', color: 'c' }[key];
   if (run && made.runs?.length) made = { ...made, runs: dropRunKey(made, run) };
-  const clean = cleanItem(made, { keepSpaces: true });
+  const clean = cleanItem(smallText(made), { keepSpaces: true });
   return clean && JSON.stringify(clean) !== JSON.stringify(cleanItem(item, { keepSpaces: true })) ? clean : item;
 }
 
@@ -1054,14 +1107,14 @@ export function reshapeItems(items, from, to, { fit = false } = {}) {
     let next = it;
     if (fit) {
       next = { ...it, x: (left + s * (it.x / 100)) * 100, y: (top + s * (it.y / 100) / a) * b * 100, w: it.w * s };
-      if (it.t === 'text') next.size = it.size * s;
-      if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t==='text'&&given(it.h)) next.h = it.h * k * s;
+      if (it.t === 'text' || it.t === 'table') next.size = it.size * s;
+      if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'table' || it.t==='text'&&given(it.h)) next.h = it.h * k * s;
       if (it.line) next.line = it.line * s;      // 테두리도 같은 비율로 가늘어진다(둥글기는 % 라 그대로)
-    } else if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t==='text'&&given(it.h)) {
+    } else if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'table' || it.t==='text'&&given(it.h)) {
       next = { ...it, h: it.h * k };
     }
     if (next === it) return it;
-    const clean = cleanItem(next, { keepSpaces: true }) || it;
+    const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
     return covered ? coverItem(clean) : clean;
   });
 }
@@ -1158,7 +1211,7 @@ const layoutRaw = (layout) => {
 export function layoutItems(id) {
   const layout = layoutList().find((l) => l.id === id);
   if (!layout) return [];
-  return layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : it, { keepSpaces: true })).filter(Boolean);
+  return layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : smallText(it), { keepSpaces: true })).filter(Boolean);
 }
 /**
  * 틀을 바꿀 때 이미 쓴 제목을 새 틀의 제목 자리로 옮긴다(틀을 고르느라 쓴 제목을 다시 쓰지 않게).

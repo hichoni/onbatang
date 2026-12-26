@@ -385,7 +385,7 @@ function tableItems(object,tbl,{meta,size,matrix,warn,fonts}){
       size:fontSize,font:'gothic',color:color(textFill,'#222222',warn),bold:yes(attr(first,'b')),italic:yes(attr(first,'i')),under:attr(first,'u')==='sng',
       align:{l:'l',ctr:'c',r:'r'}[attr(paragraph,'algn')]||'l',valign:({ctr:'middle',b:'bottom'})[attr(props,'anchor')]||'top',lh:1.2,nowrap:false,hangingPunct:false,text:value,...(rich.runs.length?{runs:rich.runs}:{})});
   }
-  warn('TABLE_AS_SHAPES','표를 칸마다 네모와 글상자로 옮겼어요. 칸을 더하거나 합치는 표 편집은 아직 없어요.');
+  warn('TABLE_AS_SHAPES','표를 칸마다 네모와 글상자로 옮겼어요. 줄과 칸을 더하며 고치려면 꾸미기에서 새 표를 넣어 주세요.');
   return items;
 }
 function visibleLine(line){

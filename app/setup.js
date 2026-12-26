@@ -25,6 +25,14 @@ export function useFonts(list = [], titleFont = '') {
   setTitleFont(fonts.some((f) => f.id === titleFont) ? titleFont : '');
 }
 
+// 가져온 자료의 원래 종이 너비(mm). 크기의 단위가 길이가 아니면(px) 모른다.
+// 모양을 온바탕의 A4 로 바꾼 자료는 이제 A4 다.
+export function sheetOf(record) {
+  const now = record?.size;
+  if (now?.unit === 'px' && [[210, 297], [297, 210]].some(([w, h]) => Math.abs(now.width - w) < 1e-6 && Math.abs(now.height - h) < 1e-6)) return null;
+  const size = record?.originalSize, mm = { emu: 1 / 36000, pt: 25.4 / 72 }[size?.unit];
+  return mm && size.width > 0 && size.height > 0 ? { mm: size.width * mm, aspect: size.width / size.height } : null;
+}
 /** 한 번만 정한다. ratio 를 주면 그 비율로 맞춘다(그림을 열 때마다 부른다). */
 export function setupApp(ratio = null) {
   if (!done) {
@@ -40,7 +48,7 @@ export function setupApp(ratio = null) {
     configure({ loadVideo, loadVoice });
     registerFonts(fonts);
   }
-  if (ratio) configure({ aspect: typeof ratio === 'object' ? aspectOf(ratio) : ratioOf(ratio).aspect });
+  if (ratio) configure({ aspect: typeof ratio === 'object' ? aspectOf(ratio) : ratioOf(ratio).aspect, sheet: sheetOf(ratio) });
 }
 
 const toDataUrl = (blob) => new Promise((resolve, reject) => {
