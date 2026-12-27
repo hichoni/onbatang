@@ -20,9 +20,9 @@ const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (i
 
 /**
  * 고치는 화면을 연다. save(html) 은 저장한 뒤 참을 돌려준다(온바탕 보관함). 내려받기는 여기서 한다.
- * 닫으면 onClose 를 부른다.
+ * 닫으면 onClose 를 부른다. tries: 예시 발표에서 처음 해 볼 만한 것(오른쪽 칸에 적는다).
  */
-export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null, onClose = () => {} }) {
+export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null, tries = [], onClose = () => {} }) {
   const source = openSource(html), channel = crypto.randomUUID();
   let edits = source.edits, past = [], future = [], saved = edits, info = null, deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, busy = false, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false;
   const fonts = new Map(), waiting = new Map(), opener = document.activeElement;
@@ -134,6 +134,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   function overview() {
     const out = [group('', el('p', { text: editing ? '화면의 글이나 그림을 눌러 고르세요. 끌면 옮겨지고, 글을 두 번 누르면 바로 고칠 수 있어요.' : '발표의 단추와 움직임을 그대로 쓰고 있어요. 고치려면 위에서 고치기를 눌러 주세요.' }))];
+    if (tries.length && editing) out.push(group('이렇게 해 보세요', el('ol', { class: 'cv-hx-tries' }, ...tries.map((text) => el('li', { text })))));
     if (colors.length) out.push(group('전체 색', el('p', { class: 'muted', text: '하나를 바꾸면 그 색을 쓰는 곳이 모두 바뀌어요.' }), el('div', { class: 'cv-hx-swatches' }, ...colors.map((c) => el('input', { type: 'color', value: edits.find((e) => e.id === 'root')?.css[c.name] || c.color, title: c.name.slice(2), 'aria-label': `전체 색 ${c.name.slice(2)}`, onInput: (e) => patch('root', null, { [c.name]: e.target.value }, {}, { merge: `root:${c.name}` }) })))));
     if (edits.length) out.push(group(`고친 곳 ${edits.length}개`, el('ul', { class: 'cv-hx-list' }, ...edits.slice(-60).reverse().map((e) => el('li', {}, el('span', { text: describe(e) }), button('되돌리기', () => commit(edits.filter((v) => v !== e)), { class: 'btn btn-ghost' }))))));
     return out;

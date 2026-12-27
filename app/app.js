@@ -5304,15 +5304,15 @@ function htmlOpenButton(loading) {
 }
 /** 첫 화면에서 바로 여는 HTML 고치기(시험판): 저장하면 내 그림에 새 자료로 들어가고, 이어서 저장하면 그 자료가 바뀐다. */
 function htmlEditButton(loading) {
-  const input = el('input', {type: 'file', hidden: true, accept: '.html,.htm,text/html', 'aria-label': '고칠 HTML 파일 선택', dataset: {htmlEditInput: ''}, onChange: async () => {
-    const file = input.files?.[0]; input.value = '';
-    if (!file || S.open || moving || importingHtml) return;
+  const start = async (read, tries = []) => {
+    if (S.open || moving || importingHtml) return;
     importingHtml = true; button.disabled = true;
     const namespace = storageName();
     try {
-      const [{readHtmlFile}, {openHtmlEdit}] = await Promise.all([import('./html-import.js'), import('./html-edit/index.js')]);
+      const [{readHtmlFile}, {openHtmlEdit}, file] = await Promise.all([import('./html-import.js'), import('./html-edit/index.js'), read()]);
       let record = await readHtmlFile(file), stored = false;
-      openHtmlEdit({html: record.slides[0].web.html, filename: record.slides[0].web.filename, onClose: () => { importingHtml = false; render(); }, save: async html => {
+      if (S.open || moving) { importingHtml = false; return; }
+      openHtmlEdit({html: record.slides[0].web.html, filename: record.slides[0].web.filename, tries, onClose: () => { importingHtml = false; render(); }, save: async html => {
         if (namespace !== storageName()) throw Error('보관함이 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
         const next = structuredClone(record); next.slides[0].web = {html, filename: record.slides[0].web.filename}; next.updatedAt = Date.now();
         record = await putDesign(next); stored = true; upsert(record);
@@ -5322,8 +5322,17 @@ function htmlEditButton(loading) {
       }});
     } catch (error) { console.warn(error); importingHtml = false; toast(error?.message || 'HTML을 열지 못했어요.', 5000); }
     finally { button.disabled = loading; }
+  };
+  const input = el('input', {type: 'file', hidden: true, accept: '.html,.htm,text/html', 'aria-label': '고칠 HTML 파일 선택', dataset: {htmlEditInput: ''}, onChange: () => {
+    const file = input.files?.[0]; input.value = '';
+    if (file) void start(async () => file);
   }});
-  const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: () => input.click()}, ...face('pencil', 'HTML 고치기 (시험판)'));
+  const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: async () => {
+    try {
+      const {openHtmlSource, loadHtmlSample} = await import('./html-edit/samples.js');
+      openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id), sample.tries); }});
+    } catch (error) { console.warn(error); input.click(); }
+  }}, ...face('pencil', 'HTML 고치기 (시험판)'));
   return [button, input];
 }
 let importingHtml = false;

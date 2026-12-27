@@ -2058,3 +2058,12 @@ body.cv-hx-open{overflow:hidden}
 .cv-hx-swatches{display:flex;flex-wrap:wrap;gap:6px}
 .cv-hx-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}.cv-hx-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.88rem}.cv-hx-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:899px){.cv-hx{grid-template:auto minmax(0,1fr) minmax(150px,38%)/minmax(0,1fr)}.cv-hx-panel{border-left:0;border-top:1px solid var(--line)}.cv-hx-desk{margin:6px}.cv-hx-bar{gap:5px;padding:6px 8px}.cv-hx-bar>*{order:3}.cv-hx-bar .btn{padding:6px 9px;font-size:.84rem}.cv-hx-bar>.btn:first-child,.cv-hx-bar>.cv-seg{order:0}.cv-hx-bar>.btn-primary{order:1;margin-left:auto}.cv-hx-name,.cv-hx-beta,.cv-hx-space{display:none}}
+.cv-hx-tries{margin:0;padding-left:1.3em;display:grid;gap:6px;font-size:.9rem}
+.cv-hx-pick{display:grid;gap:14px}.cv-hx-pick h2,.cv-hx-pick p{margin:0}.cv-hx-pick p{color:var(--muted)}
+.cv-hx-samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.cv-hx-samples button{display:grid;gap:3px;align-content:start;padding:0;border:0;background:none;color:var(--text);text-align:left;cursor:pointer;border-radius:10px}
+.cv-hx-samples img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;object-position:top;border-radius:10px;border:1px solid var(--line);background:var(--bg);margin-bottom:6px;transition:transform .16s,box-shadow .16s}
+.cv-hx-samples button:is(:hover,:focus-visible) img{transform:translateY(-2px);box-shadow:0 8px 20px #171c442e}
+.cv-hx-samples span,.cv-hx-pick-foot span{color:var(--muted);font-size:.88rem}
+.cv-hx-pick-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:640px){.cv-hx-samples{grid-template-columns:minmax(0,1fr)}.cv-hx-samples button{grid-template-columns:42% minmax(0,1fr);column-gap:12px;align-content:center}.cv-hx-samples img{grid-row:1/3;margin:0}.cv-hx-samples b{align-self:end}.cv-hx-samples span{align-self:start}}
