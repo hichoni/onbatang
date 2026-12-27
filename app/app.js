@@ -392,6 +392,16 @@ function mountStartRail(track, previous, next) {
 }
 // 첫 화면의 미리보기와 그 틀에서 만든 그림은 같은 비율을 쓴다.
 const thumbAspect = (layout) => ratioOf(layout?.ratio || DEFAULT_RATIO).aspect;
+/** 첫 화면의 틀 표지: 옆으로 밀거나 아래로 내려 보일 때 그린다. 안 보이는 표지의 그림까지 미리 받지 않는다. */
+let startWatch = null;
+function startView(layout) {
+  const view = el('span', { class: 'cv-start-view', 'aria-hidden': 'true' });
+  if (!window.IntersectionObserver) { view.append(layoutThumb(layout)); return view; }
+  startWatch ||= new IntersectionObserver((rows) => { for (const row of rows) if (row.isIntersecting && row.target.isConnected && !S.open) { startWatch.unobserve(row.target); row.target.drawStart?.(); } }, { rootMargin: '160px 320px' });
+  view.drawStart = () => { view.drawStart = null; view.append(layoutThumb(layout)); };
+  startWatch.observe(view);
+  return view;
+}
 function layoutThumb(layout) {
   const aspect = thumbAspect(layout);
   configure({ aspect, sheet: null });
@@ -616,6 +626,7 @@ function render() {
     heroShowcase()));
 
   // 템플릿은 소개 카드 아래의 같은 본문 폭에서 골라 바로 시작한다.
+  startWatch?.disconnect();          // 다시 그리면 지난 표지는 그만 지켜본다
   const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': startTab === 'studio' ? '기본 틀' : `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? BLANK_PAPERS : []).map((p) => {
     const sheet = el('span', { class: 'cv-blank-paper' }, ic('plus'));
     sheet.style.aspectRatio = String(ratioOf(p.ratio).aspect);
@@ -623,7 +634,7 @@ function render() {
       el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, sheet), el('b', { text: p.name }));
   }), ...starts.map(([l, name]) => el('button', {
     class: 'cv-start', type: 'button', disabled: loading || full, dataset: { layout: l.id }, onClick: (e) => startNew(l.id, e.currentTarget),
-  }, el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, layoutThumb(l)), el('b', { text: name }))));
+  }, startView(l), el('b', { text: name }))));
   const previous = el('button', { class: 'cv-start-arrow cv-start-prev', type: 'button', disabled: true, 'aria-label': '이전 틀 보기', 'aria-controls': 'onba-template-list', title: '이전 틀 보기' }, ic('left'));
   const next = el('button', { class: 'cv-start-arrow cv-start-next', type: 'button', 'aria-label': '다음 틀 보기', 'aria-controls': 'onba-template-list', title: '다음 틀 보기' }, ic('right'));
   const templates = el('section', { class: 'cv-starts', 'aria-labelledby': 'onba-templates' },

@@ -58,7 +58,7 @@ export function itemView(item) {
     // 그림 묶음의 그림: 묶음을 아직 불러오지 않았으면 불러온 뒤에 채운다(그림으로 내보낼 때는 내보내기가 먼저 불러 둔다).
     node = el('div', { class: 'fi fi-art', html: artSvg(item.art) });
     if (item.color) node.style.color = item.color;
-    if (!artReady()) loadArt().then(() => { node.innerHTML = artSvg(item.art); }).catch(() => node.classList.add('broken'));
+    if (!artReady(item.art)) loadArt(item.art).then(() => { node.innerHTML = artSvg(item.art); }).catch(() => node.classList.add('broken'));
   } else if (item.t === 'yt') {
     // 유튜브 영상: 썸네일과 재생 단추. 썸네일을 받지 못하면(그림 파일로 만들 때 등) 어두운 판에 재생 단추만 보인다.
     // 발표 화면에서는 youTubePlayers 가 영상을 미리 불러 두고 스페이스 바(또는 누르기)로 튼다.
