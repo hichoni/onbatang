@@ -9,7 +9,7 @@ const repo = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const root = resolve(process.env.MINICAN_HOST_ROOT || repo);
 export const base = process.env.MINICAN_HOST_ROOT ? '/minican' : '';
 export const options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
-const RAIL = 'onbatang.page-rail.v2.canvas-view';
+const RAIL = 'onbatang.page-strip.v3.canvas-view';
 const head = `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${base}/src/editor.css"><link rel="stylesheet" href="${base}/app/app.css"><link rel="stylesheet" href="${base}/app/brand.css">`;
 const html = `${head}<body class="mc-app"><main id="app"></main><script type="module">
@@ -64,7 +64,7 @@ export async function setup(t, {width = 1366, height = 768, name = '확대 시�
 }
 export const rects = page => page.evaluate(() => {
   const box = s => { const r = document.querySelector(s)?.getBoundingClientRect(); return r?.width ? {x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom} : null; };
-  return {stage: box('.cv-canvas .fe-stage'), canvas: box('.cv-canvas'), shelf: box('.fe-tabbody'), props: box('.cv-properties'), undo: box('.fe-history-tools'), steps: box('.cv-page-steps'), notes: box('.fe-notes summary span'), zoom: box('.cv-zoom')};
+  return {stage: box('.cv-canvas .fe-stage'), canvas: box('.cv-canvas'), shelf: box('.fe-tabbody'), props: box('.cv-properties'), strip: box('.cv-strip'), undo: box('.fe-history-tools'), steps: box('.cv-page-steps'), notes: box('.fe-notes summary span'), zoom: box('.cv-zoom')};
 });
 export const stageBox = async page => (await rects(page)).stage;
 export const meets = (a, b) => a.x < b.right - .5 && a.right > b.x + .5 && a.y < b.bottom - .5 && a.bottom > b.y + .5;

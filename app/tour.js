@@ -24,7 +24,7 @@ const SAVE_STEP = { target: '.cv-status', title: '저절로 저장돼요', text:
 /** 꾸미는 화면의 안내. view: 그 단계에서 옆 칸에 펼칠 도구(편집기의 칸 이름) */
 export const EDITOR_STEPS = [
   { target: '.fe-tabs', view: 'layout', title: '추가 · 자료 · 디자인', text: '추가에서 글과 도형을 넣고, 자료에서 내 파일을 불러와요. 디자인에서 틀·바탕색·겹 순서·움직임을 고르세요. 같은 메뉴를 다시 누르면 접혀요.' },
-  { target: '.fe-tabbody', view: 'text', title: '글 넣기', text: '큰 제목 · 작은 제목 · 이야기 글 중에서 눌러 넣어요. 카드의 글을 두 번 누르면 바로 고칠 수 있어요.', tip: '글꼴·크기·색은 오른쪽 속성에서' },
+  { target: '.fe-tabbody', view: 'text', title: '글 넣기', text: '큰 제목 · 작은 제목 · 이야기 글 중에서 눌러 넣어요. 카드의 글을 두 번 누르면 바로 고칠 수 있어요.', tip: '글꼴·크기·색은 장 위의 속성 줄에서' },
   { target: '.fe-tabbody', view: 'element', title: '꾸미기: 도형과 그림 1,000개', text: '도형, 선, 컬러 그림, 선 아이콘, 픽셀 그림, 사람 그림을 넣어요. "동물", "날씨"처럼 낱말로 찾을 수 있어요.', tip: '선 아이콘과 픽셀은 색도 바꿀 수 있어요' },
   { target: '.fe-tabbody', view: 'upload', title: '내 자료: 사진과 유튜브', text: '내 사진을 올리고, 유튜브 주소를 붙여 넣으면 영상이 카드에 들어가요. 영상은 발표할 때 스페이스 바로 틀고 멈춰요.', tip: '꾸미기 판에서 Ctrl+V 로 유튜브 주소를 붙여 넣어도 돼요' },
   { target: '.fe-stage', view: 'canvas', title: '카드에서 바로 꾸며요', text: '모서리를 끌면 반대편은 그대로 두고 크기를 바꿔요. Shift는 비율 유지, Ctrl은 중심 기준이에요. 방향키로 1px, Shift+방향키로 10px 옮겨요. 장 아래의 +와 −로 크게 보고, 맞춤으로 돌아와요.', tip: 'Shift 누르기로 여럿 고르기 · Ctrl+D 복제 · Ctrl+Z 실행 취소' },

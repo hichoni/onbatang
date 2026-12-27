@@ -20,16 +20,16 @@ export function bindEditorWorkspace(shell) {
     shell.classList.toggle(`${kind}-open`,open);
     (kind==='pages'?pageToggle:propToggle).setAttribute('aria-expanded',String(open));
   };
-  // 넓은 화면에서 열린 칸은 장 목록을 덮는다: 가려진 목록으로는 Tab 이 들어가지 않게 한다(파일을 가져오는 동안에는 칸이 숨는다).
-  // 목록 자체의 inert 는 AI 작업의 잠금이 쓰므로 그 안의 것들에 붙인다. 목록을 다시 그려도 이어진다.
-  const sync=()=>{const covered=!compact.matches&&!shell.classList.contains('folded')&&!shell.classList.contains('inline-importing');for(const part of pages.children)part.inert=covered;};
-  const watcher=new MutationObserver(sync);watcher.observe(shell,{attributes:true,attributeFilter:['class']});watcher.observe(pages,{childList:true});
+  // 움직임 다듬기(AI-G 도우미) 단추: 넓은 화면에서는 도구 이름 줄의 오른쪽 끝에 두어 속성 줄을 넓게 쓴다.
+  const assist=shell.querySelector('.cv-assist-toggle');
+  const placeAssist=()=>{if(!assist)return;if(compact.matches)propToggle.before(assist);else shell.append(assist);};
+  placeAssist();
   const closeTools=(focus=false)=>{
     if(focus&&shell.querySelector('.fe-tabbody')?.contains(document.activeElement))shell.querySelector('.fe-tool-group.on')?.focus({preventScroll:true});
-    shell.classList.add('folded');sync();
+    shell.classList.add('folded');
     shell.querySelector('.fe-tool-group.on')?.setAttribute('aria-expanded','false');
   };
-  const openTools=()=>{shell.classList.remove('folded');sync();shell.querySelector('.fe-tool-group.on')?.setAttribute('aria-expanded','true');if(compact.matches){setDrawer('pages',false);setDrawer('properties',false);}};
+  const openTools=()=>{shell.classList.remove('folded');shell.querySelector('.fe-tool-group.on')?.setAttribute('aria-expanded','true');if(compact.matches){setDrawer('pages',false);setDrawer('properties',false);}};
   on(pageToggle,'click',()=>{const open=!shell.classList.contains('pages-open');closeTools();setDrawer('properties',false);setDrawer('pages',open);if(open){if(pages.classList.contains('cv-tray-collapsed'))pages.querySelector('.cv-tray-toggle')?.click();revealSelected(pages);pages.querySelector('.cv-slide.on')?.focus({preventScroll:true});}});
   on(propToggle,'click',()=>{const open=!shell.classList.contains('properties-open');closeTools();setDrawer('pages',false);setDrawer('properties',open);if(open)properties.querySelector('.cv-properties-close')?.focus({preventScroll:true});});
   on(properties.querySelector('.cv-properties-close'),'click',()=>{setDrawer('properties',false);propToggle.focus({preventScroll:true});});
@@ -60,7 +60,8 @@ export function bindEditorWorkspace(shell) {
   on(compact,'change',()=>{
     // Do not leave focus in a drawer that becomes hidden after resizing.
     if(compact.matches){if(pages.contains(document.activeElement))pageToggle.focus();if(properties.contains(document.activeElement))propToggle.focus();}
-    setDrawer('pages',false);setDrawer('properties',false);sync();
+    setDrawer('pages',false);setDrawer('properties',false);placeAssist();
+    if(!compact.matches)revealSelected(pages);      // 세로 서랍에서 가로 띠로 바뀌면 고른 장이 보이게
   });
   const showCanvas=()=>{closeTools();setDrawer('pages',false);setDrawer('properties',false);};
   // 미리 보기처럼 장을 봐야 하는 때: 좁은 화면이거나 칸이 장을 가릴 때만 닫는다.
@@ -79,7 +80,5 @@ export function bindEditorWorkspace(shell) {
     if(!a?.width)return {left,top,right,bottom};
     return compact.matches?{left,right,bottom,top:Math.min(bottom,Math.max(top,a.bottom))}:{top,right,bottom,left:Math.min(right,Math.max(left,a.right))};
   };
-  // 넓은 화면에서는 도구 칸과 장 목록이 한 열을 쓴다: 장 목록을 보여야 할 때 칸을 닫는다.
-  const showPages=()=>{if(!compact.matches)closeTools();};
-  return {openTools,showCanvas,showPages,uncover,clearCanvas,closeTools:()=>closeTools(true),inserted:()=>{if(compact.matches)closeTools();},destroy:()=>{controller.abort();watcher.disconnect();}};
+  return {openTools,showCanvas,uncover,clearCanvas,closeTools:()=>closeTools(true),inserted:()=>{if(compact.matches)closeTools();},destroy:()=>controller.abort()};
 }

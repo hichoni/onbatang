@@ -201,25 +201,20 @@ test('손가락 셋 가운데 하나를 떼도 크기가 튀지 않고, 그만�
   assert.deepEqual(errors, []);
 });
 
-test('확대해도 도구 칸은 열려 있고, 접은 장 목록에서는 칸이 가린 곳을 피해 보여 준다', options, async t => {
+test('확대해도 도구 칸은 열려 있고, 장 목록은 칸에 가려지지 않으며, 고르거나 넣은 조각은 칸 밖에 보인다', options, async t => {
   {
     const {page, errors} = await setup(t);
     await openTool(page, 'motion');
     for (let i = 0; i < 2; i++) await page.keyboard.press('Control+Equal');
     await button(page, '이 장 미리 보기').click();
     assert.equal(await page.locator('.fe-tabbody').isVisible(), true, '장을 가리지 않는 칸은 닫지 않는다');
-    // 칸에 가려진 장 목록으로는 Tab 이 가지 않는다
+    // 칸을 연 채로도 장 목록을 쓴다
     await openTool(page, 'text');
-    assert.equal(await page.locator('.cv-strip>[inert]').count(), 3);
-    await page.locator('.cv-page-steps').getByRole('button', {name: '다음 장으로'}).click();       // 장을 옮겨도 이어진다
-    assert.equal(await page.locator('.cv-strip>:not([inert])').count(), 0);
-    await page.locator('.fe-tabbody button').last().focus();
-    for (let i = 0; i < 12; i++) {
-      await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => !!document.activeElement.closest('.cv-strip')), false);
-    }
-    await button(page, '도구 칸 닫기').click();
     assert.equal(await page.locator('.cv-strip>[inert]').count(), 0);
+    await page.locator('.cv-slide[data-slide="2"]').click();
+    assert.match(await page.locator('.cv-canvas .fi-text').first().innerText(), /제목 3/);
+    assert.equal(await page.locator('.fe-tabbody').isVisible(), true);
+    await button(page, '도구 칸 닫기').click();
     await page.locator('.cv-slide.on').click();
     // 칸을 연 채 창을 좁히면 장 목록은 다시 서랍이다
     await openTool(page, 'text'); await page.setViewportSize({width: 820, height: 768}); await settle(page);
@@ -229,7 +224,7 @@ test('확대해도 도구 칸은 열려 있고, 접은 장 목록에서는 칸�
     assert.equal(await page.locator('.cv-slide.on').isVisible(), true, '좁은 화면의 장 목록');
     assert.deepEqual(errors, []);
   }
-  const {page, errors} = await setup(t, {rail: {width: 196, collapsed: true}});
+  const {page, errors} = await setup(t, {rail: {height: 92, collapsed: true}});
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Equal');
   await openTool(page, 'layer');
   const {canvas, shelf} = await rects(page);
@@ -238,14 +233,14 @@ test('확대해도 도구 칸은 열려 있고, 접은 장 목록에서는 칸�
   await page.locator('.fe-layer').nth(2).click(); await settle(page);
   const picked = await page.locator('.fe-sel').boundingBox();
   assert.ok(picked.x >= shelf.right && picked.x + picked.width <= canvas.right, '칸 밖으로 나온다: ' + JSON.stringify(picked));
-  // 넣은 조각의 손잡이를 칸이 가리면 칸을 닫는다. 장은 움직이지 않는다
+  // 넣은 조각은 칸에 가려지지 않으니 칸을 닫지 않는다. 장은 움직이지 않는다
   await page.keyboard.press('Control+0');
+  await openTool(page, 'text'); await settle(page);
   const before = await stageBox(page);
-  await openTool(page, 'text');
   await page.locator('.fe-textadd.title').click(); await settle(page);
   const added = await page.locator('.cv-canvas .fi-text').last().boundingBox();
-  assert.equal(await page.locator('.fe-tabbody').isVisible(), added.x - 14 >= shelf.right);
-  assert.equal(await page.locator('.fe-tabbody').isVisible(), false);
+  assert.ok(added.x - 14 >= shelf.right, '칸 밖에 있다');
+  assert.equal(await page.locator('.fe-tabbody').isVisible(), true);
   assert.equal(await page.locator('.cv-canvas .fi-text.editing').count(), 1, '바로 글을 쓴다');
   assert.deepEqual(await stageBox(page), before);
   assert.deepEqual(errors, []);

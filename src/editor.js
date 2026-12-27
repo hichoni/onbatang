@@ -292,7 +292,9 @@ export function createEditor({
     if (surface === selectionSurface) return;
     selectionSurface?.removeEventListener('pointerdown', outsideSelection);
     selectionSurface?.classList.remove('fe-selection-surface');
+    if (selectionSurface) barWatcher?.unobserve(selectionSurface);
     selectionSurface = surface || null;
+    if (surface) barWatcher?.observe(surface);      // 도구 칸이 열려 캔버스가 비키면 펼친 칸도 따라 비킨다
     selectionSurface?.addEventListener('pointerdown', outsideSelection);
     selectionSurface?.classList.add('fe-selection-surface');
   }
@@ -301,8 +303,13 @@ export function createEditor({
   const inspectorTitle = el('strong', { class: 'fe-inspector-title' });
   const inspectorNote = el('span', { class: 'fe-inspector-note' });
   const historyTools = el('div', { class: 'fe-history-tools', role: 'group', 'aria-label': '편집 기록' });
+  // 한 줄 짜임에서 줄에 다 들어가지 않는 단추를 펼친다(placeRow).
+  const moreBtn = el('button', { class: 'fe-tb fe-more', type: 'button', hidden: true, 'aria-expanded': 'false', 'aria-label': '속성 더 보기', title: '나머지 속성 보기',
+    // 자르기와 배경 제거는 하던 일이 칸에 있다: 줄만 접고 칸은 그대로 둔다.
+    onClick: () => { moreOpen = !moreOpen; if (!moreOpen && pop && pop !== 'cut' && !cropJob) { toggle(pop); return; } placeRow(); } }, el('span', { class: 'fe-more-lbl', text: '더 보기' }), icon('chev', 'fe-chev'));
+  let moreOpen = false, moreFor = '', popLeft = 0, popArea = '';
   const toolbar = el('div', { class: `fe-tools${inspector ? ' fe-inspector' : ''}` },
-    inspector ? el('header', { class: 'fe-inspector-heading' }, inspectorTitle, inspectorNote) : null, bar, popBox);
+    inspector ? el('header', { class: 'fe-inspector-heading' }, inspectorTitle, inspectorNote) : null, bar, inspector ? moreBtn : null, popBox);
   const panel = el('div', { class: 'fe-panel' });
   const fileInput = el('input', { type: 'file', accept: ACCEPT_IMAGES, hidden: true, onChange: onPhotoPicked });
   const videoInput = el('input', { type: 'file', accept: ACCEPT_VIDEOS, hidden: true, onChange: onVideoPicked });
@@ -1458,6 +1465,11 @@ export function createEditor({
     focusStage();
   }
 
+  /** 칸을 닫았다가 바로 다시 여는 일(차례 바꾸기)에서 한 줄 짜임의 칸이 옮겨 가거나 처음으로 넘어가지 않게 한다. */
+  function holdPop() {
+    const top = popBox.scrollTop, was = popShown;
+    return () => { if (isRow() && was === pop) popShown = was; renderBar(); if (isRow() && was === pop) popBox.scrollTop = top; };
+  }
   function order(to, { keepOpen = true } = {}) {
     const [list, at] = reorder(items(), sel, to);
     if (list === items()) return;
@@ -1465,10 +1477,11 @@ export function createEditor({
     stopDrag();
     remember();
     card.items = list;
+    const back = holdPop();
     listChanged(at);
     if (keepOpen) {
       pop = 'pos';            // 도구 막대에서 눌렀으면 위치 칸은 열어 둔다(여러 번 누를 수 있게)
-      renderBar();
+      back();
     }
     focusStage();
   }
@@ -1809,8 +1822,9 @@ export function createEditor({
     stopDrag();
     remember();
     card.items = list;
+    const back = holdPop();
     listChanged(-1, picked.map((it) => list.indexOf(it)));
-    if (keep) { pop = 'malign'; renderBar(); }
+    if (keep) { pop = 'malign'; back(); }
     focusStage();
   }
   // 고른 것들을 서로에게 맞춰 정렬하거나(alignBoxes) 사이를 고르게 펼친다(distributeBoxes).
@@ -2238,7 +2252,7 @@ export function createEditor({
   function flushField() { pendingField?.(); }
   // 숫자 칸에서도 화면 크기를 바꾸는 글쇠(Ctrl+= · Ctrl+- · Ctrl+0)는 바깥(app/canvas-view.js)으로 보낸다.
   const zoomKey = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && /^(Equal|Minus|Digit0|Numpad(Add|Subtract|0))$/.test(e.code);
-  const numberField = () => { const n = document.activeElement; return n?.matches?.('.fe-frame-input, .fe-size-exact') && bar.contains(n) ? n : null; };
+  const numberField = () => { const n = document.activeElement; return n?.matches?.('.fe-frame-input, .fe-size-exact') && toolbar.contains(n) ? n : null; };
   // 숫자를 적는 중이면 다 적을 때까지(길어도 8초) 기다린다. 뒤늦게 다 올라온 사진이 칸을 없애 적던 값이 사라지지 않게.
   async function fieldDone() { for (let i = 0; i < 40; i++) { const n = numberField(); if (!n || n.value === n.dataset.shown) return; await new Promise((done) => setTimeout(done, 200)); } }
   const sizePct = (rect = stage.getBoundingClientRect()) => { const q = sizeNow(sel, rect); return { w: q.w / (rect.width || 1) * 100, h: q.h / (rect.height || 1) * 100 }; };
@@ -2890,6 +2904,7 @@ export function createEditor({
     if (mod && key === 'KeyZ') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (mod && key === 'KeyY') { e.preventDefault(); redo(); return; }
     if (e.key === 'Escape' && pop) { e.preventDefault(); toggle(pop); return; }
+    if (e.key === 'Escape' && moreOpen) { e.preventDefault(); moreOpen = false; placePop(); return; }
     // 복사해 둔 요소가 없으면 브라우저의 붙여넣기에 맡긴다(유튜브 주소를 붙여 넣으면 영상이 놓인다: 아래의 paste).
     // 붙여넣기는 브라우저의 paste 로 받는다(바깥에서 복사한 그림 · 글도 함께: 아래의 paste). paste 가 오지 않는 브라우저는 복사해 둔 조각을 붙인다.
     if (mod && key === 'KeyV') { clearTimeout(pasteWait); pasteWait = setTimeout(() => { pasteWait = 0; if (clipboard?.length) clipPaste(); }, 150); return; }
@@ -2944,6 +2959,16 @@ export function createEditor({
 
   // 카드 크기가 바뀌면(창 크기·화면 돌리기) 테두리를 다시 맞춘다.
   const watcher = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (card) { syncSel(); drawCrop(); tidySeps(); } }) : null;
+  // 창 너비 · 도우미 칸이 바뀌면 줄에 들어가는 단추를 다시 나눈다. 글꼴이 늦게 와도 단추 너비가 달라진다.
+  let barSize = '';
+  // 한 줄일 때(또는 방금 한 줄에서 벗어났을 때)만 칸을 다시 놓는다. 좁은 화면의 서랍에서는 칸을 옮기면 쓰던 글의 초점이 풀린다.
+  const refitRow = () => { if (isRow() || popBox.style.top || !moreBtn.hidden) placePop(); tidySeps(); };
+  const barWatcher = inspector && typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    const now = `${toolbar.clientWidth}/${selectionSurface?.clientWidth || 0}/${selectionSurface?.clientHeight || 0}`;
+    if (card && toolbar.clientWidth && now !== barSize) { barSize = now; refitRow(); }
+  }) : null;
+  barWatcher?.observe(toolbar);
+  if (inspector && typeof document !== 'undefined') document.fonts?.ready?.then?.(() => { if (card && toolbar.isConnected) refitRow(); });
   watcher?.observe(stage);
   watcher?.observe(bar);
   // 글씨체 파일을 다 받으면 글상자 크기가 달라지므로 테두리를 다시 맞춘다.
@@ -3122,6 +3147,7 @@ export function createEditor({
       job.state = 'error';
     }
     if (cut !== job) return;
+    if (isRow()) popShown = null;      // 기다리는 칸보다 훨씬 커진다: 사진을 덜 가리는 자리를 다시 고른다
     renderBar();
     if (job.state === 'ready' && job.mode === 'ai') runAi(job);
   }
@@ -3410,8 +3436,72 @@ export function createEditor({
   // (단추가 여러 줄이면 칸이 화면 밖 저 아래에 펴져, 색을 누르고도 팔레트를 찾아 내려가야 했다.)
   // 막 펼쳤을 때는 칸이 다 보이게 속성 칸을 굴린다. 칸이 속성 칸보다 길면 누른 단추를 맨 위에 둔다.
   let popShown = null;
+  // 한 줄 짜임: 화면이 --fe-row: 1 을 주면 속성이 캔버스 위의 한 줄이 된다. 줄의 높이는 무엇을 골라도 같아서 장이 움직이지 않는다.
+  // 단추는 막대에 그대로 두고(차례 · 초점 · 누르는 일이 같게) 넘친 줄만 감춘다. "더 보기"를 누르면 막대가 캔버스 위로 펼쳐진다.
+  const isRow = () => inspector && typeof getComputedStyle === 'function' && getComputedStyle(toolbar).getPropertyValue('--fe-row').trim() === '1';
+  const rowParts = () => [...bar.children].flatMap((n) => (n.classList.contains('fe-group') ? [...n.children] : [n]));
+  function placeRow() {
+    if (!isRow()) return false;
+    const parts = rowParts(), who = cropJob ? 'crop' : many.length ? many.join() : String(sel);
+    if (who !== moreFor) { moreFor = who; moreOpen = false; }
+    for (const n of parts) n.classList.remove('fe-off');
+    // 먼저 줄 전체를 써 보고, 넘치면 "더 보기"의 자리를 뺀 너비로 다시 나눈다.
+    const spill = () => {
+      const top = Math.min(...parts.map((n) => n.getBoundingClientRect()).filter((r) => r.width).map((r) => r.top + r.height / 2));
+      return parts.filter((n) => { const r = n.getBoundingClientRect(); return r.width && r.top + r.height / 2 > top + 18; });
+    };
+    toolbar.classList.remove('more-open');
+    moreBtn.style.position = 'absolute';      // 재는 동안 자리만 비운다(감추면 이 단추에 있던 초점이 풀린다)
+    let off = parts.length ? spill() : [];
+    moreBtn.style.position = '';
+    moreBtn.hidden = !off.length;
+    if (off.length) off = spill();
+    else moreOpen = false;
+    // 감춘 단추가 펼친 칸(두 번 누르기 · 메뉴로 연 것)은 단추도 함께 보인다.
+    if (pop && pop !== 'cut' && off.some((n) => n.matches('.has-pop.on'))) moreOpen = true;
+    if (!moreOpen) for (const n of off) n.classList.add('fe-off');
+    toolbar.classList.toggle('more-open', moreOpen);
+    moreBtn.setAttribute('aria-expanded', String(moreOpen));
+    moreBtn.setAttribute('aria-label', moreOpen ? '속성 접기' : '속성 더 보기');
+    moreBtn.firstChild.textContent = moreOpen ? '접기' : '더 보기';
+    if (popBox.parentElement !== toolbar) toolbar.append(popBox);
+    placeRowPop();
+    return true;
+  }
+  /** 한 줄 짜임에서 펼친 칸: 누른 단추 바로 아래에 띄운다. 고른 조각을 많이 가리면 그 옆의 빈 쪽으로 비킨다. */
+  function placeRowPop() {
+    const opener = popBox.hidden ? null : bar.querySelector('.fe-tb.has-pop.on');
+    if (popBox.hidden) { popShown = null; return; }
+    const area = (selectionSurface || stage).getBoundingClientRect(), home = toolbar.getBoundingClientRect(), from = (opener || bar).getBoundingClientRect();
+    const top = Math.max(from.bottom, moreOpen ? bar.getBoundingClientRect().bottom : home.bottom) + 6;
+    popBox.style.top = `${top - home.top}px`;
+    popBox.style.maxHeight = `${Math.max(180, area.bottom - top - 10)}px`;
+    const wide = popBox.offsetWidth, low = area.left + 8, high = Math.max(low, area.right - wide - 8);
+    const fit = (x) => Math.max(low, Math.min(high, x));
+    // 같은 칸을 열어 둔 동안에는 자리를 바꾸지 않는다(정렬을 이어 누르는데 칸이 옆으로 옮겨 가지 않게).
+    const place = `${area.left}/${area.width}`, stay = popShown === pop && popArea === place;
+    let left = fit(stay ? popLeft : from.left);
+    // 선은 고른 테두리가 없으니 선 자체를 본다(가운데 손잡이를 끌 자리까지 조금 넓게).
+    const line = cur()?.t === 'link' ? nodes[sel]?.querySelector('.fi-link-line')?.getBoundingClientRect() : null;
+    const piece = line ? { left: line.left - 24, right: line.right + 24, top: line.top - 24, bottom: line.bottom + 24, width: line.width + 48, height: line.height + 48 }
+      : [...stage.querySelectorAll('.fe-sel,.fe-groupbox')].find((n) => !n.hidden)?.getBoundingClientRect();
+    if (piece?.width && !stay) {
+      const bottom = top + popBox.offsetHeight;
+      const covered = (x) => Math.max(0, Math.min(piece.right, x + wide) - Math.max(piece.left, x)) * Math.max(0, Math.min(piece.bottom, bottom) - Math.max(piece.top, top)) / (piece.width * piece.height || 1);
+      // 자리를 옮길 만큼 가릴 때에만 가장 덜 가리는 쪽으로 간다(비슷하면 누른 단추에 가까운 쪽).
+      if (covered(left) > 0.2) for (const x of [fit(piece.right + 14), fit(piece.left - wide - 14)].sort((a, b) => Math.abs(a - from.left) - Math.abs(b - from.left))) if (covered(x) < covered(left) - 0.05) left = x;
+    }
+    popLeft = left; popArea = place;
+    popBox.style.left = `${left - home.left}px`;
+    if (popShown !== pop) popBox.scrollTop = 0;
+    popShown = pop;
+  }
   function placePop() {
     if (!inspector) return;
+    if (placeRow()) return;
+    if (popBox.style.top) { popBox.style.top = popBox.style.left = popBox.style.maxHeight = ''; }
+    if (!moreBtn.hidden || toolbar.classList.contains('more-open')) { moreBtn.hidden = true; moreOpen = false; toolbar.classList.remove('more-open'); }
+    for (const n of bar.querySelectorAll('.fe-off')) n.classList.remove('fe-off');
     if (bar.contains(popBox)) popBox.remove();
     const opener = popBox.hidden ? null : bar.querySelector('.fe-tb.has-pop.on');
     if (!opener) { if (popBox.parentElement !== toolbar) toolbar.append(popBox); popShown = null; return; }
@@ -3509,9 +3599,10 @@ export function createEditor({
     }
 
     const own = [];
+    let cinema = null;      // 자주 쓰는 글꼴 · 크기 · 색이 앞에 오도록 뒤쪽에 둔다
     if (it.t === 'text') {
       if(settings().motion && (!it.effect||EFFECT_ASSETS.some(a=>a.cinematic&&a.id===it.effect.id))){
-        own.push(tb([icon('motion'),it.effect?'효과 수정':'시네마 효과'],()=>{
+        cinema=tb([icon('motion'),it.effect?'효과 수정':'시네마 효과'],()=>{
           shelfChoice.motion='그래픽 효과';
           openTab('motion');
           const picker=panel.querySelector('.fe-fx-picker');
@@ -3519,7 +3610,7 @@ export function createEditor({
           picker.open=true;
           picker.querySelector('[data-effect-asset="'+(it.effect?.id||'beatintro')+'"]')?.click();
           picker.querySelector('.fe-cinema-fields textarea')?.focus({preventScroll:true});
-        }));
+        });
       }
       const size = sizeRange(it);
       const ink = el('span', { class: 'fe-ink' });
@@ -3632,7 +3723,7 @@ export function createEditor({
     // 단추의 규칙: 글자 단추는 칸을 펼치고(색은 지금 색을 함께 보여 준다), 아이콘 단추는 누르면 바로 한다.
     const group = (name, ...kids) => el('span', { class: 'fe-group', role: 'group', 'aria-label': name }, ...kids.filter(Boolean));
     bar.replaceChildren(...always,
-      group('스타일', ...own, colorTarget()?eyedropper(colorTarget().value,colorTarget().apply):null, pick('opacity', '투명도', 'op', { title: '투명도: 낮출수록 비쳐 보여요' })),
+      group('스타일', ...(isRow() ? [...own, cinema] : [cinema, ...own]), colorTarget()?eyedropper(colorTarget().value,colorTarget().apply):null, pick('opacity', '투명도', 'op', { title: '투명도: 낮출수록 비쳐 보여요' })),
       el('span', { class: 'fe-sep' }),
       group('배치',
         it.t === 'text' || it.t === 'link' ? null : pick('resize', '크기', 'size', { title: '조각의 크기 (가로세로 비율은 그대로)' }),      // 텍스트는 − 숫자 + 로 바꾼다
@@ -4113,7 +4204,15 @@ export function createEditor({
       Object.assign(job,panCrop(job.full,job.rect,dx,dy,{aspect:job.aspect}));drawCrop();
     }
   }
-  toolbar.addEventListener('keydown',e=>{if(cropJob&&e.key==='Escape')cropKey(e);});
+  toolbar.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||e.defaultPrevented)return;
+    if(cropJob){cropKey(e);return;}
+    // 더 보기를 누르면 초점이 막대에 남는다: 여기서도 펼친 칸 먼저, 다음에 펴 둔 줄을 접는다.
+    if(!moreOpen||popBox.contains(e.target))return;
+    e.preventDefault();
+    if(pop)toggle(pop);else{moreOpen=false;placePop();}
+    focusStage();
+  });
   const onCropOutside=e=>{
     if(e.button>0||cropJob?.state!=='ready'||cropLayer.contains(e.target)||toolbar.contains(e.target)||e.target.closest?.('[data-view-control]'))return;
     // 손가락은 두 손가락 확대나 화면 밀기의 시작일 수 있어, 그대로 뗐을 때 적용한다(cancelGesture 가 지운다).
@@ -5746,6 +5845,7 @@ export function createEditor({
       dropLive();
       dropLook();
       watcher?.disconnect();
+      barWatcher?.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
       card = null;
     },

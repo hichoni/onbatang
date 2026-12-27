@@ -50,7 +50,7 @@ async function setup(t,viewport={width:1440,height:1000}){
 
 const title=page=>page.locator('.cv-canvas .fi-text').first();
 
-test('the tool shelf opens over the page list (or over a narrow workspace) without moving or resizing the page',options,async t=>{
+test('the tool shelf opens beside the canvas (or over a narrow workspace) and switching tools never moves the page',options,async t=>{
   const {page,errors,shot}=await setup(t);
   await page.locator('.cv-back').click();
   await page.evaluate(()=>localStorage.setItem('minican.ratio','1:1'));
@@ -66,7 +66,9 @@ test('the tool shelf opens over the page list (or over a narrow workspace) witho
   for(const [width,height] of [[1440,900],[932,449],[390,844],[320,568]]){
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
-    const before=await bounds();
+    // 넓은 화면에서는 칸이 열릴 때 캔버스가 한 번 비키고, 도구를 바꾸는 동안에는 움직이지 않는다. 좁은 화면에서는 작업대 위에 겹친다.
+    const closed=await bounds();let before=closed;
+    if(width>=900){await openTool(page,'text');before=await bounds();assert.deepEqual(before[2],closed[2],'the page list never moves');}
     for(const tool of ['text','layout','element','upload','bg','layer','motion']){
       await openTool(page,tool);
       await page.locator(`.fe-tabbody[data-panel="${tool}"]`).waitFor();
@@ -74,14 +76,14 @@ test('the tool shelf opens over the page list (or over a narrow workspace) witho
     }
     const metrics=await page.locator('.fe-tabbody').evaluate(panel=>({
       width:panel.clientWidth,height:panel.clientHeight,scroll:panel.scrollHeight,
-      left:panel.getBoundingClientRect().left,right:panel.getBoundingClientRect().right,pages:document.querySelector('.cv-strip').getBoundingClientRect().right,
+      left:panel.getBoundingClientRect().left,right:panel.getBoundingClientRect().right,bottom:panel.getBoundingClientRect().bottom,canvas:document.querySelector('.cv-canvas').getBoundingClientRect().left,pages:document.querySelector('.cv-strip').getBoundingClientRect().top,row:document.querySelector('.cv-work-head').getBoundingClientRect().bottom,
       top:panel.getBoundingClientRect().top,work:document.querySelector('.cv-work').getBoundingClientRect().top,
       onTop:panel.contains(document.elementFromPoint(innerWidth/2,panel.getBoundingClientRect().top+5)),
       pageWidth:document.documentElement.scrollWidth,
     }));
-    // 900px 부터는 장 목록과 같은 왼쪽 열(세로로 내려 본다), 그보다 좁으면 작업대 위의 가로 칸.
-    if(width>=900)assert.ok(metrics.left===0 && Math.abs(metrics.right-metrics.pages)<=1 && Math.abs(metrics.top-metrics.work)<1 && !metrics.onTop,
-      'motion uses the page column at '+width+'px: '+JSON.stringify(metrics));
+    // 900px 부터는 속성 줄과 장 목록 사이의 왼쪽 칸(세로로 내려 본다), 그보다 좁으면 작업대 위의 가로 칸.
+    if(width>=900)assert.ok(metrics.left===0 && metrics.right<=metrics.canvas+1 && Math.abs(metrics.top-metrics.row)<=1 && metrics.bottom<=metrics.pages+1 && !metrics.onTop,
+      'motion opens left of the canvas at '+width+'px: '+JSON.stringify(metrics));
     else assert.ok(metrics.width>=width-4 && metrics.scroll<=metrics.height+2 && Math.abs(metrics.top-metrics.work)<1 && metrics.onTop,
       'motion fits its shelf at '+width+'px: '+JSON.stringify(metrics));
     assert.ok(metrics.pageWidth<=width+1);
@@ -89,7 +91,7 @@ test('the tool shelf opens over the page list (or over a narrow workspace) witho
     await page.getByRole('button',{name:'사용 안내',exact:true}).click();
     assert.deepEqual(await bounds(),before,'expanded help keeps the canvas still');
     await page.getByRole('button',{name:'도구 칸 닫기'}).click();
-    assert.deepEqual(await bounds(),before,'closing the overlay keeps the canvas still');
+    assert.deepEqual(await bounds(),closed,'closing the shelf puts the canvas back');
   }
   await openTool(page,'motion');
   await page.getByLabel('움직임 종류').selectOption('조합 효과');
@@ -117,9 +119,9 @@ async function geometry(page){
 
 test('page workspace edits text/photos, orders pages, undoes, presents, exports and reopens saved work',options,async t=>{
   const {page,errors,shot}=await setup(t);
-  let g=await geometry(page);assert.ok(g.pages.right<=g.canvas.x+1&&g.canvas.right<=g.props.x+1);assert.ok(g.stage.w>700&&!g.overflow);
+  let g=await geometry(page);assert.ok(g.props.bottom<=g.canvas.y+1&&g.canvas.bottom<=g.pages.y+1,'properties above, pages below');assert.ok(g.stage.w>1000&&g.canvas.w>=1439&&!g.overflow);
   const tiles=page.locator('.cv-slide:not(.add)');assert.equal(await tiles.count(),12);
-  const a=await tiles.nth(0).boundingBox(),b=await tiles.nth(1).boundingBox();assert.ok(b.y>a.y+a.height);
+  const a=await tiles.nth(0).boundingBox(),b=await tiles.nth(1).boundingBox();assert.ok(b.x>a.x+a.width&&Math.abs(b.y-a.y)<1);
   await title(page).click();assert.equal(await page.locator('.fe-inspector-title').textContent(),'글');
   await page.getByRole('button',{name:'굵게',exact:true}).click();
   await persisted(page,r=>r.slides[0].items[0].bold===true);
@@ -138,18 +140,18 @@ test('page workspace edits text/photos, orders pages, undoes, presents, exports 
   await openTool(page,'text');await page.locator('.fe-textadd').first().click();
   await page.locator('.cv-canvas .fi-text.editing').fill('관찰한 내용을 적어요');await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'도구 칸 닫기',exact:true}).click();await persisted(page,r=>r.slides[0].items.length===5);
-  // Vertical keyboard sorting preserves page identity and the selected page.
-  await tiles.nth(0).focus();await page.keyboard.press('Alt+ArrowDown');
+  // Keyboard sorting preserves page identity and the selected page.
+  await tiles.nth(0).focus();await page.keyboard.press('Alt+ArrowRight');
   await persisted(page,r=>r.slides[1].id==='pworkspace000');assert.equal(await page.locator('.cv-slide.on').getAttribute('data-slide'),'1');
   assert.equal(await page.evaluate(()=>document.activeElement?.dataset.slide),'1','keyboard focus follows the reordered page');
-  // Native HTML drag uses Y coordinates and persists the same move.
-  await tiles.nth(1).dragTo(tiles.nth(3),{targetPosition:{x:50,y:70}});
+  // Native HTML drag follows the strip and persists the same move.
+  await tiles.nth(1).dragTo(tiles.nth(3),{targetPosition:{x:80,y:30}});
   await persisted(page,r=>r.slides.findIndex(s=>s.id==='pworkspace000')>=2);
-  await tiles.last().click();assert.ok((await page.locator('.cv-slide-list').evaluate(n=>n.scrollTop))>0);
+  await tiles.last().click();assert.ok((await page.locator('.cv-slide-list').evaluate(n=>n.scrollLeft))>0);
   await page.getByRole('button',{name:'새 장 더하기',exact:true}).click();await persisted(page,r=>r.slides.length===13);
-  await page.getByRole('button',{name:'장 목록 접기',exact:true}).click();assert.ok((await geometry(page)).canvas.w>g.canvas.w);
+  await page.getByRole('button',{name:'장 목록 접기',exact:true}).click();assert.ok((await geometry(page)).canvas.h>g.canvas.h);
   await page.getByRole('button',{name:'장 목록 펼치기',exact:true}).click();
-  await page.getByRole('separator',{name:'장 목록 너비 조절'}).focus();await page.keyboard.press('ArrowRight');assert.ok((await geometry(page)).pages.w>g.pages.w);
+  await page.getByRole('separator',{name:'장 목록 높이 조절'}).focus();await page.keyboard.press('ArrowUp');assert.ok((await geometry(page)).pages.h>g.pages.h);
   await page.locator('.cv-name').fill('빛의 여행 V2');
   await page.locator('.fe-notes summary').click();await page.getByRole('textbox',{name:'발표자 노트',exact:true}).fill('마지막 질문을 함께 이야기해요.');
   await persisted(page,r=>r.name==='빛의 여행 V2'&&r.slides.at(-1).notes==='마지막 질문을 함께 이야기해요.');
@@ -164,7 +166,7 @@ test('page workspace edits text/photos, orders pages, undoes, presents, exports 
 test('1024px and small screens keep canvas visible, with usable page, tool and property drawers',options,async t=>{
   const {page,errors,shot}=await setup(t,{width:1024,height:768});
   await title(page).click();await page.getByRole('button',{name:'글자 색',exact:true}).click();
-  assert.ok(await page.locator('.cv-properties .fe-pop').isVisible());let g=await geometry(page);assert.ok(g.stage.w>400&&!g.overflow);await shot('tablet');
+  assert.ok(await page.locator('.cv-properties .fe-pop').isVisible());let g=await geometry(page);assert.ok(g.stage.w>800&&!g.overflow);await shot('tablet');
   for(const width of [768,390,320]){
     await page.setViewportSize({width,height:844});
     g=await geometry(page);assert.ok(!g.overflow&&g.stage.w>=width-60,`${width}px canvas remains available`);

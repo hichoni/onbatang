@@ -107,7 +107,10 @@ test('equal gaps, moving several pieces together and lining up while the page is
   items = await q.saved(); near(items[2].x, 15, .001); near(items[3].x, 33, .001, 'the distance between them stays');
   await q.page.keyboard.press('Control+z'); await q.page.keyboard.press('Escape');
   // Enlarged: the same six pixels are a smaller share of the page.
-  const width = await q.page.evaluate(() => { const s = document.querySelector('.cv-canvas .fe-stage'), w = s.getBoundingClientRect().width; s.style.width = s.style.maxWidth = `${w * 1.6}px`; s.style.flex = 'none'; s.style.maxHeight = 'none'; return s.getBoundingClientRect().width / w; });
+  const size = () => q.page.evaluate(() => document.querySelector('.cv-canvas .fe-stage').getBoundingClientRect().width), fit = await size();
+  await q.fi(2).click(); await q.page.keyboard.press('Control+Equal'); await q.page.keyboard.press('Control+Equal');      // 고른 조각을 가운데에 두고 커진다
+  await q.page.waitForFunction(w => document.querySelector('.cv-canvas .fe-stage').getBoundingClientRect().width > w * 1.4, fit);
+  const width = await size() / fit;
   assert.ok(width > 1.4, `enlarged ${width}`);
   await q.drag([40, 75], [15, 75], {px: [4, 0]});
   near((await q.saved())[2].x, 15, .001, 'lined up while enlarged');

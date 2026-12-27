@@ -1,5 +1,5 @@
-// 속성 칸에서 펼치는 칸(색 팔레트 · 테두리 · 모서리 · 위치 …)은 누른 단추가 있는 줄 바로 아래에 펴진다.
-// 전에는 모든 단추의 맨 아래에 펴져, 노트북 화면에서는 색을 누르고도 팔레트를 찾아 한참 내려가야 했다.
+// 속성 줄에서 펼치는 칸(색 팔레트 · 테두리 · 모서리 · 위치 …)은 누른 단추 바로 아래에 뜨고, 화면 밖으로 나가거나 고른 조각을 덮지 않는다.
+// 줄에 다 들어가지 않는 단추는 '더 보기'로 편다. 무엇을 고르거나 펴도 장은 움직이지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -49,51 +49,94 @@ test('a property popup opens right under the button that was pressed and is scro
   const place = () => page.evaluate(() => {
     const on = document.querySelector('.cv-properties .fe-bar .fe-tb.has-pop.on'), pop = document.querySelector('.cv-properties .fe-pop:not([hidden])');
     if (!on || !pop) return null;
-    const b = on.getBoundingClientRect(), p = pop.getBoundingClientRect(), box = document.querySelector('.cv-properties').getBoundingClientRect();
-    return {gap: Math.round(p.top - b.bottom), inBar: !!pop.closest('.fe-bar'), top: Math.round(p.top), bottom: Math.round(p.bottom), boxTop: Math.round(box.top), boxBottom: Math.round(box.bottom), height: Math.round(p.height), button: Math.round(b.top)};
+    const box = n => { const r = n.getBoundingClientRect(); return {x: r.left, y: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height}; };
+    const b = box(on), p = box(pop), sel = [...document.querySelectorAll('.cv-canvas .fe-sel')].find(n => !n.hidden), s = sel && box(sel);
+    const cover = s?.w ? Math.max(0, Math.min(s.right, p.right) - Math.max(s.x, p.x)) * Math.max(0, Math.min(s.bottom, p.bottom) - Math.max(s.y, p.y)) / (s.w * s.h) : 0;
+    return {button: b.x, gap: Math.round(p.y - b.bottom), under: p.x < b.right && p.right > b.x, cover, pop: p, canvas: box(document.querySelector('.cv-canvas')), long: pop.scrollHeight > pop.clientHeight + 1};
   });
-  const open = async name => { await page.locator('.cv-properties .fe-bar .fe-tb.has-pop', {hasText: name}).first().click(); await page.waitForTimeout(150); return place(); };
+  const stage = () => page.locator('.cv-canvas .fe-stage').boundingBox();
+  const more = page.getByRole('button', {name: '속성 더 보기', exact: true});
+  const open = async name => { await page.locator('.cv-properties .fe-bar .fe-tb.has-pop:visible', {hasText: name}).first().click(); await page.waitForTimeout(150); return place(); };
+  const good = (at, what) => {
+    assert.ok(at, what + ' is open');
+    assert.ok(at.gap >= 0 && at.gap <= 20, `${what} starts right under the bar (gap ${at.gap}px)`);
+    assert.ok(at.pop.x >= at.canvas.x && at.pop.right <= at.canvas.right && at.pop.bottom <= at.canvas.bottom, `${what} stays over the canvas ${JSON.stringify(at)}`);
+    assert.ok(at.cover <= .4, `${what} leaves the picked piece in view (${at.cover})`);
+  };
+  const still = await stage();
 
-  // 도형: 채우기 색 → 팔레트가 단추 바로 아래, 속성 칸 안에 다 보인다
   await item(1).click();
   let at = await open('채우기');
-  assert.ok(at, 'the fill popup is open');
-  assert.equal(at.inBar, true, 'the popup sits among the buttons, not after all of them');
-  assert.ok(at.gap >= 0 && at.gap <= 16, `the palette starts right under the pressed button (gap ${at.gap}px)`);
-  assert.ok(at.top >= at.boxTop && at.bottom <= at.boxBottom + 1, `the whole palette is visible in the property panel (${at.top}–${at.bottom} in ${at.boxTop}–${at.boxBottom})`);
-  assert.equal(await page.locator('.cv-properties .fe-pop .fe-swatch, .cv-properties .fe-pop [class*="swatch"], .cv-properties .fe-pop .fe-palette-color').first().isVisible(), true, 'colour chips are on screen');
-  // 다른 단추로 바꾸면 그 단추 아래로 옮겨 간다
+  good(at, 'the fill popup');
+  assert.equal(at.under, true, 'it hangs from its own button');
+  assert.ok(Math.abs(at.pop.x - at.button) <= 1, `and starts at its left edge (${at.pop.x} / ${at.button})`);
+  assert.equal(await page.locator('.cv-properties .fe-pop [class*="swatch"]').first().isVisible(), true, 'colour chips are on screen');
   at = await open('위치');
-  assert.ok(at.gap >= 0 && at.gap <= 16 && at.inBar, `the position popup follows its own button (gap ${at.gap}px)`);
-  // 닫으면 사라지고, 단추들은 제자리로
+  good(at, 'the position popup');
+  // 정렬이나 겹치는 차례를 이어 눌러도 칸은 그 자리에 있다(누르던 단추가 달아나지 않게)
+  const pops = page.locator('.cv-properties .fe-pop');
+  await pops.evaluate(n => { n.scrollTop = n.scrollHeight; });
+  const held = await pops.evaluate(n => [n.getBoundingClientRect().left, n.scrollTop]);
+  for (const name of ['왼쪽', '오른쪽', '뒤로', '앞으로']) {
+    await pops.getByRole('button', {name, exact: true}).first().evaluate(n => n.click()); await page.waitForTimeout(100);
+    assert.deepEqual(await pops.evaluate(n => [n.getBoundingClientRect().left, n.scrollTop]), held, `the popup holds still after ${name}`);
+  }
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.cv-properties .fe-pop:not([hidden])').count(), 0, 'Escape closes the popup');
   // 팔레트에서 색을 눌러도(막대를 다시 그려도) 그 자리에 그대로
-  await open('채우기');
-  const before = await place();
+  const before = await open('채우기');
   await page.locator('.cv-properties .fe-pop button[title="#e03131"], .cv-properties .fe-pop [aria-label*="빨강"]').first().click();
   await page.waitForTimeout(150);
-  const after = await place();
-  assert.ok(after && after.inBar && after.gap === before.gap, 'picking a colour keeps the palette under its button');
+  const kept = (await place()).pop;
+  assert.deepEqual([kept.x, kept.y], [before.pop.x, before.pop.y], 'picking a colour keeps the palette in place');
   await page.keyboard.press('Escape');
 
-  // 글: 글자 색(단추가 넷째 줄쯤에 있다) → 그 줄 바로 아래
   await item(0).click();
   await page.locator('.cv-properties .fe-bar .fe-tb.has-pop[aria-label="글자 색"], .cv-properties .fe-bar .fe-tb.has-pop[title*="글자 색"]').first().click();
   await page.waitForTimeout(150);
-  at = await place();
-  assert.ok(at && at.inBar && at.gap >= 0 && at.gap <= 16, `the text colour palette opens under its button (gap ${at?.gap}px)`);
-  // 다 보이거나, 속성 칸보다 길면 누른 단추가 칸의 맨 위에 온다(팔레트가 단추 바로 아래에서 시작해 화면에 가장 많이 보인다)
-  assert.ok(at.top >= at.boxTop && (at.bottom <= at.boxBottom + 1 || at.button <= at.boxTop + 1), `and is scrolled into view (${JSON.stringify(at)})`);
-  // 아주 긴 칸(효과)은 누른 단추를 맨 위에 두고 아래로 이어진다
+  good(await place(), 'the text colour palette');
+  // 아주 긴 칸(효과)은 안에서 내려 본다. 내려 둔 자리는 값을 바꿔도 풀리지 않는다
   at = await open('효과');
-  assert.ok(at.height > at.boxBottom - at.boxTop, 'the effects popup is taller than the panel');
-  assert.ok(at.gap >= 0 && at.gap <= 16 && at.button >= at.boxTop - 1 && at.button < at.boxTop + 80, `its button stays at the top of the panel (button ${at.button}, panel ${at.boxTop})`);
+  good(at, 'the effects popup');
+  assert.equal(at.long, true, 'the effects popup scrolls inside');
+  await page.locator('.cv-properties .fe-pop').evaluate(n => { n.scrollTop = 120; });
+  await page.setViewportSize({width: 1360, height: 768}); await page.waitForTimeout(150);
+  assert.equal(await page.locator('.cv-properties .fe-pop').evaluate(n => n.scrollTop), 120);
+  await page.setViewportSize({width: 1366, height: 768});
   await page.keyboard.press('Escape');
 
-  // 아무것도 고르지 않았을 때의 바탕색도 같다
-  await page.locator('.cv-canvas .fe-stage').click({position: {x: 5, y: 5}});
-  at = await open('바탕색');
-  assert.ok(at && at.inBar && at.gap >= 0 && at.gap <= 16, `the page background popup opens under its button (gap ${at?.gap}px)`);
+  await page.locator('.cv-canvas').click({position: {x: 5, y: 5}});
+  good(await open('바탕색'), 'the page background popup');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await stage(), still, 'picking and opening never moves the page');
+
+  // 좁은 창: 넘친 단추는 '더 보기'로 편다. 감춘 동안에는 글쇠로도 가지 않는다
+  for (const width of [900, 994]) {
+    await page.setViewportSize({width, height: 768}); await page.waitForTimeout(150);
+    const fixed = await stage();
+    await item(0).click();
+    assert.equal(await more.isVisible(), true, `more at ${width}`);
+    const hidden = page.locator('.cv-properties .fe-off');
+    assert.ok(await hidden.count() > 0);
+    assert.equal(await hidden.first().isVisible(), false);
+    assert.equal(await page.locator('.cv-properties').getByRole('button', {name: '삭제', exact: true}).count(), 0, 'a hidden tool is not reachable');
+    const row = await page.locator('.cv-properties .fe-bar').evaluate(n => { const box = n.getBoundingClientRect(); return [...n.querySelectorAll('button,select')].filter(b => !b.closest('.fe-off') && b.getClientRects().length).every(b => { const r = b.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1; }); });
+    assert.equal(row, true, 'every tool in the row is whole');
+    await more.focus(); await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.cv-properties').getByRole('button', {name: '삭제', exact: true}).isVisible(), true);
+    assert.equal(await page.getByRole('button', {name: '속성 접기', exact: true}).getAttribute('aria-expanded'), 'true');
+    good(await open('위치'), 'a popup from the unfolded row');
+    // 더 보기에 초점이 있어도 Esc 로 접는다
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    await more.click(); await page.keyboard.press('Escape'); assert.equal(await more.isVisible(), true, 'Escape folds the row from its own button');
+    await more.click(); await open('위치');
+    // Esc: 칸 먼저, 다음에 펴 둔 줄, 마지막에 고른 것
+    await page.locator('.cv-canvas .fe-stage').focus();
+    await page.keyboard.press('Escape'); assert.equal(await page.locator('.cv-properties .fe-pop:not([hidden])').count(), 0);
+    await page.keyboard.press('Escape'); assert.equal(await more.isVisible(), true);
+    assert.equal(await page.locator('.cv-canvas .fe-sel').isVisible(), true);
+    await item(1).click(); await page.locator('.cv-canvas').click({position: {x: 5, y: 5}});
+    assert.deepEqual(await stage(), fixed, `the page holds still at ${width}`);
+  }
   assert.deepEqual(errors, []);
 });
