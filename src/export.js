@@ -105,7 +105,8 @@ export async function designToCanvas(design, { width = 1080, aspect = settings()
   const d = projectCamera(cleanDesign(design));
   if (transparent) { delete d.video; delete d.live; }
   const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  const W = Math.max(16, Math.min(4096, Math.round(width)));
+  // 현수막처럼 길쭉한 장만 4096 보다 넓게 그린다. 넓이는 아이폰이 그릴 수 있는 캔버스(4096 × 4096) 안이다.
+  const W = Math.max(16, Math.min(ratio >= 3 ? Math.floor(4096 * Math.sqrt(ratio)) : 4096, Math.round(width)));
   const H = Math.max(16, Math.round(W / ratio));
   // 영상 장면이 있으면 그 첫 모습이 바탕에 그림으로 들어간다(그림 파일에는 영상이 움직이지 않는다).
   // 영상 파일이 이 기기에 없으면 카드의 바탕색만 나온다(화면의 "영상이 없어요" 이름표는 내보내지 않는다).

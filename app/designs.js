@@ -32,7 +32,15 @@ export const RATIOS = [
   // A4: 정수 비율(mm)로 적는다. 0.173.0 이하도 이 비율의 자료를 그대로 연다(이름만 "원본 비율").
   { id: '210:297', name: 'A4 세로', desc: '가정통신문처럼', aspect: 210 / 297 },
   { id: '297:210', name: 'A4 가로', desc: '표 · 계획서처럼', aspect: 297 / 210 },
+  // 현수막과 배너: 정수 비율(cm). 0.176.0 이하는 4:1 보다 긴 자료를 열지 못한다(새 판에서 열라고 알린다).
+  { id: '500:90', name: '현수막', desc: '500 × 90cm, 건물과 교문', aspect: 500 / 90, banner: true },
+  { id: '300:90', name: '짧은 현수막', desc: '300 × 90cm, 무대와 교실', aspect: 300 / 90, banner: true },
+  { id: '60:180', name: '세로 배너', desc: '60 × 180cm, 세워 두는 배너', aspect: 60 / 180, banner: true },
 ];
+/** 받는 장의 가로 ÷ 세로(1:8 ~ 8:1). 편집기의 configure 와 같다. */
+export const ASPECT_MIN = 1 / 8, ASPECT_MAX = 8;
+/** 현수막이나 배너처럼 아주 길쭉한 장인가. 크게 내려받기와 인쇄 크기를 가른다. */
+export const isBanner = (aspect) => aspect >= 3 || aspect <= 0.34;
 export const DEFAULT_RATIO = '16:9';
 export const MAX_DESIGNS = 60;        // 둘 수 있는 그림 수(내 그림의 칸 수: 한 PPT 를 나눠 담은 파트들은 한 칸으로 센다, homeEntries)
 export const MAX_SLIDES = 200;        // 그림 한 편의 슬라이드 수(src/document.js DOCUMENT_LIMITS.pages 와 같다)
@@ -48,7 +56,10 @@ export const EXPORT_SIZES = [
   { id: 'small', name: '작게', edge: 1080, desc: '메시지로 보내거나 문서에 붙일 때' },
   { id: 'medium', name: '보통', edge: 1920, desc: '화면에 크게 띄울 때' },
   { id: 'large', name: '크게', edge: 3840, desc: '인쇄하거나 아주 큰 화면에 띄울 때' },
+  { id: 'banner', name: '현수막용', edge: 10000, desc: '인쇄소에 맡길 때', banner: true },
 ];
+/** 그 모양의 장에서 고를 수 있는 크기. 현수막용은 길쭉한 장에만 있다(다른 모양에서는 너무 큰 그림이 된다). */
+export const exportSizesFor = (aspect) => EXPORT_SIZES.filter((s) => !s.banner || isBanner(aspect));
 export const DEFAULT_EXPORT = 'medium';
 /** 지난번에 고른 내려받기 크기·파일 종류를 기억해 두는 자리(localStorage). */
 export const EXPORT_KEY = 'minican.export';
@@ -60,10 +71,12 @@ export const VIDEO_SIZES = [
 export const DEFAULT_VIDEO = 'fhd';
 /** 그 크기로 내려받을 때의 가로·세로(px). aspect 는 가로 ÷ 세로. 긴 쪽이 edge 가 된다. */
 export function exportSize(sizeId, aspect) {
-  const size = EXPORT_SIZES.find((x) => x.id === sizeId) || EXPORT_SIZES.find((x) => x.id === DEFAULT_EXPORT);
+  const size = exportSizesFor(aspect).find((x) => x.id === sizeId) || EXPORT_SIZES.find((x) => x.id === DEFAULT_EXPORT);
   const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  const width = a >= 1 ? size.edge : Math.round(size.edge * a);
-  const height = a >= 1 ? Math.round(size.edge / a) : size.edge;
+  // 현수막용은 아이폰이 그릴 수 있는 넓이(4096 × 4096)를 넘지 않게 긴 쪽을 줄인다: 500×90 은 9600, 300×90 은 7400, 60×180 은 7000
+  const edge = size.banner ? Math.min(size.edge, Math.floor(4096 * Math.sqrt(Math.max(a, 1 / a)) / 100) * 100) : size.edge;
+  const width = a >= 1 ? edge : Math.round(edge * a);
+  const height = a >= 1 ? Math.round(edge / a) : edge;
   return { id: size.id, width, height };
 }
 
@@ -74,7 +87,7 @@ export const ratioOf = (id) => {
   if (preset) return preset;
   const m = typeof id === 'string' && /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(id);
   const aspect = m && Number(m[1]) / Number(m[2]);
-  return aspect >= 0.25 && aspect <= 4 ? { id, name: '원본 비율', desc: id, aspect } : RATIOS[0];
+  return aspect >= ASPECT_MIN && aspect <= ASPECT_MAX ? { id, name: '원본 비율', desc: id, aspect } : RATIOS[0];
 };
 export const aspectOf = record => record?.size ? cleanSize(record.size).width / record.size.height : ratioOf(record?.ratio).aspect;
 /** Describe the stored canvas without rounding it to an editor preset or resizing it. */

@@ -237,13 +237,13 @@ test('configure — 카드 비율: 도형은 모양을, 사진은 가로세로 �
     assert.ok(Math.abs(rect.h - 20 * aspect) < 0.06, `템플릿 도형 ${rect.h}`);
   }
   configure({ aspect: 100 });
-  assert.equal(settings().aspect, 4);
+  assert.equal(settings().aspect, 8);
   configure({ aspect: 0.01 });
-  assert.equal(settings().aspect, 0.25);
+  assert.equal(settings().aspect, 0.125);
   configure({ aspect: 0 });
   configure({ aspect: NaN });
   configure({ aspect: '2' });
-  assert.equal(settings().aspect, 0.25, '이상한 값은 받지 않는다');
+  assert.equal(settings().aspect, 0.125, '이상한 값은 받지 않는다');
   configure({ aspect: 1 });
 });
 

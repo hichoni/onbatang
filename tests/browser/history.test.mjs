@@ -29,7 +29,7 @@ test('version history: open and 10-minute versions, preview, restore (keeping th
  const count=()=>page.locator('.cv-slide-count').innerText();
  const saved=()=>page.locator('.cv-status.ok').waitFor();
  const addSlide=async n=>{await page.locator('.cv-strip .cv-slide.add').click();await page.waitForFunction(n=>document.querySelector('.cv-slide-count')?.textContent.endsWith(`/ ${n}장`),n);await saved();};
- // 행사·연수 틀은 한 장으로 시작한다(기본 틀은 네 장이 함께 들어간다)
+ // 행사·연수 틀은 한 장으로 시작한다(기본 틀은 여덟 장이 함께 들어간다)
  await page.locator('[data-starts="occasion"]').click();
  await page.locator('[data-layout]').first().click();
  await addSlide(2);

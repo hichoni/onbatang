@@ -109,7 +109,7 @@ export function configure(next = {}) {
   if (next.fontAliases && typeof next.fontAliases === 'object') config.fontAliases = { ...next.fontAliases };
   if (typeof next.cleanImage === 'function') config.cleanImage = next.cleanImage;
   if (Array.isArray(next.backgrounds) && next.backgrounds.length) config.backgrounds = next.backgrounds;
-  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(4, Math.max(0.25, next.aspect));
+  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(8, Math.max(0.125, next.aspect));
   if (next.sheet === null || (next.sheet?.mm > 0 && next.sheet.aspect > 0)) config.sheet = next.sheet;
   if (Number.isFinite(next.photoEdge) && next.photoEdge >= 400 && next.photoEdge <= 2400) config.photoEdge = Math.round(next.photoEdge);
   for (const key of ['maxItems', 'maxPhotos', 'maxText', 'maxUploads']) {
@@ -1114,6 +1114,14 @@ export function reshapeItems(items, from, to, { fit = false } = {}) {
       next = { ...it, h: it.h * k };
     }
     if (next === it) return it;
+    // 한쪽 변만 크기 한도에 걸리면 그림이 찌그러진다. 너무 크면 두 변을 같은 배율로 줄이고, 너무 작으면 작은 요소로 적어 그 크기를 지킨다.
+    // 네모(모서리를 둥글릴 수 있는 도형)는 바탕이나 카드로 쓰므로 너비를 줄이지 않는다. 줄이면 그 위의 글이 밖으로 나온다.
+    if (it.t === 'shape' || it.t === 'art' || it.t === 'yt' || it.t === 'image') {
+      const m = it.t === 'shape' && shapeAsset(it.shape).corner ? 1 : Math.min(1, (it.t === 'image' ? photoMax().h : SIZE.max) / next.h);
+      if (m < 1) next = { ...next, w: next.w * m, h: next.h * m };
+      if (it.t === 'shape' && (next.w < SIZE.min || next.h < heightMin(next)) || it.t === 'image' && Math.min(next.w, next.h) < photoMin(next)) next = { ...next, layout: 'slide' };
+      else if (it.t === 'art' && next.w < SIZE.min) next = { ...next, h: next.h * SIZE.min / next.w, w: SIZE.min };
+    }
     const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
     return covered ? coverItem(clean) : clean;
   });

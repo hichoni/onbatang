@@ -10,6 +10,8 @@
 // 정사각형과 세로로 긴 그림은 글이 위 · 그림이 아래다. 첫 화면에서 테마로 시작하면 발표 화면(16:9)으로 열린다.
 import { shapeAsset } from '../src/shapes.js';
 import { board, fs, LINE, TITLE_FONT } from './templates.js';
+import { sheet } from './studio/kit.js';
+import { THEME_PAGES } from './theme-pages/index.js';
 
 const INK = '#14215a';
 const SUN = '#ffc93c';
@@ -404,9 +406,18 @@ export const THEME_RATIO = '16:9';
  * 테마의 템플릿들(편집기의 configure({ layouts }) 에 기본 템플릿과 함께 넘긴다). 테마 하나가 묶음 하나다(group = 테마 이름).
  * cover 가 참인 것이 첫 화면의 "주제 테마"에 나온다. ratio 는 첫 화면에서 그것으로 시작할 때의 그림 모양.
  */
+// 내용 장: 표지와 같은 배경과 꾸밈을 깔고, 그 위에 theme-pages/ 의 그리는 함수가 내용을 놓는다.
+const told = (t, draw) => (a) => {
+  const b = board(a), s = sheet(a);
+  t.back(decor(b));
+  s.items.push(...b.items);
+  draw(s, t);
+  return s.items;
+};
 export const THEME_LAYOUTS = THEMES.flatMap((t) => [
   { id: t.id, name: '표지', group: t.name, cover: true, ratio: THEME_RATIO, bg: t.bg, items: (a) => cover(t, a) },
-  { id: `${t.id}-page`, name: '내용', group: t.name, ratio: THEME_RATIO, bg: t.bg, items: (a) => page(t, a) },
+  ...(THEME_PAGES[t.id] || []).map(([page, name, draw, bg]) => ({ id: `${t.id}-${page}`, name, group: t.name, ratio: THEME_RATIO, bg: bg || t.bg, items: told(t, draw) })),
+  { id: `${t.id}-page`, name: '빈 내용 장', group: t.name, blank: true, ratio: THEME_RATIO, bg: t.bg, items: (a) => page(t, a) },
 ]);
 
 /**

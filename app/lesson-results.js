@@ -24,7 +24,7 @@ export function cleanResultPng(value){
 export function cleanReturnedResults(raw){
  if(!isObject(raw)||raw.version!==1||raw.kind!=='onbatang-html-results'||!isId(raw.lessonId)||typeof raw.title!=='string'||raw.title.length>160||!Array.isArray(raw.results)||raw.results.length>100)bad('온바탕용 결과 JSON 파일을 선택해주세요.');
  const seen=new Set(),results=raw.results.map(row=>{
-  if(!isObject(row)||!isId(row.id)||seen.has(row.id)||!Number.isFinite(row.aspect)||row.aspect<.25||row.aspect>4||typeof row.answer!=='string'||row.answer.length>2000||typeof row.completed!=='boolean')bad('결과 번호·내용·화면 비율을 확인해주세요.');
+  if(!isObject(row)||!isId(row.id)||seen.has(row.id)||!Number.isFinite(row.aspect)||row.aspect<.125||row.aspect>8||typeof row.answer!=='string'||row.answer.length>2000||typeof row.completed!=='boolean')bad('결과 번호·내용·화면 비율을 확인해주세요.');
   seen.add(row.id);return {id:row.id,binding:cleanLessonBinding(row.binding),aspect:row.aspect,image:cleanResultPng(row.image),answer:row.answer,completed:row.completed};
  });
  const out={kind:raw.kind,version:1,lessonId:raw.lessonId,title:raw.title,target:cleanLessonTarget(raw.target),results};

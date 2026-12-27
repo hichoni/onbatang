@@ -118,7 +118,7 @@ export function cleanSize(v, path = 'size') {
   if (!isObject(v) || !Number.isFinite(v.width) || !Number.isFinite(v.height) || v.width <= 0 || v.height <= 0
     || v.width > 1e9 || v.height > 1e9 || !['px', 'pt', 'emu'].includes(v.unit)) fail('INVALID_SIZE', path, v);
   const aspect = v.width / v.height;
-  if (aspect < 0.25 || aspect > 4) fail('UNSUPPORTED_ASPECT', path, v, { min: 0.25, max: 4 });
+  if (aspect < 0.125 || aspect > 8) fail('UNSUPPORTED_ASPECT', path, v, { min: 0.125, max: 8 });      // 현수막 500×90 까지
   return { width: v.width, height: v.height, unit: v.unit };
 }
 export function cleanSource(v) {

@@ -24,7 +24,7 @@ const risoCover = (a) => {
   const cell = s.pick(10.6, 11, 14);
   screen(s, 100 - cell * 2, s.pick(0, 0, 4), cell, 2, 2, wide ? BLUE : INK);
   s.text('동아리\n모집', 5, titleY, 92, size, { bold: true, color: INK, lh });
-  s.text('2027학년도 1학기\n3월 8일부터 12일까지 신청', wide ? 63 : 6, H - s.pick(4.6, 6, 9) - note, wide ? 33 : 88, small, { bold: true, color: INK, lh: 1.4 });
+  s.text('2027학년도 1학기\n3월 8일부터 12일까지 신청', wide ? 63 : 6, H - s.pick(4.6, 6, 9) - note, wide ? 36 : 88, small, { bold: true, color: INK, lh: 1.4 });
   return s.items;
 };
 
@@ -67,6 +67,83 @@ const risoClubs = (a) => {
   return s.items;
 };
 
+// 한 학기 표. 칸마다 두 토막으로 적어 두고, 좁은 장에서는 두 줄로 놓는다.
+const TERM = [
+  ['', '4월', '5월', '6월'],
+  ['별 관측반', '달 모양|그리기', '봄 별자리|찾기', '밤하늘|관측회'],
+  ['밴드부', '악기|정하기', '첫 곡|맞추기', '점심시간|공연'],
+  ['보드게임반', '규칙|살펴보기', '판과 말|만들기', '새 게임|발표'],
+  ['텃밭 요리반', '상추|심기', '물 주고|돌보기', '상추쌈|잔치'],
+];
+const risoTerm = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  const end = s.text(wide ? '여름까지 이런 걸 해요' : '여름까지\n이런 걸 해요', 6, s.pick(5, flat ? 6 : 8, 12), 88, s.pick(7.6, flat ? 10 : 12.4, 14), { bold: true, color: PAPER, lh: 1.1 });
+  // 달마다 알약을 하나씩 포개 찍는다. 겹친 자리는 주황으로 비친다.
+  const x = s.pick(5, 4, 4), w = 100 - x * 2, first = s.pick(0.23, 0.265, 0.265), col = (w * (1 - first)) / 3, x1 = x + w * first;
+  const size = s.pick(3.1, flat ? 3.5 : 3.8, 4), top = end + s.pick(3, flat ? 4 : 6, 10), low = H - s.pick(3, 4, 9), row = (low - top) / 5, pill = Math.min(row * 0.86, 15);
+  const py = top + (row - pill) / 2, over = col * 0.13;
+  s.shape('pill', x1 - over * 0.4, py, col + over, pill, SUN);
+  s.shape('pill', x1 + col * 2 - over * 0.6, py, col + over, pill, SUN);
+  s.shape('pill', x1 + col - over * 0.5, py, col + over, pill, PINK, { op: 88 });
+  const looks = {};
+  TERM.forEach((line, r) => line.forEach((_, c) => {
+    looks[`${r}:${c}`] = { bl: 0, br: 0, ...(r === 0 ? { bt: 0, bb: 0, bold: true, color: INK, z: 1.4 } : r === 4 ? { bb: 0 } : {}), ...(r && c === 0 ? { bold: true, color: SUN, align: 'l' } : {}) };
+  }));
+  s.table(TERM.map((line, r) => line.map((v, c) => (!wide && r && c === 0 ? v.replace(' ', '\n') : v.replace('|', wide ? ' ' : '\n')))), x, top, w, low - top, { cols: [first * 3, 1 - first, 1 - first, 1 - first], size, color: PAPER, lc: PAPER, line: 0.2, looks });
+  return s.items;
+};
+
+// 노랑 띠(위)와 분홍 띠(오른쪽)를 엇갈려 찍으면 네 칸의 색이 저절로 갈린다.
+const PICKS = [['밖에서 차분하게', '별 관측반'], ['밖에서 떠들썩하게', '텃밭 요리반'], ['안에서 차분하게', '보드게임반'], ['안에서 떠들썩하게', '밴드부']];
+const risoPick = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  const x0 = wide ? 40 : 0, y0 = s.pick(0, flat ? 37 : 48, 74), cw = (100 - x0) / 2, ch = (H - y0) / 2, sm = s.pick(3, 3.4, 4.2), big = s.pick(5, 6.6, 8);
+  const from = s.pick(3.4, 4, 7), d = Math.min(cw * 0.72, ch - from - sm * 1.3 - big * 1.2 - s.pick(0.6, 1.8, 2.4));   // 도형은 글 아래에 남는 만큼
+  s.rect(x0, y0 - 1, 101 - x0, ch + 1, SUN);
+  s.rect(x0 + cw, y0 - 1, cw + 1, H - y0 + 2, PINK, OVER);
+  const at = (i, over = 0) => [x0 + cw * (i % 2 + 1) - d * (1 - over), y0 + ch * ((i >> 1) + 1) - d * (1 - over)];
+  { const [x, y] = at(0, 0.14); s.dot(x + d / 2, y + d / 2, d, BLUE, { op: 86 }); }
+  { const [x, y] = at(1, 0.022); s.shape('quarter', x, y, d, d, BLUE, { op: 80, rot: -90 }); }
+  { const [x, y] = at(2); screen(s, x, y, d / 2, 2, 2, INK); }
+  { const [x, y] = at(3, 0.04); s.shape('tri', x, y, d, d, BLUE, { op: 86 }); }
+  PICKS.forEach(([how, club], i) => {
+    const x = x0 + cw * (i % 2) + s.pick(3, 6, 6), y = y0 + ch * (i >> 1) + from;
+    s.text(club, x, s.text(how, x, y, cw - 5, sm, { color: INK }), cw - 5, big, { bold: true, color: INK, lh: 1.2 });
+  });
+  const ask = s.pick(3.2, flat ? 3.4 : 4, 4.8), qs = ['밖이 좋으면 위쪽,\n안이 좋으면 아래쪽', '차분하면 왼쪽,\n떠들썩하면 오른쪽'];
+  s.text(wide ? '나는 어느\n쪽일까요?' : s.mode === 'tall' ? '나는\n어느 쪽일까요?' : '나는 어느 쪽일까요?', 6, s.pick(6, flat ? 6 : 8, 12), wide ? 33 : 88, s.pick(7.2, 10.4, 13), { bold: true, color: INK, lh: 1.12 });
+  if (wide) {
+    const y = H - 25;
+    qs.forEach((q, i) => s.text(q, 6, y + i * 10.6, 33, ask, { color: INK, lh: 1.4 }));
+  } else qs.forEach((q, i) => s.text(q, 6 + i * 47, y0 - s.pick(0, flat ? 5 : 8, 13) - ask * 2.8, 42, ask, { color: INK, lh: 1.4 }));
+  return s.items;
+};
+
+/** 지난 학기 신청 수. 차트의 숫자를 바꾸면 큰 숫자도 함께 고친다. */
+const risoCrowd = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  const chart = { kind: 'bar', labels: ['별 관측반', '밴드부', '보드게임반', '텃밭 요리반'], series: [{ name: '뽑는 자리', values: [20, 20, 20, 20] }, { name: '지난 학기 신청', values: [18, 31, 26, 15] }], palette: 'basic', unit: '명', color: INK };
+  const head = '밴드부가\n가장 붐볐어요', body = '스무 자리에 서른한 명이\n신청했어요. 2순위까지\n생각해 두면 좋아요.';
+  if (wide) {
+    const d = 38, cy = H * 0.36;
+    s.dot(15, cy - 2, d, SUN); s.dot(22, cy + 3, d * 0.8, PINK, OVER);
+    s.text('31명', 4.6, cy - 9, 42, 16.4, { bold: true, color: INK, lh: 1.1 });
+    s.text(body, 6, H - 17, 38, 3, { color: INK, lh: 1.4 });
+    s.text('밴드부가 가장 붐볐어요', 43, 4.6, 52, 5.2, { bold: true, color: INK, lh: 1.2 });
+    s.chart(40, 12, 59, H - 14, chart);
+    return s.items;
+  }
+  const d = s.pick(0, flat ? 44 : 56, 74), cy = d * 0.42, size = s.pick(0, flat ? 19 : 24, 30), small = s.pick(0, 3.4, 4.4);
+  s.dot(28, cy, d, SUN); s.dot(40, cy + d * 0.14, d * 0.78, PINK, OVER);
+  s.text('31명', 5, cy - size * 0.55, 70, size, { bold: true, color: INK, lh: 1.1 });
+  const tx = s.pick(0, 63, 6), ty = s.pick(0, flat ? 7 : 11, d + 6);
+  const end = s.text(head, tx, ty, s.pick(0, 33, 88), s.pick(0, 5, 9), { bold: true, color: INK, lh: 1.2 });
+  const next = s.text(body, tx, end + s.pick(0, 2, 2), s.pick(0, 34, 88), small, { color: INK, lh: 1.45 });
+  const top = Math.max(next, cy + d * 0.53) + s.pick(0, 3, 6);
+  s.chart(4, top, 92, H - top - s.pick(0, 4, 9), chart);
+  return s.items;
+};
+
 const STEPS = [
   ['둘러봐요', '3월 4일(목) 5교시\n강당에서 네 동아리를\n모두 만나 봐요.'],
   ['적어 내요', '3월 12일(금)까지\n1순위와 2순위를 적어\n담임 선생님께 내요.'],
@@ -103,6 +180,27 @@ const risoSteps = (a) => {
   return s.items;
 };
 
+const FORM = [['이름', '4학년 2반 하늘'], ['1순위', '별 관측반'], ['까닭', '달을 크게 보고 싶어요'], ['2순위', '텃밭 요리반'], ['까닭', '직접 길러 먹고 싶어요']];
+const risoForm = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  // 신청서 뒤로 노랑과 분홍 종이가 조금씩 어긋나 있다.
+  const [x, y, w, h] = wide ? [42, 6, 51, H - 13] : [8, s.pick(0, flat ? 39 : 50, 72), 82, H - s.pick(0, flat ? 47 : 60, 88)], o = s.pick(3, 3.4, 4);
+  screen(s, 100 - s.pick(8, 14, 18), s.pick(-2, 4, 8), s.pick(8, 11, 14), 1, 2, SUN);
+  s.rect(x + o, y + o, w, h, SUN);
+  s.rect(x - o, y + o * 1.7, w, h, PINK, { op: 86 });
+  s.rect(x, y, w, h, PAPER);
+  const size = s.pick(3, flat ? 3.9 : 4.3, 4.8), pad = s.pick(3, 4, 5), lab = size * 1.35;
+  const y1 = s.text('동아리 신청서', x + pad, y + pad * 0.8, w - pad * 2, lab, { bold: true, color: INK, align: 'c' }) + pad * 0.5;
+  const looks = {};
+  FORM.forEach((_, r) => { looks[`${r}:0`] = { bold: true, bl: 0, align: 'c' }; looks[`${r}:1`] = { br: 0, color: r ? BLUE : INK, bold: r === 1 || r === 3 }; });
+  s.table(FORM, x + pad, y1, w - pad * 2, y + h - pad - y1, { cols: [0.24, 0.76], size, color: INK, lc: INK, line: 0.16, align: 'l', looks });
+  const small = s.pick(3.2, 3.6, 4.6), body = wide ? '짝에게 까닭을 먼저\n말해 봐요. 그다음\n3분 동안 적어요.' : '짝에게 까닭을 먼저 말해 봐요.\n그다음 3분 동안 적어요.';
+  const end = s.text(wide ? '신청서를\n미리\n써 봐요' : '신청서를\n미리 써 봐요', 6, s.pick(6, flat ? 5 : 8, 12), wide ? 34 : 76, s.pick(8.6, flat ? 9.6 : 12, 14), { bold: true, color: PAPER, lh: 1.12 });
+  if (wide) s.text(body, 6, H - 6 - small * 4.2, 34, small, { color: PAPER, lh: 1.4 });
+  else s.text(body, 6, end + s.pick(0, 1.4, 3), 80, small, { color: PAPER, lh: 1.4 });
+  return s.items;
+};
+
 const ASKS = [
   ['두 곳에 들어가도 되나요?', '한 학기에 한 곳만 들어가요.', '2학기에 다른 곳으로 옮길 수 있어요.'],
   ['처음 해 보는데 괜찮을까요?', '네, 모두 기초부터 배워요.', '악기나 망원경을 다룰 줄 몰라도 돼요.'],
@@ -120,9 +218,9 @@ const risoAsks = (a) => {
   s.text('자주\n묻는 것', 6, s.pick(6, 6, 10), s.pick(40, 48, 70), s.pick(11.4, H < 115 ? 11.8 : 13.4, 17), { bold: true, color: INK, lh: 1.08 });
   const tip = s.pick(3, 3.4, 4.2);
   s.text('더 궁금하면\n담임 선생님께', bx, by + bw * 0.33 - tip * 1.35, bw, tip, { bold: true, color: PAPER, align: 'c', lh: 1.35 });
-  const q = s.pick(4.2, H < 115 ? 4.7 : 5.2, 5.8), b = s.pick(3, H < 115 ? 3.4 : 3.5, 4.2), x = wide ? 57 : 6, w = wide ? 38 : 88;
+  const q = s.pick(3.4, H < 115 ? 4.7 : 5.2, 5.8), b = s.pick(3, H < 115 ? 3.4 : 3.5, 4.2), x = wide ? 54 : 6, w = wide ? 43 : 88;
   const y0 = s.pick(5.5, H < 115 ? 45 : 47.5, 84), foot = s.pick(5.5, 5, 8), gap = s.pick(2.6, 2.2, 2.4);
-  const lines = (H - y0 - foot - gap * 3) / 4 > q * 1.25 + b * 1.4 * 2 ? 2 : 1, tall = q * 1.25 + b * 1.4 * lines;
+  const lines = !wide && (H - y0 - foot - gap * 3) / 4 > q * 1.25 + b * 1.4 * 2 ? 2 : 1, tall = q * 1.25 + b * 1.4 * lines;
   const step = (H - y0 - foot - tall) / 3;
   ASKS.forEach(([ask, ...answer], i) => {
     const next = s.text(ask, x, y0 + step * i, w, q, { bold: true, color: INK, lh: 1.25 });
@@ -159,7 +257,7 @@ const settle = (H, from, to) => {
 /** 타일 깔기: [열, 행, 칸 수, 바탕, 그림, 색, 방향]. 그림: q 사분원 · h 반원 · o 동그라미 · x 색면만 */
 const tiles = (s, x0, y0, t, list) => list.forEach(([c, r, n, base, kind, color, turn]) => {
   const line = (v) => Math.round(v * 5) / 5, x = line(x0 + c * t), w = line(x0 + (c + n) * t) - x, { y, h } = settle(s.H, y0 + r * t, y0 + (r + n) * t);
-  if (base) s.rect(x, y, w, h, base);
+  if (base) s.rect(x, y, w, h + 0.2, base);   // 아래 칸과 맞닿는 곳에 실금이 비치지 않게 조금 내민다
   if (kind === 'q') quarter(s, x, y, w, color, turn);
   if (kind === 'h') half(s, x, y, w, color, turn);
   if (kind === 'o') s.dot(x + w / 2, y + w / 2, w * (turn || 1), color);
@@ -213,14 +311,14 @@ const blockProgram = (a) => {
     s.rect(l, -1, m - l, t * up + 2, ROSE); s.rect(m, -1, 101 - m, t * up + 2, NAVY);
   }
   tiles(s, x, t * up, t, list);
-  if (wide) title(s, '오늘의 순서', 6, (t * 1.5 - 8.6) / 2 + 0.6, w, 8.6, NAVY);
-  else { const size = Math.min(w / 4.6, t * 0.6, 12); title(s, '오늘의 순서', 6, (t - size) / 2, w, size, NAVY); }
+  if (wide) title(s, '공연 순서', 6, (t * 1.5 - 8.6) / 2 + 0.6, w, 8.6, NAVY);
+  else { const size = Math.min(w / 4.6, t * 0.6, 12); title(s, '공연 순서', 6, (t - size) / 2, w, size, NAVY); }
   ACTS.forEach(([time, name, who], i) => {
     const y = t * (i + 1 + up);
     s.rule(6, y, x - 6, NAVY, 0.2);
     if (s.mode === 'wide') {
       const top = y + (t - 8) / 2 - 0.5;
-      s.text(time, 6, top - 0.3, 12, 5.4, { font: HEAVY, color: GREEN, lh: 1 });
+      s.text(time, 6, top + 0.2, 12, 5.4, { font: HEAVY, color: GREEN, lh: 1 });
       s.text(name, 19, top, w - 13, 3.7, { bold: true, color: NAVY, lh: 1.25 });
       s.text(who, 19, top + 4.6, w - 13, 2.7, { color: NAVY });
     } else {
@@ -230,6 +328,34 @@ const blockProgram = (a) => {
       s.text(who, 6, next, w, sm, { color: NAVY });
     }
   });
+  return s.items;
+};
+
+/** 연습한 횟수. 차트의 숫자를 바꾸면 큰 숫자(합계)도 함께 고친다. */
+const blockPractice = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide';
+  const chart = { kind: 'hbar', labels: ['난타', '리코더', '그림자극', '합창'], series: [{ name: '연습한 횟수', values: [18, 14, 22, 6] }], palette: 'basic', unit: '번', color: NAVY };
+  const about = '9월부터 네 무대가\n연습한 횟수예요', top = '그림자극은 스물두 번이나 모였어요';
+  if (wide) {
+    const t = 18.8, w = t * 2, y = H - t;
+    s.rect(-1, -1, w + 1, y + 1, RED);
+    tiles(s, 0, y, t, [[0, 0, 1, NAVY, 'q', ROSE, 0], [1, 0, 1, SAND, 'h', GREEN, 'r']]);
+    title(s, '60번', 5, (y - 11.4 - 15.4) / 2, w, 15.4, SAND);
+    s.rect(-1, y - 11.4, w + 1, 11.6, NAVY);
+    s.text(about, 5, y - 10, w - 6, 3.1, { bold: true, color: SAND, lh: 1.4 });
+    title(s, top, w + 5, 5.4, 95 - w, Math.min(4.8, (88.6 - w) / 12), NAVY);
+    s.chart(w + 3, 13, 95 - w, H - 16, chart);
+    return s.items;
+  }
+  const t = H > 160 ? 50 : H > 115 ? 100 / 3 : 25, side = 100 - t, tall = H > 160 ? t * 1.4 : H > 115 ? t * 1.3 : 36, small = s.pick(0, 3.6, 4.6);
+  s.rect(-1, -1, side + 1.1, tall + 1, RED);
+  tiles(s, side, 0, t, [[0, 0, 1, NAVY, 'q', ROSE, 0]]);
+  s.rect(side, t - 0.1, t + 1, tall - t + 0.1, GREEN);
+  title(s, '60번', 6, (tall - s.pick(0, 26, 21)) / 2, side, s.pick(0, 26, 21), SAND);
+  s.rect(-1, tall, 102, small * 2.8 + s.pick(0, 5, 8), NAVY);
+  const y = s.text(about, 6, tall + s.pick(0, 2.5, 4), 88, small, { bold: true, color: SAND, lh: 1.4 }) + s.pick(0, 2.5, 4) + s.pick(0, H < 115 ? 4 : 6, 9);
+  title(s, top, 6, y, 90, s.pick(0, 5.6, 6.4), NAVY);
+  s.chart(4, y + s.pick(0, 7.4, 11), 91, H - y - s.pick(0, 10.4, 20), chart);
   return s.items;
 };
 
@@ -253,6 +379,92 @@ const blockStage = (a) => {
   title(s, one ? '달을 나르는 우체부' : '달을 나르는\n우체부', 6, y, 92, size, SAND);
   s.text(who, 6, H - foot - small * 4.1, 88, small, { bold: true, color: ROSE });
   s.text(body, 6, H - foot - small * 2.8, 88, small, { color: SAND, lh: 1.4 });
+  return s.items;
+};
+
+const LIGHT = [['손전등', '무대 뒤에서\n불을 켜요'], ['구멍 낸 종이', '손전등에 가까울수록\n달이 커져요'], ['하얀 천', '천에 닿은 빛이\n달이 돼요']];
+const blockLight = (a) => {
+  // 손전등의 빛이 종이 구멍을 지나 천에 닿는 그림. 가로 장은 왼쪽에서 오른쪽으로, 나머지는 아래에서 위로 비춘다.
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  const name = s.pick(4.6, flat ? 5 : 5.8, 7), small = s.pick(3, flat ? 3.4 : 3.8, 4.6);
+  const say = (i, x, y, w, color) => s.text(LIGHT[i][1], x, s.text(LIGHT[i][0], x, y, w, name, { font: HEAVY, color, lh: 1.2 }) + 0.6, w, small, { color, lh: 1.4 });
+  if (wide) {
+    const cy = 14 + (H - 14 - 19) / 2, d = 21, x3 = 67, x0 = 13.5, xp = 37, gap = d * (xp - x0) / (x3 - x0);
+    s.rect(x3, -1, 101 - x3, H + 2, NAVY);
+    s.shape('tri', (x0 + x3) / 2 - d / 2, cy - (x3 - x0) / 2, d, x3 - x0 + 2, ROSE, { rot: -90 });
+    s.rect(xp - 1, cy - 10.5, 2.4, 10.5 - gap / 2, RED); s.rect(xp - 1, cy + gap / 2, 2.4, 10.5 - gap / 2, RED);
+    s.rect(-1, cy - 3, 10.6, 6, GREEN); half(s, 2.9, cy - 5, 10, GREEN, 'r');
+    s.rect(12.8, cy - 5, 1.4, 10, NAVY);
+    s.dot((x3 + 100) / 2, cy, d, SAND);
+    title(s, '달은 이렇게 떠요', 6, 5, 60, 8.6, NAVY);
+    const y = H - 18.8;
+    say(0, 6, y, 22, NAVY); say(1, 32, y, 33, NAVY); say(2, x3 + 5, y, 27, SAND);
+    return s.items;
+  }
+  const long = s.mode === 'tall', d = s.pick(0, flat ? 28 : 38, 42), cx = 28, top = s.pick(0, flat ? 49 : 65, 76), lamp = H - s.pick(0, 15, 20), mid = top + (lamp - top) * (H < 130 ? 0.5 : 0.6), gap = d * (lamp - mid) / (lamp - top), tx = 56;
+  s.shape('tri', cx - d / 2, top - 1.6, d, lamp - top + 1.6, ROSE, { rot: 180 });   // 빛의 윗변은 천 뒤로 조금 숨긴다
+  s.rect(-1, -1, 102, top + 1, NAVY);
+  s.rect(4, mid - 1.2, cx - gap / 2 - 4, 2.4, RED); s.rect(cx + gap / 2, mid - 1.2, 52 - cx - gap / 2, 2.4, RED);
+  s.rect(cx - 7, lamp - 0.6, 14, 1.8, NAVY); half(s, cx - 7, lamp + 1.1, 14, GREEN, 't'); s.rect(cx - 4, lamp + 5, 8, H - lamp, GREEN);
+  s.dot(cx, top - d / 2 - 3, d, SAND);
+  title(s, long ? '달은\n이렇게\n떠요' : '달은 이렇게 떠요', long ? tx : 6, s.pick(0, flat ? 5 : 8, 10), long ? 40 : 90, s.pick(0, flat ? 10 : 12, 11), SAND);
+  say(2, tx, top - s.pick(0, flat ? 9 : 13, 6) - name * 1.2 - small * 2.8, 41, SAND);
+  say(1, tx, mid - name * 0.7 - small, 41, NAVY);
+  say(0, tx, H - s.pick(0, 4, 8) - name * 1.2 - small * 2.8, 41, NAVY);
+  return s.items;
+};
+
+// 여덟 박 장단. 칸의 차례를 바꾸면 다른 장단이 된다: 쿵(발) · 짝(손뼉) · 쉼
+const BEATS = ['쿵', '쿵', '짝', '쉼', '쿵', '짝', '짝', '쉼'];
+const blockBeat = (a) => {
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', tall = s.mode === 'tall', flat = H < 115;
+  const cols = tall ? 2 : 4, t = s.pick(Math.min(18, (H - 20) / 2), 25, 28), x = 100 - t * cols, y = s.pick(H - t * 2, flat ? 23 : 38, H - t * 4);
+  s.rect(x, y, 101 - x, t * (tall ? 4 : 2), SAND);
+  BEATS.forEach((beat, i) => {
+    const c = i % cols, r = Math.floor(i / cols), size = t * 0.36, by = y + r * t;
+    tiles(s, x, y, t, [beat === '쿵' ? [c, r, 1, ROSE, 'o', NAVY, 0.84] : beat === '짝' ? [c, r, 1, SAND, 'q', GREEN, 0] : [c, r, 1, SAND, 'o', RED, 0.24]]);
+    if (beat !== '쉼') s.text(beat, x + c * t + (beat === '짝' ? -t * 0.1 : 0), by + t * (beat === '짝' ? 0.58 : 0.5) - size * 0.5, t, size, { font: HEAVY, color: SAND, align: 'c', lh: 1 });
+  });
+  const how = ['쿵은 발 구르기', '짝은 손뼉 치기', '점은 한 번 쉬기'], when = wide || tall ? '마지막 노래 때\n다 같이 쳐요' : '마지막 노래 때 다 같이 쳐요';
+  if (wide || tall) {
+    const small = s.pick(3, 4.4), h = t * (wide ? 2 : 4);
+    s.rect(-1, y, x + 1.1, h + 1, NAVY);
+    const next = s.text(when, 6, y + s.pick(4, 9), x - 8, s.pick(3.2, 5), { bold: true, color: ROSE, lh: 1.4 });
+    if (wide) s.text(how.join('\n'), 6, H - 6 - small * 4.8, x - 7, small, { color: SAND, lh: 1.6 });
+    else how.forEach((line, i) => s.text(line.replace('은 ', '은\n'), 6, next + 8 + i * 19, x - 8, small, { color: SAND, lh: 1.4 }));
+    title(s, wide ? '같이 장단을 쳐 봐요' : '같이\n장단을\n쳐 봐요', 6, wide ? (y - 11) / 2 : (y - 44) / 2 + 1, 90, wide ? 11 : 15, SAND);
+    return s.items;
+  }
+  title(s, '같이 장단을 쳐 봐요', 6, (y - 11.4) / 2, 92, 11.4, SAND);
+  s.rect(-1, y + 50, 102, H - y - 49, NAVY);
+  const big = flat ? 3.8 : 5, small = flat ? 3.4 : 4.2, room = H - y - 50, high = big * 1.4 + small * 4.8 + 1, top = y + 50 + (room - high) / 2;
+  s.text(how.join('\n'), 6, s.text(when, 6, top, 88, big, { bold: true, color: ROSE, lh: 1.4 }) + 1, 88, small, { color: SAND, lh: 1.6 });
+  return s.items;
+};
+
+const SEATS = [['1, 2학년\n가족', GREEN, SAND], ['3, 4학년\n가족', SAND, NAVY], ['5, 6학년\n가족', NAVY, SAND]];
+const blockSeats = (a) => {
+  // 위에서 내려다본 강당. 반원은 앉은 사람의 머리, 네모는 의자다.
+  const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
+  const x = wide ? 40 : 0, y = s.pick(0, flat ? 31 : 44, 66), t = (100 - x) / 3, stage = s.pick(H * 0.2, flat ? 13 : 17, 22), kids = s.pick(H * 0.15, flat ? 9 : 12, 16), big = s.pick(4, 5, 5.6);
+  s.rect(x, y - 1, 101 - x, stage + 1, RED);
+  title(s, '무대', x + (100 - x) / 2 - 10, y + (stage - big * 1.5) / 2, 20, big * 1.5, SAND); s.items.at(-1).align = 'c';
+  s.shape('pill', x + (100 - x) * 0.18, y + stage + kids * 0.2, (100 - x) * 0.64, kids * 0.6, SAND);
+  s.text('무대에 서는 어린이', x, y + stage + (kids - big * 1.04) / 2, 100 - x, big * 0.8, { bold: true, color: NAVY, align: 'c' });
+  SEATS.forEach(([who, color, ink], i) => {
+    const sx = x + t * i, sy = y + stage + kids;
+    half(s, sx, sy - t / 2, t, color, 'b');
+    s.rect(sx, sy + t / 2 - 0.3, t + (i === 2 ? 1 : 0.1), H - sy - t / 2 + 1.3, color);
+    s.text(who, sx, sy + t / 2 + (H - sy - t / 2 - big * 2.6) / 2 - 1.4, t, big, { bold: true, color: ink, align: 'c' });
+  });
+  const small = s.pick(3.1, 3.6, 4.8), body = '5시 40분부터 들어와요.\n한 가족에 네 자리씩\n나란히 앉으면 돼요.';
+  if (wide) {
+    title(s, '어디에\n앉을까요?', 6, 5.4, 34, 8.4, NAVY);
+    s.text(body, 6, H - 6 - small * 4.35, 33, small, { color: NAVY, lh: 1.45 });
+  } else {
+    const end = title(s, '어디에 앉을까요?', 6, s.pick(0, flat ? 5 : 8, 13), 92, s.pick(0, flat ? 10 : 12.4), NAVY);
+    s.text('5시 40분부터 들어와요.\n한 가족에 네 자리씩 나란히 앉으면 돼요.', 6, end + s.pick(0, 2, 4), 88, s.pick(0, flat ? 3.6 : 4.2, 4.6), { color: NAVY, lh: 1.45 });
+  }
   return s.items;
 };
 
@@ -280,8 +492,12 @@ const blockInvite = (a) => {
 export const OVERLAP = [
   ...family('riso', '겹침 인쇄', '동아리 모집이나 행사 소개를 산뜻하게', [
     ['cover', '표지', PAPER, risoCover], ['clubs', '네 곳 소개', PAPER, risoClubs],
-    ['steps', '신청하는 순서', SUN, risoSteps], ['asks', '자주 묻는 물음', PINK, risoAsks]]),
+    ['term', '한 학기 표', BLUE, risoTerm], ['pick', '나에게 맞는 곳', PAPER, risoPick],
+    ['crowd', '신청 수 차트', PAPER, risoCrowd], ['steps', '신청하는 순서', SUN, risoSteps],
+    ['form', '신청서 써 보기', BLUE, risoForm], ['asks', '자주 묻는 물음', PINK, risoAsks]]),
   ...family('block', '색면 구성', '예술제나 전시회처럼 눈에 띄어야 하는 자료에', [
     ['cover', '표지', ROSE, blockCover], ['program', '프로그램', SAND, blockProgram],
-    ['stage', '무대 소개', NAVY, blockStage], ['invite', '초대 안내', GREEN, blockInvite]]),
+    ['practice', '연습 횟수 차트', ROSE, blockPractice], ['stage', '무대 소개', NAVY, blockStage],
+    ['light', '원리 그림', SAND, blockLight], ['beat', '함께 하는 장단', RED, blockBeat],
+    ['seats', '자리 안내', ROSE, blockSeats], ['invite', '초대 안내', GREEN, blockInvite]]),
 ];

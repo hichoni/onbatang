@@ -269,3 +269,19 @@ test('a mixed-version session does not download the drawing again and again, and
   assert.deepEqual(same.got, { width: 1191, height: 842, unit: 'pt' });
   assert.deepEqual(applyOps({ ...deck(), originalSize: { width: 1 } }, []).state.originalSize, { width: 1 });
 });
+
+test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다: 그 칸을 모르는 사람이 보낸 지우기는 넘긴다', async () => {
+  const b = bus(), start = deck();
+  start.slides[0].items.push({ id: 'chart0000001', t: 'chart', x: 50, y: 50, w: 60, h: 40, kind: 'bar', labels: ['가'], series: [{ name: '수', values: [1] }], big: true });
+  const book = fakeDoc(start), chart = () => book.read().slides[0].items.find((it) => it.id === 'chart0000001');
+  const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: book, ...fast });
+  const raw = createWire(b.join(), { me: 'guest0000001' });
+  const send = (caps, n, set) => { raw.send({ k: 'hello', name: '친구', ...(caps ? { caps } : {}) }); raw.send({ k: 'op', n, name: '친구', ops: [{ o: 'item', s: start.slides[0].id, i: 'chart0000001', set, unset: ['big'] }] }); };
+  send(['table', 'size3'], 1, { x: 40 });
+  await until(() => chart().x === 40);
+  assert.equal(chart().big, true);
+  send(['table', 'size3', 'bigchart'], 2, { x: 30 });
+  await until(() => chart().x === 30);
+  assert.equal('big' in chart(), false, 'someone who knows the setting can turn it off');
+  host.close();
+});

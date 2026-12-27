@@ -39,7 +39,7 @@ export function newQuizActivity(options = {}) {
   return cleanQuizActivity({ version: 1, kind: 'quiz', id: newId('a'), question: '문제를 적어 주세요', choices: ['보기 1', '보기 2', '보기 3', '보기 4'], answer: 0, seconds: 20, ...options });
 }
 
-const ratio = (value) => (typeof value === 'number' && value >= 0.25 && value <= 4 ? value : 16 / 9);
+const ratio = (value) => (typeof value === 'number' && value >= 0.125 && value <= 8 ? value : 16 / 9);
 const text = (value, x, y, w, size, extra = {}) => ({ id: newId('e'), t: 'text', layout: 'slide', text: value, x, y, w, size, color: '#273f3a', align: 'c', font: 'gothic', ...extra });
 const box = (x, y, w, h, color, shape = 'round') => ({ id: newId('e'), t: 'shape', layout: 'slide', shape, x, y, w, h, color });
 

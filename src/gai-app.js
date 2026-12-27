@@ -61,7 +61,7 @@ export function cleanGaiResult(raw){
  const state=cleanGaiJson(raw.state??{},GAI_APP_LIMITS.checkpoint),patch=cleanGaiPatch({answer:raw.answer??'',score:raw.score??null,completed:raw.completed??false,progress:raw.progress??0});
  return {state,...patch,...(raw.image===undefined?{}:{image:cleanGaiImage(raw.image)}),...(raw.imageOmitted===true?{imageOmitted:true}:{})};
 }
-const aspectOf=value=>Number.isFinite(value)&&value>=.25&&value<=4?value:16/9;
+const aspectOf=value=>Number.isFinite(value)&&value>=.125&&value<=8?value:16/9;
 const text=(value,x,y,w,size,extra={})=>({id:newId('e'),t:'text',layout:'slide',text:value,x,y,w,size,font:'gothic',color:'#273f3a',align:'c',...extra});
 const fitText=(value,w,h,aspect,max)=>{
  let size=max;
