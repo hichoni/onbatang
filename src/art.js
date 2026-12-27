@@ -28,20 +28,20 @@ export const artAspect = (id) => {
 export const artColorable = (id) => !!artPack(id)?.color;
 
 const found = new Map();            // 그림 이름 → { name(화면 이름), words(찾는 낱말), body(SVG 안쪽) }
-let job = null;
-/** 묶음들을 불러온다(한 번만). 실패하면 다음에 다시 시도한다. */
-export function loadArt() {
-  job ||= Promise.all(ART_PACKS.map((p) => import(`./art/${p.file}`))).then((mods) => {
-    // 묶음의 차례(ART_PACKS)대로 넣는다: 찾기 결과도 컬러 그림 → 선 아이콘 → 픽셀 → 사람 차례로 나온다.
-    mods.forEach((m, i) => {
-      for (const [name, words, body] of m.default.items) found.set(`${ART_PACKS[i].id}:${name}`, { name: words.split(' ')[0], words, body });
-    });
-    return found.size;
-  }).catch((ex) => { job = null; throw ex; });
-  return job;
+const jobs = new Map(), got = new Set();   // 묶음 id → 불러오는 일, 다 불러온 묶음
+const load = (p) => {
+  if (!jobs.has(p.id)) jobs.set(p.id, import(`./art/${p.file}`).then((m) => {
+    for (const [name, words, body] of m.default.items) found.set(`${p.id}:${name}`, { name: words.split(' ')[0], words, body });
+    got.add(p.id);
+  }).catch((ex) => { jobs.delete(p.id); throw ex; }));
+  return jobs.get(p.id);
+};
+/** 묶음들을 불러온다(한 번만). 실패하면 다음에 다시 시도한다. 그림 이름을 주면 그 그림의 묶음만 받는다: 묶음 하나가 많게는 0.9MB 다. */
+export function loadArt(id = '') {
+  return Promise.all((id ? [artPack(id)].filter(Boolean) : ART_PACKS).map(load)).then(() => found.size);
 }
-/** 묶음을 다 불러왔는가. */
-export const artReady = () => found.size > 0 && !!job;
+/** 묶음을(그림 이름을 주면 그 그림의 묶음을) 다 불러왔는가. */
+export const artReady = (id = '') => (id ? got.has(id.slice(0, 2)) : got.size === ART_PACKS.length);
 /** 그 그림의 화면 이름(불러오기 전이거나 모르는 그림이면 ''). */
 export const artName = (id) => found.get(id)?.name || '';
 
@@ -63,7 +63,9 @@ export function artSvg(id, { fit = 'fill' } = {}) {
 export function searchArt(query = '', pack = '') {
   const words = String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
   const out = [];
-  for (const [id, a] of found) {
+  // 묶음은 받은 차례가 그때그때 다르다. 찾기 결과는 늘 묶음의 차례(컬러 그림 → 선 아이콘 → 픽셀 → 사람)로 나온다.
+  const order = (id) => ART_PACKS.findIndex((p) => id.startsWith(`${p.id}:`));
+  for (const [id, a] of [...found].sort(([x], [y]) => order(x) - order(y))) {
     if (pack && !id.startsWith(`${pack}:`)) continue;
     if (words.every((w) => a.words.includes(w) || id.includes(w))) out.push({ id, name: a.name, rank: words.length ? artRank(id, a, words) : 0 });
   }

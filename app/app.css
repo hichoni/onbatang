@@ -187,7 +187,7 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 .cv-hero-full { margin: 0; font-size: .9rem; color: var(--cv-ink-text); }
 .cv-starts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0 0 12px; }
 .cv-starts-head h3 { margin: 0; font-size: .98rem; color: #fff; }
-/* 템플릿 종류 고르기(주제 테마 · 기본 짜임): 고른 쪽이 하얗다 */
+/* 템플릿 종류 고르기(기본 틀 · 주제 테마 등): 고른 쪽이 하얗다 */
 .cv-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .12); }
 .cv-seg-btn { min-height: 30px; padding: 4px 13px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: .82rem; font-weight: 700; color: #d5daf7; cursor: pointer; }
 .cv-seg-btn:hover { color: #fff; }

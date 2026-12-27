@@ -39,7 +39,7 @@ export function setupApp(ratio = null) {
     done = true;
     // 사진은 긴 쪽 1280px 로 넣는다(크게 내려받아도 덜 흐리게).
     // 사진은 한 장에 10장까지 놓고, 그림 한 편에 20개까지 올려 둔다(업로드 칸의 "올린 파일". 더 올리려면 안 쓰는 것을 지운다).
-    // 템플릿은 기본 짜임 6종과 주제 테마 9종(layouts.js).
+    // 틀의 목록은 layouts.js 에 있다.
     // 움직임(애니메이션)을 고르는 칸을 켠다: 발표 화면(app.js 의 present)이 그것을 튼다.
     configure({ fonts, cleanImage, maxItems: MAX_CARD_ITEMS, maxPhotos: MAX_CARD_PHOTOS, maxUploads: MAX_UPLOADS, photoEdge: 1280, layouts: SHARED_LAYOUTS, motion: true });
     // 움직임은 발표 화면과, 영상으로 내려받은 파일에 담긴다(움직임 칸 아래의 안내 글).

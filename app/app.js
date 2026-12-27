@@ -79,7 +79,7 @@ import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
 import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
-import { setupApp, sheetOf, useFonts, photoToData, BASIC_GROUP } from './setup.js';
+import { setupApp, sheetOf, useFonts, photoToData } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
@@ -342,10 +342,10 @@ function upsert(record) {
 }
 
 // ---------- 첫 화면: 소개 + 새로 만들기(빈 그림 · 템플릿) 띠 · 내 그림 ----------
-// 첫 화면의 "템플릿으로 시작하기"는 두 칸이다: 주제 테마(표지 9종, 발표 화면 모양) · 기본 짜임(6종).
+// 첫 화면의 "틀로 시작하기": 기본 틀(열두 벌, 표지를 고르면 네 장이 함께 들어간다)이 맨 앞이다.
 // 학교 문서는 인쇄하는 A4 라 빈 종이 두 가지를 맨 앞에 둔다.
-const STARTS = [['theme', '주제 테마'], ['basic', '기본 짜임'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['collection', '디자인 세트']];
-let startTab = 'theme';
+const STARTS = [['studio', '기본 틀'], ['theme', '주제 테마'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['collection', '디자인 세트']];
+let startTab = 'studio';
 let startScroll = 0;
 /** 한 줄 템플릿: 터치·트랙패드·키보드는 브라우저의 가로 스크롤을 그대로 쓴다. */
 function mountStartRail(track, previous, next) {
@@ -392,6 +392,16 @@ function mountStartRail(track, previous, next) {
 }
 // 첫 화면의 미리보기와 그 틀에서 만든 그림은 같은 비율을 쓴다.
 const thumbAspect = (layout) => ratioOf(layout?.ratio || DEFAULT_RATIO).aspect;
+/** 첫 화면의 틀 표지: 옆으로 밀거나 아래로 내려 보일 때 그린다. 안 보이는 표지의 그림까지 미리 받지 않는다. */
+let startWatch = null;
+function startView(layout) {
+  const view = el('span', { class: 'cv-start-view', 'aria-hidden': 'true' });
+  if (!window.IntersectionObserver) { view.append(layoutThumb(layout)); return view; }
+  startWatch ||= new IntersectionObserver((rows) => { for (const row of rows) if (row.isIntersecting && row.target.isConnected && !S.open) { startWatch.unobserve(row.target); row.target.drawStart?.(); } }, { rootMargin: '160px 320px' });
+  view.drawStart = () => { view.drawStart = null; view.append(layoutThumb(layout)); };
+  startWatch.observe(view);
+  return view;
+}
 function layoutThumb(layout) {
   const aspect = thumbAspect(layout);
   configure({ aspect, sheet: null });
@@ -408,12 +418,15 @@ function startNew(layoutId = '', tile = null, ratio = '') {
   const record = newRecord(layout?.ratio || ratio || DEFAULT_RATIO, nextNumber(S.list || []));
   if (layout) {
     setupApp(record.ratio);          // 템플릿의 도형 높이는 그림의 모양에 맞춰 만들어진다
-    record.slides = [{ bg: layout.bg, items: layoutItems(layout.id) }];
+    // 기본 틀의 표지를 고르면 그 벌의 네 쪽이 모두 들어간 자료로 시작한다.
+    record.slides = (layout.studio && layout.cover ? studioPages(layout) : [layout]).map((l) => ({ bg: l.bg, items: layoutItems(l.id) }));
   }
   // 작은 그림과 새 그림의 모양이 같을 때에만 그 그림을 키워서 연다(모양이 다르면 찌그러져 보인다).
   const from = Math.abs(aspectOf(record) - thumbAspect(layout)) < 0.01 ? tile?.querySelector('.fe-card') : null;
   transit(() => { if (!S.open) openDesign(record, true); }, 'open', from);
 }
+
+const studioPages = (layout) => layoutList().filter((l) => l.studio === layout.studio);
 
 async function startCollection(id) {
   if (S.open || !S.list || moving) return;
@@ -546,13 +559,13 @@ function render() {
   const away = loading ? [] : cloudEntries(S.cloud.filter((r) => !here.has(r.id)));
   // 주제 테마는 표지만 보여 준다(내용 장은 꾸미는 화면의 템플릿 칸에서 넣는다). 이름은 테마의 이름.
   const starts = startTab === 'theme'
-    ? layoutList().filter((l) => l.cover && !l.occasion && !l.collection).map((l) => [l, l.group])
+    ? layoutList().filter((l) => l.cover && !l.occasion && !l.collection && !l.studio).map((l) => [l, l.group])
     : startTab === 'collection' ? layoutList().filter(l => l.collection && l.cover)
       .sort((a,b) => Number(b.animated) - Number(a.animated))
       .map(l => [l, `${l.collectionName} · ${l.animated ? '모션 ' : ''}5장`])
     : startTab === 'paper' ? layoutList().filter(l => l.paper).map(l => [l, l.name])
     : startTab === 'occasion' ? layoutList().filter(l => l.occasion).map(l => [l, l.name])
-    : layoutList().filter((l) => l.group === BASIC_GROUP).map((l) => [l, l.name]);
+    : layoutList().filter((l) => l.studio && l.cover).map((l) => [l, `${l.group} ${studioPages(l).length}장`]);
   const newBtn = (cls) => el('button', { class: `btn ${cls}`, type: 'button', disabled: loading || full, onClick: () => startNew() }, ic('plus'), el('span', { text: '새 그림 만들기' }));
 
   // ① 대문: 왼쪽은 이름 · 한 줄 소개 · 만들 수 있는 것 · 시작 단추, 오른쪽은 꾸미는 화면을 본뜬 그림(실제 템플릿과 그림 묶음으로 그린다).
@@ -613,14 +626,15 @@ function render() {
     heroShowcase()));
 
   // 템플릿은 소개 카드 아래의 같은 본문 폭에서 골라 바로 시작한다.
-  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? BLANK_PAPERS : []).map((p) => {
+  startWatch?.disconnect();          // 다시 그리면 지난 표지는 그만 지켜본다
+  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': startTab === 'studio' ? '기본 틀' : `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? BLANK_PAPERS : []).map((p) => {
     const sheet = el('span', { class: 'cv-blank-paper' }, ic('plus'));
     sheet.style.aspectRatio = String(ratioOf(p.ratio).aspect);
     return el('button', { class: 'cv-start', type: 'button', disabled: loading || full, dataset: { blankPaper: p.ratio }, onClick: () => startNew('', null, p.ratio) },
       el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, sheet), el('b', { text: p.name }));
   }), ...starts.map(([l, name]) => el('button', {
     class: 'cv-start', type: 'button', disabled: loading || full, dataset: { layout: l.id }, onClick: (e) => startNew(l.id, e.currentTarget),
-  }, el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, layoutThumb(l)), el('b', { text: name }))));
+  }, startView(l), el('b', { text: name }))));
   const previous = el('button', { class: 'cv-start-arrow cv-start-prev', type: 'button', disabled: true, 'aria-label': '이전 틀 보기', 'aria-controls': 'onba-template-list', title: '이전 틀 보기' }, ic('left'));
   const next = el('button', { class: 'cv-start-arrow cv-start-next', type: 'button', 'aria-label': '다음 틀 보기', 'aria-controls': 'onba-template-list', title: '다음 틀 보기' }, ic('right'));
   const templates = el('section', { class: 'cv-starts', 'aria-labelledby': 'onba-templates' },
