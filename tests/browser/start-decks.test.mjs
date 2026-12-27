@@ -1,5 +1,6 @@
 // 첫 화면의 틀(브라우저): 테마를 누르면 내용 장까지 한 벌이 열리고, 포스터·현수막 칸의 틀은 그 모양의 한 장으로 열린다.
 // 현수막은 인쇄소에 맡길 큰 그림(긴 쪽 9,600픽셀)으로 받을 수 있다. 캡처는 NEXT_SHOT=<경로 앞부분> 을 줄 때만 남긴다.
+import {openTool} from './open-tool.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -69,6 +70,15 @@ test('posters and banners have their own tab with blank sheets, open in their ow
   const box = await page.locator('.cv-canvas .fe-card').first().boundingBox();
   assert.ok(Math.abs(box.width / box.height - 500 / 90) < 0.06, `${box.width}x${box.height}`);
   await shot(page, 'banner-open');
+  // 꾸미는 화면의 틀 칸에는 같은 모양의 현수막 틀만 나온다
+  await openTool(page, 'layout');
+  await page.locator('[data-template-picker]').click();
+  const picker = page.locator('dialog.fe-template-picker');
+  await picker.waitFor();
+  assert.equal(await picker.locator('.fe-picker-tile').count(), 6);
+  await shot(page, 'banner-picker');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({state: 'detached'});
   await page.locator('.cv-down-btn').click();
   await page.locator('[data-type=png]').click();
   await page.locator('[data-size=banner]').click();

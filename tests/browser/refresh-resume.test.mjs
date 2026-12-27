@@ -47,9 +47,9 @@ test('a refresh right after typing keeps the edit and reopens the same drawing o
   assert.equal(await editing(page), false);
   await page.locator('.cv-start').first().click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
-  // The first template opens as four slides; add one more so the count is not just the template's.
+  // The first template opens as eight slides; add one more so the count is not just the template's.
   await page.locator('.cv-strip .cv-slide.add').click();
-  await page.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide:not(.add)').length === 5);
+  await page.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide:not(.add)').length === 9);
   await page.locator('.cv-strip .cv-slide:not(.add)').first().click();
   const words = await page.locator('.cv-canvas .fe-card').first().getByText('나눔의 날').boundingBox();
   await page.mouse.dblclick(words.x + words.width / 2, words.y + words.height / 2);

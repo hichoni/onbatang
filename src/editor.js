@@ -4467,6 +4467,9 @@ export function createEditor({
     for (const l of layoutList()) {
       // 종이 문서 틀은 같은 모양의 종이에서만 보여 준다(발표 화면에 놓으면 글자가 너무 작다).
       if (l.paper && paperWidth() !== Number(l.ratio.split(':')[0])) continue;
+      // 포스터와 현수막 틀은 그 모양의 장에서만, 현수막처럼 아주 길쭉한 장에서는 그런 틀만 보여 준다
+      const long = settings().aspect >= 3 || settings().aspect <= 0.34;
+      if (l.poster ? Math.abs(l.ratio.split(':').reduce((w, h) => w / h) - settings().aspect) > 0.01 : long) continue;
       const name = typeof l.group === 'string' ? l.group : '';
       let g = groups.find((k) => k.name === name);
       if (!g) groups.push(g = { name, list: [] });

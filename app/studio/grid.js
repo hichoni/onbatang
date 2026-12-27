@@ -116,6 +116,65 @@ function bentoNumbers(a) {
   return s.items;
 }
 
+/** 학급비 장부: 달마다 산 것과 남은 돈이 앞 장의 18,400원으로 이어진다 */
+function bentoBudget(a) {
+  const s = sheet(a), k = bento(s), p = k.pad, small = s.pick(3, 3.6, 4.6);
+  const [T, B, C] = s.pick(
+    [[4.5, 0, 7.5, 12], [0, 0, 4.5, 4.4], [0, 4.4, 4.5, 7.6]],
+    [[0, 0, 12, 7.7], [0, 7.7, 4.7, 4.3], [4.7, 7.7, 7.3, 4.3]],
+    [[0, 1.7, 12, 7.5], [0, 0, 12, 1.7], [0, 9.2, 12, 2.8]]);
+  // 장부
+  let q = k.cell(T, P);
+  const title = s.pick(5.4, 7.4, 8.6), top = s.text('학급비를 이렇게 썼어요', q.x + p, q.y + p - 0.6, q.w - p * 2, title, { bold: true, color: G, lh: 1.15 }) + s.pick(1.4, 2, 3);
+  const lines = [['달', '산 것', '쓴 돈', '남은 돈'], ['3월', '동화책 3권', '33,000', '87,000'], ['4월', '공기와 딱지', '12,600', '74,400'], ['5월', '보드게임 2개', '37,000', '37,400'], ['6월', '만화책 2권', '19,000', '18,400']];
+  const looks = {};
+  lines.forEach((row, r) => row.forEach((_, c) => { looks[`${r}:${c}`] = { bt: 0, bl: 0, br: 0, bb: r === 4 ? 0 : r ? 1 : 2.5, ...(c > 1 ? { align: 'r' } : {}), ...(r && c === 3 ? { bold: true } : {}), ...(r === 4 && c === 3 ? { bgc: O } : {}) }; }));
+  const side = s.pick(0.8, p * 0.6, p * 0.6);
+  s.table(lines, q.x + side, top, q.w - side * 2, q.b - p * 0.7 - top, { cols: s.pick([1.2, 3.2, 1.95, 2.1], [1.1, 2.9, 1.8, 1.9], [1.2, 2.9, 1.9, 1.9]), size: s.pick(2.9, 4, 4.4), color: G, lc: G, line: 0.16, align: 'l', hr: true, hbg: P, looks });
+  // 처음과 끝
+  q = k.cell(B, L);
+  if (s.mode === 'tall') s.text('12만 원으로 시작해서', q.x + p, q.y + (q.h - 7.4 * 1.2) / 2, q.w - p * 2, 7.4, { bold: true, color: G, lh: 1.2 });
+  else {
+    const y = rise(s, '3월에 받은 학급비', q.x + p, q.b - p, q.w - p * 2, small, { color: G });
+    rise(s, '12만 원', q.x + p - 0.3, y - 0.2, q.w - p * 2, s.pick(8, 8.4), { bold: true, color: G, lh: 1.1 });
+  }
+  q = k.cell(C, O);
+  const y = rise(s, s.pick('쓸 곳은 2학기 첫\n회의에서 정해요', '남은 돈은 2학기 첫 회의에서\n쓸 곳을 정해요'), q.x + p, q.b - p, q.w - p * 2, small, { color: G });
+  rise(s, s.pick('18,400\n원 남음', '18,400원'), q.x + p - 0.4, y - s.pick(1, 2, 2.4), q.w - p * 2 + 0.6, s.pick(8, 11.4, 15), { bold: true, color: G, lh: 1.06 });
+  return s.items;
+}
+
+/** 회의에서 정한 약속 하나를 크게. 스물네 칸이 찬성과 반대를 보여 준다(칸의 색만 바꾸면 된다). */
+function bentoPromise(a) {
+  const s = sheet(a), k = bento(s), p = k.pad, small = s.pick(3, 3.7, 4.7);
+  const [A, B, C] = s.pick(
+    [[0, 0, 7.5, 12], [7.5, 0, 4.5, 7], [7.5, 7, 4.5, 5]],
+    [[0, 0, 12, 7], [0, 7, 7, 5], [7, 7, 5, 5]],
+    [[0, 0, 12, 6.2], [0, 6.2, 12, 3.6], [0, 9.8, 12, 2.2]]);
+  let q = k.cell(A, G);
+  s.text('5월 12일, 여덟째 학급 회의', q.x + p, q.y + p, q.w - p * 2, small, { color: L });
+  const y = rise(s, '한 달에 9번이던 지각이\n6월에는 4번으로 줄었어요', q.x + p, q.b - p, q.w - p * 2, small, { color: W, lh: 1.35 });
+  // 약속은 두 색: 상황은 흰색, 건네는 말은 주황
+  const from = q.y + p + small * 1.3, room = y - from, w = q.w - p * 2, one = Math.min(s.pick(8, 11, 12), room * 0.19), two = Math.min(s.pick(12, 18.6, 18.6), room * 0.44);
+  const at = from + (room - one * 1.2 - two * 1.15) / 2;
+  s.text('늦게 온 친구에게는', q.x + p - 0.3, at, w, one, { bold: true, color: W, lh: 1.2 });
+  s.text('“잘 왔어”', q.x + p - two * 0.12, at + one * 1.2, w + two * 0.12, two, { bold: true, color: O, lh: 1.15, fit: false });
+  // 표결 칸
+  q = k.cell(B, W);
+  const cols = s.pick(6, 6, 8), rows = 24 / cols, gx = s.pick(1, 1.4, 1.6), bw = (q.w - p * 2 + gx) / cols, bh = (q.h - p * 2 + gx) / rows;
+  for (let i = 0; i < 24; i++) s.tile(q.x + p + (i % cols) * bw, q.y + p + Math.floor(i / cols) * bh, bw - gx, bh - gx, i < 21 ? G : L, s.pick(1, 1.4, 1.7));
+  q = k.cell(C, L);
+  const vote = s.pick(8, 11, 11);
+  if (s.mode === 'tall') {
+    s.text('찬성\n21명', q.x + p, q.y + (q.h - vote * 2.2) / 2, 30, vote, { bold: true, color: G, lh: 1.1 });
+    s.text('반대한 3명의 걱정도\n회의록에 적었어요', q.x + p + 32, q.y + (q.h - small * 2.7) / 2, q.w - p * 2 - 32, small, { color: G, lh: 1.35 });
+  } else {
+    const low = rise(s, '반대한 3명의 걱정도\n회의록에 적었어요', q.x + p, q.b - p, q.w - p * 2, small, { color: G });
+    rise(s, s.pick('찬성 21명', '찬성\n21명'), q.x + p - 0.3, low - 0.3, q.w - p * 2, s.pick(6.2, 10), { bold: true, color: G, lh: 1.1 });
+  }
+  return s.items;
+}
+
 /** 서로 맞물린 ㄱ 자 칸 둘. 안쪽 모서리를 먼저 둥글게 깎아 두고 칸을 덮는다. 칸마다 한 묶음이라 함께 옮겨진다. */
 function hooks(s, k, back, pairs) {
   const R = k.round;
@@ -157,6 +216,53 @@ function bentoReview(a) {
     const y = from + each * i + (i ? s.pick(1, 1.4, 2) : 0);
     s.text(was, b2.x + p, y, b2.w - p * 2, body, { color: G });
     s.text(will, b2.x + p - 0.2, y + body * 1.35, b2.w - p * 2, now, { bold: true, color: G, lh: 1.2 });
+  });
+  return s.items;
+}
+
+/** 24명이 고른 2학기 일: 차트가 가장 큰 칸을 차지한다 */
+function bentoVote(a) {
+  const s = sheet(a), k = bento(s), p = k.pad;
+  const [A, B, C] = s.pick(
+    [[0, 0, 8.2, 2.7], [8.2, 0, 3.8, 2.7], [0, 2.7, 12, 9.3]],
+    [[0, 0, 7.8, 3.8], [7.8, 0, 4.2, 3.8], [0, 3.8, 12, 8.2]],
+    [[0, 0, 12, 3], [0, 9.7, 12, 2.3], [0, 3, 12, 6.7]]);
+  let q = k.cell(A, G);
+  const text = s.pick('2학기에 하고 싶은 일', '2학기에\n하고 싶은 일'), size = s.pick(6.8, 9, 13), rows = text.split('\n').length;
+  s.text(text, q.x + p, q.y + (q.h - size * rows * 1.15) / 2, q.w - p * 2, size, { bold: true, color: W, lh: 1.15 });
+  q = k.cell(B, O);
+  const big = s.pick(4.4, 5.2, 8.6), note = s.pick(2.8, 3.7, 4.6), high = big * 1.1 + note * 1.3, y = q.y + (q.h - high) / 2;
+  s.text('운동회 1등', q.x + p, y, q.w - p * 2, big, { bold: true, color: G, lh: 1.1 });
+  s.text('24명이 골랐어요', q.x + p, y + big * 1.1, q.w - p * 2, note, { color: G });
+  q = k.cell(C, W);
+  s.chart(q.x + 0.8, q.y + 0.6, q.w - 1.6, q.h - 1.2, { kind: 'hbar', labels: ['운동회 준비', '문고 채우기', '화분 늘리기', '장기 자랑'], series: [{ name: '고른 사람', values: [9, 7, 5, 3] }], palette: 'mono', unit: '명', color: G });
+  return s.items;
+}
+
+/** 해 보기: 값이 비쌀수록 큰 칸. 남은 학급비로 살 것을 고른다(딱 맞는 답이 두 가지). */
+function bentoShop(a) {
+  const s = sheet(a), k = bento(s), p = k.pad, small = s.pick(3.1, 3.8, 4.8);
+  const [T, ...spots] = s.pick(
+    [[0, 0, 5.1, 12], [5.1, 0, 6.9, 4.7], [5.1, 4.7, 3.5, 7.3], [8.6, 4.7, 3.4, 3.2], [8.6, 7.9, 3.4, 2.2], [8.6, 10.1, 3.4, 1.9]],
+    [[0, 0, 12, 4.2], [0, 4.2, 6.7, 4.7], [6.7, 4.2, 5.3, 4.7], [0, 8.9, 5, 3.1], [5, 8.9, 3.8, 3.1], [8.8, 8.9, 3.2, 3.1]],
+    [[0, 0, 12, 3.9], [0, 3.9, 12, 2.9], [0, 6.8, 6.6, 3], [6.6, 6.8, 5.4, 3], [0, 9.8, 6.6, 2.2], [6.6, 9.8, 5.4, 2.2]]);
+  const t = k.at(...T), size = s.pick(6.6, s.H < 112 ? 9 : 11.6, 13.6);
+  const head = s.text('18,400원으로\n무엇을 살까요?', t.x, t.y + s.pick(1, 0, 1), t.w - s.pick(1.4, 0, 0), size, { bold: true, color: W, lh: 1.14 });
+  if (s.mode === 'wide') {
+    s.text('옆 사람과 2분 동안\n골라 보세요', t.x, head + 2.4, t.w - p, 3.8, { color: L, lh: 1.35 });
+    rise(s, '같은 것은 하나만 사요.\n남는 돈 없이 고르는\n방법이 두 가지 있어요.', t.x, t.b - 0.6, t.w - 1.4, 3.4, { color: W, lh: 1.4 });
+  } else s.text('옆 사람과 2분 동안, 같은 것은 하나만!\n남는 돈 없이 고르는 방법이 두 가지 있어요.', t.x, head + s.pick(0, 1.2, 2.4), t.w, small, { color: L, lh: 1.4 });
+  const goods = [['보드게임', '14,000원', O, 'tb:dice'], ['동화책', '11,000원', L, 'tb:book'], ['배드민턴공', '6,000원', W, ''], ['화분 흙', '4,400원', P, ''], ['색종이', '3,000원', O, '']];
+  goods.forEach(([name, won, color, icon], i) => {
+    const q = k.cell(spots[i], color), in1 = i < 2 ? p : p * 0.75, w = q.w - in1 * 2;
+    if (s.mode === 'wide' && i > 2) {     // 납작한 칸은 한 줄로
+      s.text(`${name} ${won}`, q.x + in1, q.y + (q.h - 3.1 * 1.3) / 2, w, 3.1, { bold: true, color: G });
+      return;
+    }
+    const price = i === 0 ? s.pick(8, 9.2, 13) : i === 1 ? s.pick(4.4, 7.4, 8.8) : s.pick(4.6, 5.6, 7);
+    const top = rise(s, won, q.x + in1 - 0.2, q.b - in1 + 0.4, w, price, { bold: true, color: G, lh: 1.1 });
+    rise(s, name, q.x + in1, top, w, small, { color: G });
+    if (icon) { const m = Math.min(i ? s.pick(10, 13, 11) : s.pick(11, 13, 14), (i || s.mode === 'even' ? top - small * 1.3 - q.y - in1 - 0.4 : 99)); if (m > 5) s.art(icon, q.r - in1 - m, q.y + in1, m, G); }
   });
   return s.items;
 }
@@ -242,6 +348,63 @@ function planCover(a) {
   return s.items;
 }
 
+/** 왜 만드나: 하루 동안 모은 가루를 차트로 */
+function planWhy(a) {
+  const s = sheet(a), top = s.pick(4, 5, 8), size = s.pick(3, 3.7, 4.8);
+  paper(s, '#8BABF6', 55);
+  const head = s.text(s.pick('가루가 하루에 21g', '가루가\n하루에 21g'), M0 - 0.2, top, s.pick(53, 87.5), s.pick(8.2, 14, 19), { font: HEAVY, color: C, lh: 1.08, fit: false });
+  const under = s.mode === 'wide' ? s.text('24명 책상에서 모은\n지우개 가루예요', 64, top + 0.7, 29.75, size, { color: C, lh: 1.4 })
+    : s.text('미술 시간에 가장 많이 나왔어요.\n3월 30일, 24명 책상에서 모아 쟀어요.', M0, head + s.pick(0, 1.4, 2.6), 87.5, size, { color: C, lh: 1.4 });
+  const y = Math.max(head, under) + s.pick(1.8, 3, 5), h = s.H - y - s.pick(3.6, M0, 10);
+  s.rect(M0, y, 87.5, h, W, { line: 0.4, lc: C });
+  s.chart(M0 + 0.8, y + 0.8, 85.9, h - 1.6, { kind: 'bar', labels: ['국어', '수학', '체육', '사회', '미술'], series: [{ name: '지우개 가루', values: [3, 7, 0, 2, 9] }], palette: 'basic', unit: 'g', color: C });
+  return s.items;
+}
+
+/** 옆을 잘라 크게 본 그림: 차의 앞쪽은 장 밖으로 나간다 */
+function planInside(a) {
+  const s = sheet(a), wide = s.mode === 'wide', short = !wide && s.H < 115, top = s.pick(4, 5, 8), line = s.pick(0.5, 0.6, 0.7);
+  paper(s, W, 20);
+  const head = s.text(s.pick('가루가 모이는 길', short ? '가루가 모이는 길' : '가루가\n모이는 길'), M0 - 0.2, top, 87.5, s.pick(9.4, short ? 12 : 15, 20), { font: HEAVY, color: W, lh: 1.06 });
+  const size = s.pick(3, 3.9, 4.9), foot = wide ? 11.6 : size * s.pick(0, short ? 6.9 : 8.4, 10.4) + 5;
+  const ground = s.H - foot, y = head + s.pick(2.4, 4, 8), D = ground - y, d = Math.min(D * 0.56, s.pick(17, 26, 29)), bx = s.pick(17, 20, 21);
+  hair(s, 0, ground, 100, 2, W, 't', '', { line: 0.3 });
+  // 몸통과 부품
+  const body = D - d * 0.42;
+  s.tile(bx - d * 0.36, y, 112 - bx, body, C, 4, { line, lc: W });
+  const pot = { x: bx + d / 2 + s.pick(6, 4, 4), y: y + body * 0.32, w: s.pick(24, 24, 23), h: body * 0.5 }, box = { x: s.pick(68, 73, 73), w: s.pick(18, 20, 20) };
+  s.rect(pot.x, pot.y, pot.w, pot.h, Y);
+  s.tile(box.x, y + body * 0.18, box.w, body * 0.42, C, 1.4, { line, lc: W });
+  const wheel = Math.min(d * 0.86, body * 0.62);
+  s.dot(box.x + box.w / 2, ground - wheel / 2, wheel, C, { line, lc: W });
+  s.dot(box.x + box.w / 2, ground - wheel / 2, wheel * 0.32, W);
+  s.shape('badge', bx - d / 2, ground - d, d, d, C, { line, lc: W });
+  s.shape('cycle', bx - d * 0.24, ground - d * 0.74, d * 0.48, d * 0.48, W);
+  // 가루: 바닥에서 솔을 타고 넘어 통으로
+  const cy = ground - d / 2, R = d / 2 + s.pick(1.6, 2.2, 2.4), dust = s.pick(2, 2.2, 2.4);
+  [[1.6, ground - dust * 0.6], [4.8, ground - dust * 0.6], [pot.x + 3, pot.y - dust * 1.2], [pot.x + 7, pot.y - dust * 0.8]].forEach(([x, v]) => s.dot(x, v, dust, Y));
+  [198, 228, 256, 284, 312].forEach((deg) => s.dot(bx + R * Math.cos((deg * Math.PI) / 180), cy + R * Math.sin((deg * Math.PI) / 180), dust, Y));
+  s.dot((bx + R * 0.67 + pot.x + 3) / 2, (cy - R * 0.74 + pot.y - dust * 1.2) / 2 - dust, dust, Y);
+  // 이름은 부품 안에
+  s.text('가루 통', pot.x, pot.y + pot.h / 2 - size * 0.65, pot.w, size, { bold: true, color: C, align: 'c' });
+  s.text('모터', box.x, y + body * 0.39 - size * 0.65, box.w, size, { bold: true, color: W, align: 'c' });
+  const notes = ['솔이 돌며 가루를\n쓸어 올려요', '솔을 넘은 가루가\n통에 떨어져요', '모터 하나로 솔과\n바퀴를 돌려요'], m = s.pick(4.4, 6, 7.4);
+  notes.forEach((text, i) => {
+    if (wide) {
+      const x = [M0, 37, 68][i];
+      s.dot(x + m / 2, ground + 2.2 + m / 2, m, i === 1 ? Y : W);
+      s.text(String(i + 1), x, ground + 2.2 + m / 2 - 1.95, m, 3, { bold: true, color: C, align: 'c' });
+      s.text(text, x + m + 1.2, ground + 1.9, 27 - m, size, { color: W, lh: 1.3 });
+    } else {
+      const step = (foot - 5) / 3, v = ground + 2.4 + step * i + step / 2;
+      s.dot(M0 + m / 2, v, m, i === 1 ? Y : W);
+      s.text(String(i + 1), M0, v - m * 0.4, m, m * 0.62, { bold: true, color: C, align: 'c' });
+      s.text(text.replace('\n', ' '), M0 + m + 2.4, v - size * 0.65, 85 - m, size, { color: W });
+    }
+  });
+  return s.items;
+}
+
 function planSteps(a) {
   const s = sheet(a), wide = s.mode === 'wide', top = s.pick(4, 5, 8), title = s.pick(10, 13, 17);
   paper(s, '#9CB7F6', 55);
@@ -313,6 +476,60 @@ function planWeeks(a) {
   return s.items;
 }
 
+/** 시험: 위에서 본 책상과 기록표(시험하는 날 숫자를 적는다) */
+function planTest(a) {
+  const s = sheet(a), wide = s.mode === 'wide', short = !wide && s.H < 115, top = s.pick(4.6, 5, 8), size = s.pick(3, 3.7, 4.7);
+  paper(s, W, 20);
+  let head = s.text(s.pick('8g 모으면 합격', '8g 모으면 합격', '8g 모으면\n합격'), M0 - 0.2, top, s.pick(56, 87.5), s.pick(9.4, 13, 19), { font: HEAVY, color: W, lh: 1.08 });
+  if (wide) s.text('가루 10g을 뿌리고\n세 번 오가며 모아요', 64, top + 0.9, 29.75, size, { color: W, lh: 1.4 });
+  else head = s.text('가루 10g을 뿌리고 세 번 오가며 모아요', M0, head + s.pick(0, 0.6, 2.4), 87.5, size, { color: W });
+  // 책상 60 × 40cm
+  const dim = s.pick(5.2, 6.4, 9), side = s.pick(12.4, 14.2, 18), x = wide ? 46.75 : M0, k = wide ? (93.75 - x - side) / 60 : Math.min((87.5 - side) / 60, short ? 0.74 : 9), w = 60 * k, h = 40 * k, first = head + s.pick(6, 0), y = wide ? (first + s.H - M0 - h - dim) / 2 : head + s.pick(0, short ? 2.4 : 4, 7);
+  s.rect(x, y, w, h, C, { line: 0.5, lc: W });
+  hair(s, x, y + h, w, dim, W, 'lbr', '60cm', { size });
+  hair(s, x + w, y, side, h, W, 'trb', '40cm', { size });
+  // 세 번 오가는 길
+  const lane = h / 3, l = x + 9 * k, r = x + 54 * k, thin = Math.max(0.5, k * 0.7);
+  [0, 1, 2].forEach((i) => s.shape('dash', i ? l : l + 6 * k, y + lane * (i + 0.5) - thin / 2, i ? r - l : r - l - 6 * k, thin, W));
+  hair(s, r - 4, y + lane * 0.5, 4, lane, W, 'r', '', { line: thin }); hair(s, l, y + lane * 1.5, 4, lane, W, 'l', '', { line: thin });
+  s.shape('tri', r - k, y + lane * 2.5 - 2 * k, 4 * k, 4 * k, W, { rot: 90 });
+  // 가루와 위에서 본 차
+  [[26, 11], [38, 4], [47, 13], [15, 17], [30, 23], [43, 27], [20, 30], [34, 37]].forEach(([u, v], i) => s.dot(x + u * k, y + v * k, Math.max(2, (i % 3 ? 2 : 3) * k), Y));
+  s.tile(x + 2.5 * k, y + lane * 0.5 - 4 * k, 15 * k, 8 * k, W, 1.6 * k);
+  s.rect(x + 6.5 * k, y + lane * 0.5 - 2.4 * k, 5 * k, 4.8 * k, Y);
+  // 기록표
+  const looks = {}, lines = [['날짜', '모은 양', '합격'], ['5월 4일', '       g', ''], ['5월 7일', '       g', ''], ['5월 11일', '       g', '']];
+  lines.forEach((row, i) => row.forEach((_, c) => { looks[`${i}:${c}`] = i ? { bgc: C, ...(c === 1 ? { align: 'r' } : {}) } : { color: C }; }));
+  const ty = wide ? first : y + h + dim + s.pick(0, 2.6, 6), room = wide ? s.H - M0 - ty : s.H - ty - s.pick(0, 5, 10);
+  s.table(lines, M0, ty, wide ? 38 : 87.5, room, { cols: [1.5, 1.35, 0.95], size, color: W, lc: W, line: 0.2, align: 'l', hr: true, hbg: W, looks });
+  return s.items;
+}
+
+/** 해 보기: 모눈종이에 바퀴만 그려 두고, 나머지는 듣는 사람이 그린다 */
+function planDraw(a) {
+  const s = sheet(a), wide = s.mode === 'wide', short = !wide && s.H < 115, top = s.pick(4.4, 5, 8), size = s.pick(3.2, 3.9, 5);
+  const head = s.text(s.pick('내 청소차를 그려 보세요', '내 청소차를\n그려 보세요'), M0 - 0.2, top, s.pick(73, 87.5), s.pick(8.2, short ? 11.4 : 14.6, 17), { font: HEAVY, color: C, lh: 1.08, fit: false });
+  const asks = ['무엇을 치울까요?', '솔은 어디에 달까요?', '크기는 몇 cm일까요?'], dim = s.pick(5.4, 7, 9), side = dim * 1.8;
+  const x = M0, y = head + s.pick(2.4, 3, 6), list = wide ? 0 : size * s.pick(0, 5.2, 6.4), w = wide ? 56 : 87.5 - side, h = s.H - y - dim - s.pick(4, 4, 9) - list;
+  const cols = 14, rows = Math.max(4, Math.round(h / (w / cols))), looks = {};
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) looks[`${r}:${c}`] = { bgc: W };
+  s.table(Array.from({ length: rows }, () => Array(cols).fill('')), x, y, w, h, { size: 2.6, line: 0.12, lc: '#8BABF6', looks });
+  hair(s, x, y, w, h, C, 'trbl', '', { line: 0.5 });
+  const d = Math.min(w * 0.17, h * 0.34);
+  for (const at of [0.27, 0.73]) { s.dot(x + w * at, y + h - d / 2, d, W, { line: 0.6, lc: C }); s.dot(x + w * at, y + h - d / 2, d * 0.3, C); }
+  hair(s, x, y + h, w, dim, C, 'lbr', '가로          cm', { size });
+  hair(s, x + w, y, side, h, C, 'trb', '높이\n\ncm', { size });
+  const from = wide ? y : y + h + dim + s.pick(0, 3, 4), step = size * s.pick(0, 1.55, 1.85), tx = wide ? 75.6 : M0;
+  if (wide) {
+    s.text('5분', 79.75, top, 14, 8.2, { font: HEAVY, color: C, align: 'r', lh: 1.08 });
+    ['무엇을\n치울까요?', '솔은 어디에\n달까요?', '크기는\n몇 cm일까요?'].forEach((text, i) => s.text(text, tx, from + i * ((h + dim - size * 2.6) / 2), 20, size, { bold: true, color: C }));
+  } else {
+    asks.forEach((text, i) => s.text(text, tx, from + step * i, 58, size, { bold: true, color: C }));
+    s.text('5분', 64, from - size * 0.2, 29.9, size * 3.4, { font: HEAVY, color: C, align: 'r', lh: 1.1 });
+  }
+  return s.items;
+}
+
 function planRoles(a) {
   const s = sheet(a), wide = s.mode === 'wide', top = s.pick(5, 5, 8), size = s.pick(3, 3.8, 4.8);
   paper(s, '#9CB7F6', 55);
@@ -334,13 +551,21 @@ export const GRID = [
   ...family('bento', '벤토', '한 학기 결과나 여러 소식을 한눈에 보여 줄 때', [
     ['cover', '표지', P, bentoCover],
     ['numbers', '숫자로 보기', G, bentoNumbers],
+    ['budget', '학급비 쓴 곳', W, bentoBudget],
+    ['promise', '회의에서 정한 약속', O, bentoPromise],
     ['review', '잘된 일과 바꿀 일', L, bentoReview],
+    ['vote', '하고 싶은 일 차트', P, bentoVote],
+    ['shop', '해 보기: 학급비로 고르기', G, bentoShop],
     ['plan', '다음 학기 계획', O, bentoPlan],
   ]),
   ...family('blueprint', '모눈 설계도', '만들기나 발명, 탐구 계획을 차근차근 보여 줄 때', [
     ['cover', '표지', C, planCover],
+    ['why', '왜 만드나 차트', W, planWhy],
+    ['inside', '속 들여다보기', C, planInside],
     ['steps', '만드는 순서', S, planSteps],
+    ['test', '시험 방법과 기록표', C, planTest],
     ['weeks', '일정', W, planWeeks],
+    ['draw', '해 보기: 직접 그리기', Y, planDraw],
     ['roles', '역할과 준비물', S, planRoles],
   ]),
 ];

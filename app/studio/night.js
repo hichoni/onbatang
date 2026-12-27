@@ -2,7 +2,7 @@
 import { sheet, family, SERIF } from './kit.js';
 
 // ---------- 밤하늘 궤도 ----------
-// 네 쪽이 같은 하늘을 본다. 오른쪽 아래 장 밖의 한 점에서 궤도가 퍼져 나가고, 토성이 쪽마다 자리를 옮긴다.
+// 여덟 쪽이 같은 하늘을 본다. 오른쪽 아래 장 밖의 한 점에서 궤도가 퍼져 나가고, 토성이 쪽마다 자리를 옮긴다.
 const NIGHT_SKY = '#1C1033', VIOLET = '#38206B', PEACH = '#FFB38A', LILAC = '#D9C8FF', PINK = '#FF6F91';
 
 /** 가운데가 장 밖(오른쪽 아래)에 있는 큰 동그라미의 왼쪽 위 4분의 1. more 에 hollow 를 주면 궤도 선이 된다(곧은 변은 장 밖에 있다). */
@@ -79,6 +79,95 @@ function orbitAsk(a) {
   const y = s.text('고리는 왜\n떨어지지\n않을까?', m, s.pick(6, 7, 10), s.pick(56, 86), s.pick(10, H < 110 ? 14.4 : 18, 20), { bold: true, color: NIGHT_SKY, lh: 1.1 });
   const size = s.pick(3, 3.4, 4.4);
   s.text('11월 5일 관측까지\n모둠마다 답을 찾아 와요', m + 0.4, s.pick(H - 6 - size * 2.9, y + 2, y + 4), 50, size, { color: NIGHT_SKY, lh: 1.45 });
+  return s.items;
+}
+
+/** 반달보다 조금 통통한 달: 어두운 동그라미 위에 오른쪽 반과 가운데 볼록한 부분을 얹는다. */
+function moon(s, cx, cy, d, light, dark) {
+  const r = d / 2, side = r / 0.96;
+  s.dot(cx, cy, d, dark);
+  s.shape('quarter', cx - side * 0.05, cy - side * 0.95, side, side, light);
+  s.shape('quarter', cx - side * 0.05, cy - side * 0.05, side, side, light, { fy: true });
+  return s.shape('circle', cx - r * 0.42, cy - r * 0.985, r * 0.84, r * 1.97, light);
+}
+
+function orbitSky(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, land = H - s.pick(9.6, 15, 24);
+  const top = s.pick(6, 7, 10), title = s.pick(8.2, roomy ? 16 : 13, 17), low = top + title * 2.2;
+  // 높이는 실제 고도(토성 18도, 달 31도, 직녀성 65도)에 맞춘다
+  const step = (land - s.pick(top + 6, low + (roomy ? 7 : 5), low + 12)) / 65, at = (deg) => land - deg * step;
+  const [sx, mx, vx] = s.pick([17, 53, 81], [17, 54, 81], [19, 59, 82]);
+  // 토성과 달이 함께 지나는 길: 지평선에서 떠서 달 자리에서 가장 높다
+  const wide = (mx - sx) / Math.sqrt(1 - (18 / 31) ** 2), high = 31 * step;
+  s.shape('circle', mx - wide, land - high, wide * 2, high * 2, mix(NIGHT_SKY, VIOLET, 0.8));
+  s.shape('circle', mx - wide, land - high, wide * 2, high * 2, LILAC, { hollow: true, line: 0.4, lc: LILAC, op: 70 });
+  [[93, 40], [66, 58], [95, 80], [5, 42], [36, 50]].forEach(([x, deg], i) => { if (s.mode !== 'wide' || i < 3) s.shape('spark', x, at(deg), 2.2, 2.2, LILAC); });
+  ridge(s, -20, land, 140, mix(NIGHT_SKY, '#000000', 0.45));
+  saturn(s, sx, at(18), s.pick(4, 5, 6.4), PEACH, PINK, { wide: 2 });
+  moon(s, mx, at(31), s.pick(8, 10, 13), PEACH, VIOLET);
+  s.shape('spark', vx - s.pick(3.4, 4.6, 6), at(65) - s.pick(3.4, 4.6, 6), s.pick(6.8, 9.2, 12), s.pick(6.8, 9.2, 12), LILAC);
+  s.text('저녁 8시에\n올려다보니', m, top, s.pick(56, 86), title, { bold: true, color: LILAC, lh: 1.1 });
+  const name = s.pick(4.2, 5, 6.4), note = s.pick(3, 3.4, 4.2);
+  const label = (x, y, head, text) => { const e = s.text(head, x - 15, y, 30, name, { bold: true, color: PEACH, align: 'c', lh: 1.15 }); s.text(text, x - 15, e + 0.2, 30, note, { color: LILAC, align: 'c' }); };
+  label(mx, at(31) + s.pick(4.6, 6, 8), '달', '중간 높이');
+  label(vx, at(65) + s.pick(4, 5.4, 7), '직녀성', '아주 높이');
+  const sideX = sx + s.pick(9.4, 11.6, 14.6);
+  s.text('토성', sideX, at(18) + s.pick(-2, -2, -2), 20, name, { bold: true, color: PEACH, lh: 1.15 });
+  s.text('낮게', sideX, at(18) + s.pick(-2, -2, -2) + name * 1.15 + 0.2, 20, note, { color: LILAC });
+  const wind = s.pick(4, 5, 7);
+  [['동쪽', sx], ['남쪽', mx], ['서쪽', vx]].forEach(([text, x]) => s.text(text, x - 10, land + (H - land) * 0.54 - wind * 0.65 + (x === mx ? 0 : s.pick(0.6, 1, 1)), 20, wind, { bold: true, color: LILAC, align: 'c' }));
+  return s.items;
+}
+
+/** 앞에서 본 주먹: 손가락 네 개가 보이는 둥근 네모와 그 앞을 덮는 엄지 */
+function fist(s, x, y, w, h, color, gap) {
+  s.tile(x, y, w, h, color, h * 0.32);
+  for (const k of [1, 2, 3]) s.shape('rect', x + (w * k) / 4 - h * 0.26, y + h * 0.36 - 0.2, h * 0.52, 0.4, gap, { rot: 90 });
+  return s.shape('rect', x + w * 0.12, y + h * 0.56, w * 0.6, h * 0.3, color, { r: 100, line: 0.4, lc: gap });
+}
+
+function orbitFist(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115;
+  const land = H - s.pick(9.4, roomy ? 15 : 12, 22), fh = s.pick(8.2, roomy ? 11.6 : 9.4, 15), fw = fh * 1.36;
+  const [x1, x2] = s.pick([67, 87], [58, 83], [32, 72]);
+  ridge(s, s.pick(47, -20), land, s.pick(90, 140), NIGHT_SKY);
+  const pile = (x, n) => { for (let i = 0; i < n; i++) fist(s, x - fw / 2 + (i % 2 ? 0.7 : -0.7), land + 0.5 - fh * (i + 1) + 0.12 * i, fw, fh - 0.4, VIOLET, PEACH); return land - fh * n; };
+  const r = s.pick(4.6, 6, 8);
+  saturn(s, x1, pile(x1, 2) - r * 1.25, r, LILAC, PINK, { wide: 1.95 });
+  s.dot(x2, pile(x2, 3) - r * 1.1, r * 1.9, LILAC);
+  const tag = s.pick(3.4, 4, 5.4);
+  s.text('토성 두 개', x1 - 13, land + (H - land) * 0.56 - tag * 0.65, 26, tag, { bold: true, color: LILAC, align: 'c' });
+  s.text('달 세 개', x2 - 12, land + (H - land) * 0.56 - tag * 0.65, 24, tag, { bold: true, color: LILAC, align: 'c' });
+  const y = s.text('주먹으로\n높이 재기', m, s.pick(6, 7, 10), s.pick(46, 86), s.pick(H < 60 ? 8.8 : 10, roomy ? 16 : 13, 19), { bold: true, color: NIGHT_SKY, lh: 1.1 });
+  const size = s.pick(3, 3.6, 5), wayY = y + s.pick(1.2, 2, 4);
+  const e = s.text(s.pick('1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요', '1. 팔을 쭉 뻗고\n주먹을 쥐어요\n2. 눈높이부터\n별까지 쌓아요\n3. 주먹 하나가\n약 10도예요', '1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요'), m, wayY, s.pick(46, 36, 86), size, { color: NIGHT_SKY, lh: 1.5 });
+  s.text(s.pick('지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?', '지금 재 봐요.\n칠판 위 끝은\n주먹 몇 개인가요?', '지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?'), m, s.pick(H - 5.4 - 3.3 * 2.8, e + (roomy ? 4 : 1), e + 3), s.pick(40, 36, 86), s.pick(3.3, 3.8, 5.4), { bold: true, color: NIGHT_SKY, lh: 1.4 });
+  return s.items;
+}
+
+function orbitRise(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, way = s.pick(H * 0.92, 84, 110);
+  [1, 0.72, 0.44].forEach((k, i) => orbit(s, 104, H + 4, way * k, mix(NIGHT_SKY, VIOLET, 0.25 + i * 0.22)));
+  // 토성이 뜬 높이(도)를 한 시간마다 잰 꺾은선
+  const chart = { kind: 'line', labels: ['저녁 7시', '8시', '9시', '10시'], series: [{ name: '토성의 높이', values: [6, 18, 30, 41] }], palette: 'warm', unit: '도', color: LILAC };
+  const size = s.pick(3, 3.6, 4.8), note = '토성의 높이를 한 시간마다 쟀어요';
+  const y = s.text(s.pick('한 시간에 주먹 하나만큼', '한 시간에\n주먹 하나만큼'), m, s.pick(4.4, 7, 10), s.pick(62, 86), s.pick(6.4, roomy ? 14 : 12, 14.4), { bold: true, color: LILAC, lh: 1.12 });
+  if (s.mode === 'wide') s.text('토성의 높이를\n한 시간마다 쟀어요', 66, 4.4, 27, size, { color: PEACH, align: 'r', lh: 1.35 });
+  const e = s.mode === 'wide' ? y : s.text(note, m, y + s.pick(0, 1.6, 3), 86, size, { color: PEACH });
+  s.chart(3.5, e + s.pick(1.6, 3, 5), 92, H - e - s.pick(2.8, 8, 16), chart);
+  return s.items;
+}
+
+function orbitNine(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115;
+  const [cx, cy, r] = s.pick([72, H * 0.48, 19.5], [50, H - (roomy ? 43 : 29), roomy ? 33 : 24], [50, 118, 38]);
+  saturn(s, cx, cy, r, PEACH, VIOLET, { line: s.pick(2.4, 2.8, 3.4), wide: s.pick(1.72, 1.75, 1.75) });
+  // 지구 아홉 개의 지름을 더하면 토성 지름에 조금 못 미친다(12만 km ÷ 1만 3천 km = 9.4)
+  const d = (r * 2) / 9.45;
+  for (let i = 0; i < 9; i++) s.dot(cx + d * (i - 4), cy - r * 0.04, d * 0.95, NIGHT_SKY);
+  const y = s.text(s.pick('지구를\n아홉 개\n늘어놓은\n크기', '지구를 아홉 개\n늘어놓은 크기'), m, s.pick(6, 7, 10), s.pick(33, 86), s.pick(H < 60 ? 7.4 : 8, roomy ? 14.6 : 12, 15), { bold: true, color: NIGHT_SKY, lh: 1.1 });
+  const size = s.pick(3, 3.4, 4.8);
+  s.text('토성 지름 약 12만 km\n지구 지름 약 1만 3천 km', m, s.pick(H - 6 - size * 2.8, y + 2, y + 4), s.pick(40, 60, 70), size, { bold: true, color: NIGHT_SKY, lh: 1.4 });
   return s.items;
 }
 
@@ -173,11 +262,93 @@ function duskLetter(a) {
   return s.items;
 }
 
+function duskCastle(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, sea = s.pick(H < 60 ? 24 : H * 0.44, H * 0.49, 86), row = (H - sea - s.pick(2.2, 5, 9)) / 5, deep = (k) => glow([PLUM, INDIGO], k);
+  // 해와 모래밭, 그 위의 모래성
+  const u = s.pick(1, roomy ? 1.35 : 1.15, 1.8), cx = s.pick(77, roomy ? 76 : 74, 70), foot = sea - 1.2 * u;
+  s.dot(cx + 9 * u, foot - 13 * u, 15 * u, CREAM);
+  s.shape('circle', cx - 46 * u, foot - 1.4 * u, 100 * u, 12 * u, mix(APRICOT, CREAM, 0.55));
+  const SAND = mix(CORAL, PLUM, 0.22), block = (x, w, h, color = CORAL) => s.rect(cx + x * u, foot - h * u, w * u, h * u, color), roof = (x, h, w) => s.shape('tri', cx + x * u, foot - (h + w * 0.8) * u, w * u, w * 0.82 * u, PLUM);
+  block(-10, 20, 7); block(-13, 6, 11.4); block(7, 6, 11.4); block(-4, 8, 13.4, SAND);
+  roof(-13.6, 11.2, 7.2); roof(6.4, 11.2, 7.2);
+  for (const k of [-4, -1, 2]) block(k, 2, 15.4, SAND);
+  s.shape('circle', cx - 1.7 * u, foot - 4.6 * u, 3.4 * u, 3.4 * u, INDIGO); s.rect(cx - 1.7 * u, foot - 2.9 * u, 3.4 * u, 2.9 * u, INDIGO);
+  // 물결: 줄마다 바다가 한 칸씩 깊어진다
+  for (let i = 0; i < 7; i++) s.shape('circle', -5 + i * 16, sea - s.pick(1.3, 1.8, 2.4), 18, s.pick(5, 7, 9), PLUM);
+  for (let i = 0; i < 5; i++) { const y = sea + row * i + (i ? s.pick(1, 1.6, 2) : 0.8); s.rect(-1, y, 102, H - y + 1, deep(i / 4)); }
+  s.text('밀물 앞에서\n버틴 시간', m, s.pick(4.8, 7, 11), s.pick(50, 86), s.pick(H < 60 ? 7.6 : 9, roomy ? 14 : 12, 16), { font: SERIF, bold: true, color: INDIGO, lh: 1.14 });
+  const lines = [['모둠', '모래성 이름', '버틴 시간'], ['4모둠', '거북 마을', '8분'], ['1모둠', '고래 등대', '12분'], ['3모둠', '세 겹 성', '25분'], ['2모둠', '문어 탑', '31분']], looks = {}, size = s.pick(H < 60 ? 3.1 : 3.6, 4.2, 5.2);
+  lines.forEach((line, r) => line.forEach((_, c) => { looks[`${r}:${c}`] = { ...NO_LINE, ...(r ? { bold: true } : { z: 0.88 }), ...(r === 4 ? { color: APRICOT, z: 1.12 } : {}), ...(c === 2 ? { align: 'r' } : {}) }; }));
+  s.table(lines, m - size * 0.5, sea + s.pick(1, 1.6, 2), 86 + size, row * 5, { cols: [24, 40, 28], size, font: SERIF, color: CREAM, lc: PLUM, align: 'l', line: 0.2, looks });
+  return s.items;
+}
+
+function duskMinutes(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, sea = H * s.pick(0.7, 0.66, 0.64), d = s.pick(H * 0.76, 66, 80), cy = sea - d * 0.3;
+  // 해에서 번져 나오는 빛의 고리
+  [2.9, 2.35, 1.85, 1.4].forEach((k, i) => s.dot(50, cy, d * k, glow([PLUM, CORAL, APRICOT], (i + 1) / 5)));
+  s.dot(50, cy, d, CREAM);
+  s.rect(-1, sea, 102, H - sea + 1, INDIGO);
+  // 바다에 비친 빛
+  const glint = s.pick([[30, 1.2], [20, 1], [11, 0.8]], [[56, 1.6], [38, 1.4], [20, 1.2]], [[66, 2], [46, 1.8], [26, 1.4]]), gap = s.pick(2.6, 3.4, 4.6);
+  glint.forEach(([w, h], i) => s.shape('rect', 50 - w / 2, sea + gap * (i + 0.45), w, h, [CREAM, APRICOT, CORAL][i], { r: 100 }));
+  const big = s.pick(H < 60 ? 20 : 24, 30);
+  s.text('3분', 15, cy - d * 0.1 - big * 0.6, 70, big, { font: SERIF, bold: true, color: INDIGO, align: 'c', lh: 1.2, fit: false });
+  const size = s.pick(3.4, roomy ? 4.8 : 4.4, 5.8), say = (text, x, y, w, align, color) => s.text(text, x, y, w, size, { font: SERIF, bold: true, color, align, lh: 1.4 });
+  if (s.mode === 'wide') { const y = H - s.pick(4.6) - size * 2.8; say('해가 바다에 닿고\n다 사라질 때까지', m, y, 34, 'l', APRICOT); say('스물네 명이 아무 말도\n하지 않았어요', 59, y, 34, 'r', CREAM); return s.items; }
+  const y0 = sea + gap * 3.4 + s.pick(0, roomy ? 4 : 0.6, 8), e = say('해가 바다에 닿고\n다 사라질 때까지', m, y0, 86, 'c', APRICOT);
+  say('스물네 명이 아무 말도 하지 않았어요', m, e + s.pick(0, roomy ? 2 : 0.4, 3), 86, 'c', CREAM);
+  return s.items;
+}
+
+function duskVote(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, land = H - s.pick(1.6, 7, 14);
+  const chart = { kind: 'bar', labels: ['노을 보기', '모래성 쌓기', '버스 안 노래', '칼국수'], series: [{ name: '고른 사람', values: [11, 6, 4, 3] }], palette: 'warm', unit: '명', color: CREAM };
+  // 해가 넘어간 뒤의 하늘: 땅 가까이에만 붉은 띠가 남아 있다
+  const thin = s.pick(3, 5), band = s.pick(0.8, 1.7, 2.4), low = land - band * thin;
+  for (let i = 0; i < thin; i++) { const y = low + band * i; s.rect(-1, y, 102, H - y + 1, glow([mix(INDIGO, PLUM, 0.5), PLUM, CORAL], i / (thin - 1))); }
+  s.rect(-1, land, 102, H - land + 1, mix(INDIGO, '#000000', 0.35));
+  s.pick([[58, 3], [63, 9]], [[90, 8], [72, 5], [80, 21]], [[88, 10], [68, 6], [90, 44]]).forEach(([x, y]) => s.shape('spark', x, y, s.pick(2.4, 3.4, 4.4), s.pick(2.4, 3.4, 4.4), CREAM));
+  const size = s.pick(3, 3.6, 4.8), o = { font: SERIF, bold: true, color: CREAM, lh: 1.14 };
+  const y = s.text(s.pick('가장 오래 남은 장면', '가장 오래\n남은 장면'), m, s.pick(4, 7, 11), s.pick(56, 86), s.pick(6.4, roomy ? 14 : 12, 17), o);
+  if (s.mode === 'wide') s.text('돌아오는 버스에서\n24명이 한 표씩', 63, 3.6, 30, size, { ...o, color: APRICOT, align: 'r', lh: 1.35 });
+  const e = s.mode === 'wide' ? y : s.text('돌아오는 버스에서 24명이 한 표씩', m, y + s.pick(0, 1.4, 3), 86, size, { ...o, color: APRICOT, lh: 1.4 });
+  s.chart(3.5, e + s.pick(1.4, 3, 6), 92, low - e - s.pick(1.8, 4, 8), chart);
+  return s.items;
+}
+
+function duskCard(a) {
+  const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, o = { font: SERIF, bold: true, color: INDIGO };
+  const y = s.text(s.pick('옆 친구에게\n노을 엽서\n한 장', '옆 친구에게\n노을 엽서 한 장'), m, s.pick(6, 7, 11), s.pick(33, 86), s.pick(6.8, roomy ? 12.6 : 11, 13.6), { ...o, lh: 1.16 });
+  const size = s.pick(3.2, 3.8, 5), time = s.pick('1분 생각하고\n3분 쓰고\n1분 바꿔 읽어요', '1분 생각하고 3분 쓰고 1분 바꿔 읽어요');
+  const e = s.text(time, m, s.pick(H - 6 - size * 4.2, y + 1.4, y + 3), s.pick(32, 86), size, { ...o, lh: 1.4 });
+  // 엽서는 오른쪽으로 장 밖까지 이어진다
+  const x = s.pick(42, m, m), top = s.pick(6, e + (roomy ? 5 : 3), e + 7), w = 104 - x, h = H - top - s.pick(6, 7, 13), pad = s.pick(4, 5, 6);
+  s.rect(x + 1.2, top + 1.2, w, h, PLUM); s.rect(x, top, w, h, CREAM);
+  // 우표: 작은 노을
+  const sw = s.pick(11, 16, 20), sh = sw * 1.2, sx = 94 - sw, sy = top + pad;
+  s.rect(sx - 0.8, sy - 0.8, sw + 1.6, sh + 1.6, '#FFFFFF');
+  s.rect(sx, sy, sw, sh, PLUM); s.rect(sx, sy + sh * 0.34, sw, sh * 0.66, CORAL); s.rect(sx, sy + sh * 0.56, sw, sh * 0.44, APRICOT);
+  s.dot(sx + sw * 0.56, sy + sh * 0.7, sw * 0.5, CREAM); s.rect(sx, sy + sh * 0.74, sw, sh * 0.26, INDIGO);
+  const inner = 94 - x - pad, line = (h - pad * 2) / 6, big = Math.min(s.pick(4, 5, 6.4), line * 0.62), left = x + pad;
+  const put = (i, text, dx = 0) => s.text(text, left + dx, top + pad + line * (i + 0.5) - big * 0.65, inner - dx, big, o), blank = (i, wide) => s.rule(left, top + pad + line * (i + 0.5) + big * 0.62, wide, PLUM, 0.35);
+  const name = big * 4.4, long = big * s.pick(5.4, 6.6);
+  blank(0, name); put(0, '에게', name + 1);
+  put(1, '모래성을 쌓을 때');
+  blank(2, long); put(2, '해 줘서', long + 1.4);
+  put(3, '정말 고마웠어.');
+  put(4, '중학교에 가서도');
+  blank(5, long); put(5, '하자.', long + 1.4);
+  return s.items;
+}
+
 export const NIGHT = [
   ...family('orbit', '밤하늘 궤도', '별과 행성 관측이나 과학 탐구를 발표할 때', [
-    ['cover', '표지', NIGHT_SKY, orbitCover], ['three', '세 가지 관측', LILAC, orbitThree], ['table', '비교 표', NIGHT_SKY, orbitTable], ['ask', '마무리 질문', PEACH, orbitAsk],
+    ['cover', '표지', NIGHT_SKY, orbitCover], ['sky', '하늘 지도', NIGHT_SKY, orbitSky], ['fist', '높이 재기 활동', PEACH, orbitFist], ['rise', '꺾은선 기록', NIGHT_SKY, orbitRise],
+    ['three', '세 가지 관측', LILAC, orbitThree], ['table', '비교 표', NIGHT_SKY, orbitTable], ['nine', '크기 비교', PINK, orbitNine], ['ask', '마무리 질문', PEACH, orbitAsk],
   ]),
   ...family('dusk', '해 질 녘', '졸업 여행이나 추억을 돌아보며 이야기할 때', [
-    ['cover', '표지', INDIGO, duskCover], ['day', '하루 일정', CREAM, duskDay], ['photos', '사진 세 장', CREAM, duskPhotos], ['letter', '편지 마무리', INDIGO, duskLetter],
+    ['cover', '표지', INDIGO, duskCover], ['day', '하루 일정', CREAM, duskDay], ['castle', '모둠 기록 표', APRICOT, duskCastle], ['minutes', '큰 숫자', PLUM, duskMinutes],
+    ['photos', '사진 세 장', CREAM, duskPhotos], ['vote', '막대 차트', INDIGO, duskVote], ['card', '엽서 쓰기 활동', CORAL, duskCard], ['letter', '편지 마무리', INDIGO, duskLetter],
   ]),
 ];

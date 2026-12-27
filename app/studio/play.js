@@ -119,6 +119,104 @@ function stageGuide(a) {
   return s.items;
 }
 
+/** 2막의 한 장면: 바닷속 용궁에서 용왕과 토끼가 마주 선다. 토끼의 말풍선이 더 크다. */
+const SEA = '#0A4448';
+function stageScene(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115;
+  const floor = H - s.pick(10, 15, 24), kw = s.pick(22, roomy ? 38 : 30, 42), rw = s.pick(29, roomy ? 44 : 37, 50);
+  const kx = s.pick(5, 4, 2), rx = 100 - rw - s.pick(4, 3, 1);
+  // 두 사람을 따로 비추는 빛
+  s.shape('tri', kx + kw / 2 - kw * 0.75, -10, kw * 1.5, floor + 10, BLUSH, { op: 12 });
+  s.shape('tri', rx + rw / 2 - rw * 0.8, -10, rw * 1.6, floor + 10, GOLD, { op: 26 });
+  s.art('pp:arms-crossed', kx, floor + 0.8 - kw * 1.2024, kw);
+  s.art('pp:amazed', rx, floor + 0.8 - rw * 1.2024, rw, null, { fx: true });
+  s.rect(0, floor, 100, H - floor + 0.4, WINE);
+  if (wide) {
+    s.text('2막, 용궁', 7, 3, 30, 6, { font: BRUSH, color: GOLD, lh: 1.15 });
+    s.text('토끼야,\n네 간을 내놓아라', 7, 10.4, 34, 3.3, { bold: true, color: BLUSH, lh: 1.35 });
+    s.shape('bubble2', 32, H * 0.2, 41, H * 0.6, BLUSH, { fx: true });
+    s.text('간은 숲속에\n두고 왔지요!', 33.5, H * 0.2 + H * 0.27 - 8.6, 38, 7.8, { font: BRUSH, color: CRIMSON, align: 'c', lh: 1.12 });
+  } else {
+    const y = s.text('2막, 용궁', 7, s.pick(0, roomy ? 7 : 5, 11), 60, s.pick(0, 8, 12), { font: BRUSH, color: GOLD, lh: 1.15 });
+    const z = s.text('토끼야,\n네 간을 내놓아라', 7, y + 0.6, 50, s.pick(0, 4, 5.4), { bold: true, color: BLUSH, lh: 1.35 });
+    const by = z + s.pick(0, roomy ? 3 : -8, 6), bh = floor - rw * 1.2 - by + s.pick(0, 4, 6), bx = s.pick(0, roomy ? 26 : 44, 10), bw = 97 - bx;
+    s.shape('bubble2', bx, by, bw, bh, BLUSH, { fx: true });
+    const size = Math.min(bw * 0.2, bh * 0.3);
+    s.text('간은 숲속에\n두고 왔지요!', bx + 2, by + bh * 0.45 - size * 1.12, bw - 4, size, { font: BRUSH, color: CRIMSON, align: 'c', lh: 1.12 });
+  }
+  const ask = s.pick(3.8, 4.6, 5.6);
+  s.text(s.pick('용왕은 이 말을 믿을까요? 여러분이라면 어떻게 할까요?', '용왕은 이 말을 믿을까요?\n여러분이라면 어떻게 할까요?'), 7, floor + (H - floor) / 2 - ask * s.pick(0.65, 1.3), 86, ask, { bold: true, color: GOLD, align: 'c' });
+  return s.items;
+}
+
+/** 연습 기록: 위에는 물결 막, 아래에는 발밑 조명을 둔 작은 무대에 막대 차트를 세운다. */
+function stagePractice(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115;
+  const n = s.pick(6, 4, 3), sw = 100 / n, drop = s.pick(5.6, 7.4, 11), floor = H - s.pick(5, 6.4, 11);
+  for (let i = 0; i < n; i++) s.shape('circle', sw * i - 0.4, -drop, sw + 0.8, drop * 2 + 1.1, GOLD);
+  for (let i = 0; i < n; i++) s.shape('circle', sw * i, -drop, sw, drop * 2, CRIMSON);
+  const lamp = s.pick(4, 5.6, 9), lamps = s.pick(8, 6, 4);
+  for (let i = 0; i < lamps; i++) s.dot(100 / lamps * (i + 0.5), floor, lamp, GOLD);
+  s.rect(0, floor, 100, H - floor + 0.4, WINE);
+  const data = { kind: 'bar', labels: ['1주', '2주', '3주', '4주', '5주'], series: [{ name: '틀린 대사', values: [42, 30, 19, 8, 3] }], unit: '번', palette: 'warm', color: WINE };
+  const note = '금요일마다 처음부터\n끝까지 맞춰 보면서\n틀린 대사를 셌어요';
+  if (wide) {
+    s.text('틀린\n대사가\n줄었어요', 7, drop + 2.4 + (H - 56.25) * 0.4, 32, 8.4, { font: BRUSH, color: CRIMSON, lh: 1.08, fit: false });
+    s.text(note, 7, floor - lamp / 2 - 13.4, 30, 2.8, { bold: true, color: WINE, lh: 1.4 });
+    s.chart(35, drop + 3, 61, floor - lamp / 2 - drop - 4, data);
+    return s.items;
+  }
+  const y = s.text('틀린 대사가\n줄었어요', 7, drop + s.pick(0, roomy ? 6 : 3, 8), 88, s.pick(0, roomy ? 17 : 12.4, 20), { font: BRUSH, color: CRIMSON, lh: 1.08, fit: false });
+  const z = s.text('금요일마다 처음부터 끝까지\n맞춰 보면서 틀린 대사를 셌어요', 7, y + 1.4, 86, s.pick(0, roomy ? 4 : 3.6, 5), { bold: true, color: WINE, lh: 1.4 });
+  s.chart(5, z + s.pick(0, 2, 4), 90, floor - lamp / 2 - z - s.pick(0, 3, 6), data);
+  return s.items;
+}
+
+const CREW = [['모둠', '사람', '한 일'], ['대본', '4명', '옛이야기를 연극으로 고쳤다'], ['무대 그림', '6명', '바다와 용궁을 천에 그렸다'], ['소품과 의상', '6명', '토끼 귀와 등딱지를 만들었다'], ['소리와 조명', '4명', '파도 소리를 녹음했다']];
+/** 무대 뒤 사람들: 막 뒤에서 두 사람이 고개를 내민다. */
+function stageCrew(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115;
+  const y = s.text('무대 뒤에\n스무 명이 더 있어요', 7, s.pick(2.6, roomy ? 7 : 4, 10), 90, s.pick(Math.min(10, H * 0.142), roomy ? 13.2 : 12, 13.2), { font: BRUSH, color: CRIMSON, lh: 1.08, fit: false });
+  const looks = {};
+  CREW[0].forEach((_, c) => { looks['0:' + c] = { bgc: WINE, color: GOLD, bold: true }; });
+  for (let r = 1; r < 5; r++) { looks[r + ':0'] = { bold: true }; looks[r + ':1'] = { bold: true, color: CRIMSON }; }
+  const size = s.pick(2.9, 3.6, 3.6), top = y + s.pick(1.4, 3, 5), tw = s.pick(66, 86), th = s.pick(H - top - 3.4, roomy ? 46 : 38, 56);
+  s.table(CREW, 7, top, tw, th, { size, cols: [1.25, 0.7, 2.7], color: WINE, lc: WINE, line: 0.16, looks });
+  // 막은 사람보다 나중에 그려 몸을 가린다
+  const cx = s.pick(87, 48, 42), cy = s.pick(0, top + th + s.pick(0, 4, 7)), room = H - cy, pw = s.pick(20, Math.min(34, room / 1.12), 46);
+  if (wide) { s.art('pp:cheeky', cx - 13, H - pw * 1.16, pw, null, { fx: true }); }
+  else { s.art('pp:cheeky', cx - pw * 0.64, H - pw * 1.12, pw, null, { fx: true }); }
+  curtain(s, cx, cy, 100 - cx + 0.4, room + 0.4, s.pick(3, 6, 6));
+  s.rect(cx, cy, s.pick(0.9, 1.1), room + 0.4, BLUSH);
+  return s.items;
+}
+
+const SHOUTS = [
+  ['영차, 영차!', '1막, 자라가\n바다를 건널 때', GOLD, WINE, CRIMSON],
+  ['안 돼요!', '2막, 용왕이\n간을 달라고 할 때', BLUSH, WINE, CRIMSON],
+  ['깡충, 깡충!', '3막, 토끼가\n숲으로 달아날 때', TEAL, BLUSH, GOLD],
+];
+/** 객석에서 함께 외치기: 아래에 뒷모습 객석, 그 위로 말풍선 셋이 떠오른다. */
+function stageTogether(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115, k = Math.min(1.2, H / 56.25);
+  const heads = s.pick(9, 6, 5), step = 100 / (heads - 1), d = step * 0.8, base = H - d * s.pick(0.36, 0.3);
+  for (let i = 0; i < heads; i++) s.dot(step * i, base + (i % 2) * d * 0.16, d, WINE);
+  const y = s.text('객석에서 함께\n외쳐 주세요', 7, s.pick(2.8, roomy ? 6 : 3.4, 10), 90, s.pick(8 * k, roomy ? 14.4 : 11, 16.4), { font: BRUSH, color: BLUSH, lh: 1.08, fit: false });
+  const low = base - d / 2 - s.pick(1, 1.5, 3);
+  const spots = wide ? [[3.6, low - 25.4 * k, 31, 25.4 * k], [36, low - 30.6 * k, 31, 25.4 * k], [67, low - 40 * k, 31, 25.4 * k]] : (() => {
+    const h = (low - y - s.pick(0, 1, 4)) / 2.64, gap = h * -0.18, w = s.pick(0, roomy ? 67 : 58, 78);   // 좌우로 엇갈리니 위아래는 조금 포개도 된다
+    return [0, 1, 2].map((i) => [i === 1 ? 94 - w : 6, y + s.pick(0, 1, 4) + (h + gap) * i, w, h]);
+  })();
+  SHOUTS.forEach(([word, cue, bg, ink, loud], i) => {
+    const [x, t, w, h] = spots[i], body = h * 0.88;
+    s.shape('bubble2', x, t, w, h, bg, i === 1 ? { fx: true } : {});
+    const cs = s.pick(Math.min(3, 2.8 * k), roomy ? 3.5 : 3, 4.4), line = wide ? cue : cue.replace('\n', ' '), size = Math.min(s.pick(6 * k, 11, 14), (h * 0.67 - cs * 1.35 * (wide ? 2 : 1)) * 0.8);
+    const all = size * 1.12 + cs * 1.35 * (wide ? 2 : 1), z = s.text(word, x + 1, t + (body - all) / 2, w - 2, size, { font: BRUSH, color: loud, align: 'c', lh: 1.12 });
+    s.text(line, x + 1, z, w - 2, cs, { bold: true, color: ink, align: 'c', lh: 1.35 });
+  });
+  return s.items;
+}
+
 /* ── 픽셀 퀘스트 ─────────────────────────────── */
 const DEEP = '#0D2B2E', MINT = '#7CF5C4', LEMON = '#FFE45C', CORAL = '#FF6B5E', WHITE = '#FFFFFF';
 
@@ -211,6 +309,86 @@ function pixelQuiz(a) {
   return s.items;
 }
 
+/** 속이 찬 픽셀 하트: 가로 13칸, 세로 11칸. q: 한 칸 */
+const HEART = [[2, 0, 3, 1.1], [8, 0, 3, 1.1], [1, 1, 5, 1.1], [7, 1, 5, 1.1], [0, 2, 13, 3.1], [1, 5, 11, 1.1], [2, 6, 9, 1.1], [3, 7, 7, 1.1], [4, 8, 5, 1.1], [5, 9, 3, 1.1], [6, 10, 1, 1]];
+const pixelHeart = (s, x, y, q, color) => HEART.forEach(([cx, cy, w, h]) => s.rect(x + cx * q, y + cy * q, w * q, h * q, color));
+
+const RULES = [['px:clock', '한 문제를 3분 안에 풀어요'], ['px:alien', '맞히면 외계인 체력이 줄어요'], ['px:heart', '틀리면 하트 하나가 사라져요'], ['px:lightbulb', '다 잃으면 힌트 카드를 받아요']];
+function pixelRules(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115;
+  const size = s.pick(9.6, roomy ? 15 : 12.6, 19), text = s.pick(3.2, roomy ? 4.6 : 4, 5.2), icon = text * 1.75;
+  const top = s.pick(5, roomy ? 8 : 6, 11), y = s.text('모둠마다\n하트 세 개', 7, top, 90, size, { font: HEAVY, color: DEEP, lh: 1.08, fit: false });
+  const gap = wide ? (H - y - 7) / 4 : s.pick(0, roomy ? 9.4 : 7.6, 11), from = y + s.pick(2.4, 3.4, 6);
+  const q = s.pick(Math.min(4.5, H * 0.074), Math.min(7.4, (H - from - gap * 4) / 9)), hx = s.pick(56, 100 - 13 * q + 5, 100 - 13 * q + 6), hy = s.pick((H - q * 11) / 2, H - q * 9);
+  pixelHeart(s, hx, hy, q, CORAL);
+  s.rect(hx + q * 2, hy + q * 2, q, q * 2, WHITE); s.rect(hx + q * 3, hy + q * 2, q, q, WHITE);
+  const big = Math.min(30, q * 5.4);
+  s.text('3', hx + q * 3, hy + q * 4.4 - big * 0.5, q * 7, big, { font: HEAVY, color: DEEP, align: 'c', lh: 1, fit: false });
+  RULES.forEach(([art, line], i) => {
+    const t = from + gap * i;
+    s.art(art, 7, t, icon, DEEP);
+    s.text(line, 7 + icon + 2, t + icon / 2 - text * 0.65, s.pick(50, 80), text, { bold: true, color: DEEP });
+  });
+  return s.items;
+}
+
+/** 통분 힌트: 두 분수를 열 칸짜리 막대로 바꿔 길이를 본다. */
+function pixelHint(a) {
+  const s = sheet(a), H = s.H, roomy = H > 115;
+  const y = s.text(s.pick('어느 쪽이 더 클까요?', '어느 쪽이\n더 클까요?'), 7, s.pick(4.4, roomy ? 8 : 5, 11), 78, s.pick(9, roomy ? 16 : 13, 19), { font: HEAVY, color: DEEP, lh: 1.08, fit: false });
+  const foot = s.pick(13, roomy ? 25 : 18, 34), top = y + s.pick(2.4, 4, 8), rowH = (H - foot - top) / 2, stack = rowH > 32, fs = stack ? s.pick(7, 8, 10) : Math.min(s.pick(6.6, 8.4), rowH * 0.36), fw = fs * 1.35;
+  [['1', '2', '5', 5, LEMON], ['2', '5', '4', 4, WHITE]].forEach(([up, down, same, n, color], r) => {
+    const t = top + rowH * r, bx = stack ? 7 : 7 + fw * 2 + fs * 1.5, bt = stack ? t + fs * 2.6 : t, bw = 93 - bx, bh = stack ? rowH - fs * 2.6 - s.pick(4, 4, 6) : fs * 2.4, cell = (bw - 1.2) / 10;
+    fraction(s, up, down, 7, t, fw, fs, DEEP);
+    s.text('=', 7 + fw, t + fs * 0.7, fs * 1.1, fs, { font: HEAVY, color: DEEP, align: 'c', lh: 1 });
+    fraction(s, same, '10', 7 + fw + fs * 1.1, t, fw, fs, DEEP);
+    s.rect(bx, bt, bw, bh, DEEP);
+    for (let i = 0; i < 10; i++) s.rect(bx + 1 + cell * i, bt + 1, cell - 0.8, bh - 2, i < n ? color : '#23494C');
+  });
+  const k = s.pick(9, roomy ? 14 : 12, 20), say = s.pick(3.6, 4.4, 5.6), ky = H - foot + (foot - k) / 2 - s.pick(0.6, 1, 2);
+  s.art('px:key', 7, ky, k, DEEP);
+  s.text(s.pick('분모를 10으로 맞추고 색칠한 칸을 세어요.\n더 큰 수를 찾으면 2단계 열쇠를 얻어요.', '분모를 10으로 맞추고\n색칠한 칸을 세어 봐요'), 7 + k + 3, ky + k / 2 - say * 1.35, 90 - k - 7, say, { bold: true, color: DEEP, lh: 1.35 });
+  return s.items;
+}
+
+/** 세 장 고르기: 6, 4, 2, 3, 5, 1(12분의 몇)이라 1이 되는 세 장은 꼭 세 가지다. */
+const CARDS = [['1', '2'], ['1', '3'], ['1', '6'], ['1', '4'], ['5', '12'], ['1', '12']];
+function pixelBoss(a) {
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', tall = s.mode === 'tall', roomy = H > 115;
+  const y = s.text('세 장을 골라\n1을 만들어요', 7, s.pick(4, roomy ? 8 : 5, 11), 90, s.pick(8.6, roomy ? 15 : 12, 17.6), { font: HEAVY, color: LEMON, lh: 1.08, fit: false });
+  // 고른 카드를 놓는 자리 셋
+  const slot = s.pick(8.4, roomy ? 14 : 11, 15), sx = s.pick(49.6, 7), sy = s.pick(4 + (y - 4 - slot * 1.2) / 2, y + s.pick(0, 3, 6)), sign = slot * 0.6, es = slot * 0.7;
+  for (let i = 0; i < 3; i++) s.rect(sx + (slot + sign) * i, sy, slot, slot * 1.2, WHITE, { hollow: true, line: 0.6, lc: MINT });
+  for (let i = 0; i < 2; i++) s.text('+', sx + slot + (slot + sign) * i, sy + slot * 0.6 - es / 2, sign, es, { font: HEAVY, color: MINT, align: 'c', lh: 1, fit: false });
+  s.text('= 1', sx + slot * 3 + sign * 2 + 2.4, sy + slot * 0.6 - es * 0.65, slot * 1.7, es * 1.3, { font: HEAVY, color: MINT, lh: 1, fit: false });
+  // 성벽
+  const teeth = s.pick(6, 4, 3), tw = 100 / (teeth * 2 - 1), th = s.pick(4, 5, 7), wall = s.pick(y + 7, sy + slot * 1.2 + th + s.pick(0, roomy ? 6 : 3.4, 8));
+  for (let i = 0; i < teeth; i++) s.rect(tw * 2 * i, wall - th, tw, th + 0.3, CORAL);
+  s.rect(-0.5, wall, 101, H - wall + 0.6, CORAL);
+  const cols = wide ? 6 : 3, rows = 6 / cols, g = s.pick(2, 2.6, 3), note = s.pick(3.4, roomy ? 4.4 : 3.8, 5.2), foot = note * 1.4 * (tall ? 2 : 1) + s.pick(4.4, 6, 12);
+  const cw = (86 - g * (cols - 1)) / cols, area = H - wall - foot - s.pick(3, 4, 6), ch = (area - g * (rows - 1)) / rows;
+  CARDS.forEach(([up, down], i) => {
+    const x = 7 + (cw + g) * (i % cols), t = wall + s.pick(3, 4, 6) + (ch + g) * Math.floor(i / cols), fs = Math.min(ch * 0.35, cw * 0.44);
+    chip(s, x, t, cw, ch, i % 2 ? LEMON : WHITE);
+    fraction(s, up, down, x + cw / 2 - fs * 0.7, t + ch / 2 - fs * 1.2, fs * 1.4, fs, DEEP);
+  });
+  s.text(tall ? '답은 세 가지예요.\n모두 찾으면 성문이 열려요.' : '답은 세 가지예요. 모두 찾으면 성문이 열려요.', 7, H - foot + s.pick(1, 1.6, 2), 86, note, { bold: true, color: DEEP, lh: 1.4 });
+  return s.items;
+}
+
+/** 단계별로 틀린 비율: 두 문제, 두 문제, 세 문제, 세 문제를 네 모둠이 풀어 40번 가운데 0 + 1 + 1 + 4번 틀렸다(결과 장의 정답 34개와 맞다). */
+function pixelChart(a) {
+  const s = sheet(a), H = s.H, roomy = H > 115;
+  const ground = H - s.pick(9, roomy ? 24 : 20, 34);
+  const y = s.text(s.pick('4단계에서 가장 많이 틀렸어요', '4단계에서 가장\n많이 틀렸어요'), 7, s.pick(3.4, roomy ? 8 : 5, 11), 90, s.pick(6.8, roomy ? 13 : 11.6, 13.6), { font: HEAVY, color: DEEP, lh: 1.08, fit: false });
+  s.chart(4, y + s.pick(1, 2, 4), 92, ground - y - s.pick(2, 4, 8), { kind: 'hbar', labels: ['1단계', '2단계', '3단계', '4단계'], series: [{ name: '틀린 비율', values: [0, 13, 8, 33] }], unit: '%', palette: 'warm', color: DEEP });
+  s.rect(0, ground, 100, H - ground + 0.4, DEEP);
+  const m = s.pick(7, roomy ? 14 : 12, 18), say = s.pick(3.1, roomy ? 4.4 : 3.6, 5.2);
+  s.art('px:human-arms-up', s.pick(86, 94 - m), ground + (H - ground - m) / 2, m, LEMON);
+  s.text(s.pick('40번 가운데 6번 틀렸어요. 통분한 분자를 다시 살펴봐요.', '40번 가운데 6번 틀렸어요.\n통분할 때 분자도 곱했는지\n다시 살펴봐요.'), 7, ground + (H - ground) / 2 - say * 1.4 * s.pick(0.5, 1.5), s.pick(78, 84 - m), say, { bold: true, color: WHITE, lh: 1.4 });
+  return s.items;
+}
+
 function pixelResult(a) {
   const s = sheet(a), H = s.H, tall = s.mode === 'tall';
   const y = s.text('분수 성을\n되찾았어요', 7, s.pick(5, 6, 10), 88, s.pick(10, 14.5, 21), { font: HEAVY, color: DEEP, lh: 1.05, fit: false });
@@ -230,12 +408,20 @@ export const PLAY = [
     ['cover', '표지', CRIMSON, stageCover],
     ['cast', '등장인물', BLUSH, stageCast],
     ['acts', '막 순서', WINE, stageActs],
+    ['scene', '명장면', SEA, stageScene],
+    ['practice', '연습 기록', BLUSH, stagePractice],
+    ['crew', '무대 뒤 사람들', GOLD, stageCrew],
+    ['together', '함께 외치기', CRIMSON, stageTogether],
     ['guide', '관람 안내', TEAL, stageGuide],
   ]),
   ...family('pixel', '픽셀 퀘스트', '단원 정리나 퀴즈를 게임처럼 풀 때', [
     ['cover', '표지', DEEP, pixelCover],
     ['map', '단계 지도', MINT, pixelMap],
+    ['rules', '놀이 규칙', WHITE, pixelRules],
+    ['hint', '통분 힌트', CORAL, pixelHint],
     ['quiz', '문제', LEMON, pixelQuiz],
+    ['boss', '모둠 도전', DEEP, pixelBoss],
+    ['chart', '단계별 오답', MINT, pixelChart],
     ['result', '결과', CORAL, pixelResult],
   ]),
 ];
