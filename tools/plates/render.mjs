@@ -2,11 +2,15 @@
 // 장면 파일은 export default { 이름: { w, h, cam:[x,y,z], at:[x,y,z], fov, apert, focus, cut(투명 바탕), bounces, spp, exposure, sat, grain, quality, glsl, far, step, flat, post } }
 //   flat: true 면 입체 대신 평면을 칠한다. glsl 에 vec4 paint(vec2 p, vec2 uv) 를 적는다(p 는 세로 -1~1, uv 는 0~1. 색은 빛의 양이라 srgb() 로 적는다).
 //   post: 다 그린 뒤의 손질. vec4 post(vec4 c, vec2 px) 를 적는다. 둘레의 색은 img(px) 로 읽는다(망점, 판화). 여기의 색은 화면에 보이는 값 그대로다.
-import {mkdir,rm,writeFile} from 'node:fs/promises';import {pathToFileURL} from 'node:url';import {resolve,join} from 'node:path';import {tmpdir} from 'node:os';
+import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';import {pathToFileURL} from 'node:url';import {resolve,join} from 'node:path';import {tmpdir} from 'node:os';
 import {HEAD,TAIL} from './core.glsl.js';
 // Playwright 는 MINICAN_PLAYWRIGHT_PATH(모듈 파일)로 알린다. 한 번에 하나만 그리도록 임시 폴더에 자물쇠를 둔다.
 const [file,out='out',names='all',mode='draft']=process.argv.slice(2),lock=join(tmpdir(),'onbatang-plates-lock');
-let ok=false;for(let n=0;n<600&&!ok;n++){try{await mkdir(lock);ok=true}catch{await new Promise(r=>setTimeout(r,500))}}if(!ok){console.log('다른 렌더링이 끝나지 않음');process.exit(2)}
+// 자물쇠 안의 owner 에 주인의 번호를 적는다. 주인이 끊겨 남은 자물쇠는 기다리던 쪽이 치운다(번호가 없는 것은 10분이 지나야 치운다).
+const alive=pid=>{try{process.kill(pid,0);return true}catch(e){return e.code==='EPERM'}};
+const dead=async dir=>{try{const pid=+await readFile(join(dir,'owner'),'utf8');if(pid)return !alive(pid)}catch{}try{return Date.now()-(await stat(dir)).mtimeMs>600000}catch{return false}};
+const clear=async()=>{if(!await dead(lock))return;const old=`${lock}-${process.pid}`;try{await rename(lock,old)}catch{return}if(await dead(old))await rm(old,{recursive:true,force:true});else await rename(old,lock).catch(()=>{})};
+let ok=false;for(let n=0;n<600&&!ok;n++){try{await mkdir(lock);await writeFile(join(lock,'owner'),String(process.pid));ok=true}catch{await clear();await new Promise(r=>setTimeout(r,500))}}if(!ok){console.log('다른 렌더링이 끝나지 않음');process.exit(2)}
 const free=()=>rm(lock,{recursive:true,force:true});process.on('SIGTERM',async()=>{await free();process.exit(1)});
 const guard=setTimeout(async()=>{console.log('시간 넘김');await free();process.exit(3)},150000);
 try{const scenes=(await import(pathToFileURL(resolve(file)).href)).default;await mkdir(out,{recursive:true});

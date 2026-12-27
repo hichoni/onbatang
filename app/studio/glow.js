@@ -3,7 +3,7 @@
 // 전교생 412명 가운데 268명, 1,480만 원(620 + 410 + 280 + 170). 숫자를 고칠 때에는 함께 고친다.
 import { sheet, family } from './kit.js';
 
-const NIGHT = '#0E0809', PAPER = '#FAF0E2', INK = '#1A2926', CREAM = '#FFEDE0', DIM = '#DDBFAE', FIRE = '#DB4400', EMBER = '#FF8A4C', LINE = '#D3C3B0', RUST = '#5A2A1C';
+const NIGHT = '#0E0809', PAPER = '#FAF0E2', INK = '#200E0B', CREAM = '#FFEDE0', DIM = '#DDBFAE', FIRE = '#C93C00', EMBER = '#FF8A4C', LINE = '#D3C3B0', RUST = '#5A2A1C', BARS = '#5E1F12';
 const M = 5;                                          // 여덟 쪽의 왼쪽 끝
 const bold = (color, more = {}) => ({ bold: true, color, lh: 1.1, ...more });
 const BOOK = '펼친 책 사이에서 빛이 새어 나오는 그림', LIGHT = '어두운 바탕에 번지는 주황빛';
@@ -22,17 +22,17 @@ function cover(a) {
     const size = 21.6, top = (H - size * 2.02) * 0.32, two = top + size * 1.03;
     s.text('불 켜진', M - 1.2, top, 76, size, bold(CREAM, { lh: 1, fit: false }));
     s.text('도서관', 27, two, 70, size, bold(CREAM, { lh: 1, align: 'r', fit: false }));
-    s.cutout('glow-book', 59.5, top - 11.6, 45, { alt: BOOK });
+    s.cutout('glow-book', 65.4, top - 11.4, 43, { alt: BOOK });
     s.text('학교 자율과제\n결과 보고', M, two + 3.4, 26, 3.4, bold(CREAM, { lh: 1.35 }));
     s.text('2027년 12월 21일 화요일\n물푸레중학교 교직원 회의', M, H - 5 - 7.3, 36, 2.6, { color: DIM, lh: 1.4 });
     return s.items;
   }
-  const one = 27.4, big = 30, foot = s.pick(0, a > 0.9 ? 10 : 13, 18), top = s.pick(0, a > 0.9 ? 2.4 : 4, 12), two = H - foot - big, wide = s.pick(0, a > 0.9 ? 60 : a > 0.75 ? 78 : 88, 104);
+  const one = 27.4, big = 30, foot = s.pick(0, a > 0.9 ? 10 : 13, 18), top = s.pick(0, a > 0.9 ? 2.4 : 4, 12), two = H - foot - big, wide = s.pick(0, a > 0.9 ? 50 : a > 0.75 ? 70 : 84, 104);
   s.text('불 켜진', M - 1.2, top, 96, one, bold(CREAM, { lh: 1, fit: false }));
   s.text('도서관', M - 1.2, two, 96, big, bold(CREAM, { lh: 1, fit: false }));
-  s.cutout('glow-book', s.pick(0, 101 - wide * 0.93, 6), (top + one + two) / 2 - wide / 2 + s.pick(0, 1, 0), wide, { alt: BOOK });
+  s.cutout('glow-book', s.pick(0, 95.4 - wide * 0.835, 6), a > 0.9 ? top + one - wide * 0.15 : (top + one + two) / 2 - wide / 2 + s.pick(0, 4, 2), wide, { alt: BOOK });
   if (a > 0.9) s.text('학교 자율과제\n결과 보고', M, top + one + 6, 32, 4, bold(CREAM, { lh: 1.35 }));
-  else s.text('학교 자율과제 결과 보고', M, top + one + 2, 60, s.pick(0, 4.2, 5), bold(CREAM));
+  else s.text('학교 자율과제 결과 보고', M, top + one + 3, 60, s.pick(0, 4.2, 5), bold(CREAM));
   s.text(a > 0.9 ? '2027년 12월 21일 화요일, 물푸레중학교 교직원 회의' : '2027년 12월 21일 화요일\n물푸레중학교 교직원 회의', M, two + big + s.pick(0, 1.6, 3), 88, s.pick(0, 3, 4), { color: CREAM, lh: 1.4 });
   return s.items;
 }
@@ -53,7 +53,7 @@ function brief(a) {
   const top = y0 + size * 1.1 + s.pick(3.8, a > 0.9 ? 2.4 : 5, 7), row = (H - top - s.pick(2.6, 2, 8)) / 4, big = s.pick(5.2, 6.6, 7), small = s.pick(2.7, 3.3, 3.8), col = s.pick(33, 46, 47);
   FIRST.forEach(([n, t], i) => {
     const y = top + row * i;
-    s.rule(M, y, wide ? 52.5 : 90, RUST, 0.16);
+    s.rule(M, y, wide ? 53 : 90, RUST, 0.16);
     s.text(n, M, y + (row - big * 1.1) / 2 + 0.1, col - M - 0.5, big, bold(EMBER));
     s.text(t, col, y + (row - small * 2.7) / 2 + 0.1, s.pick(27.6, 49, 49), small, { color: CREAM, lh: 1.35 });
   });
@@ -80,8 +80,8 @@ function monthly(a) {
   const s = sheet(a), H = s.H, wide = s.mode === 'wide';
   const x = M - 1.4, w = s.pick(58, 92.8), y = s.pick(12, a > 0.9 ? 31 : 41, 58), h = s.pick(H - 12 - 3, H - y - (a > 0.9 ? 31 : 33), H - y - 52), pad = Math.min(w, h) * 0.034, step = (w - pad * 2) / 8;
   // 11월 막대 뒤의 빛 띠: 차트의 여덟째 칸과 자리가 맞는다
-  s.photo('glow-dawn', x + pad + step * 7, 0, step, wide ? H : y + h, { at: [0.3, 1], zoom: 2.7, alt: '11월을 비추는 주황빛 띠' });
-  s.chart(x, y, w, h, { kind: 'bar', labels: MONTHS, series: [{ name: '하루 평균 이용 학생', values: NIGHTLY }], palette: 'mono', unit: '명', color: INK });
+  s.photo('glow-dawn', x + pad + step * 7, 0, step, wide ? H : y + h, { at: [0.3, 1], zoom: wide && H > 62 ? 3.6 : 3, alt: '11월을 비추는 주황빛 띠' });
+  s.chart(x, y, w, h, { kind: 'bar', labels: MONTHS, series: [{ name: '하루 평균 이용 학생', values: NIGHTLY }], colors: [BARS], unit: '명', color: INK });
   if (wide) {
     s.text('하루 평균 이용 학생', M, 5, 40, 3.4, bold(INK));
     s.text('2.5배', 66, 2.6, 31, 11.6, bold(FIRE, { lh: 1.05 }));
@@ -112,23 +112,24 @@ function road(a) {
   if (wide) {
     const cut = H - 32;
     s.photo('glow-steps', 38, 0, 62, cut, { at: [0.5, 0.52], alt: stairs });
-    s.photo('glow-lamp', 0, 24, 33, H - 24, { at: [0.5, 0.5], alt: desk });
+    s.photo('glow-lamp', 0, 24, 33, H - 24, { at: [0.6, 0.5], alt: desk });
     s.text('한 해\n걸어온 길', M, 4.4, 32, 7.6, bold(CREAM, { lh: 1.14 }));
     ROAD.forEach(([d, t], i) => { const x = 38 + (i % 2) * 31, y = cut + 2.6 + Math.floor(i / 2) * 14.4, e = s.text(d, x, y, 28, 4.8, bold(EMBER)); s.text(t, x, e + 0.3, 30, 2.7, { color: CREAM, lh: 1.35 }); });
     return s.items;
   }
   if (s.mode === 'tall') {
     s.text('한 해\n걸어온 길', M, 12, 80, 11, bold(CREAM, { lh: 1.14 }));
-    s.photo('glow-steps', 24, 41, 76, 42, { at: [0.5, 0.52], alt: stairs });
-    ROAD.forEach(([d, t], i) => { const x = M + (i % 2) * 47, y = 88 + Math.floor(i / 2) * 22, e = s.text(d, x, y, 44, 7, bold(EMBER)); s.text(t, x, e + 0.6, 44, 4, { color: CREAM, lh: 1.35 }); });
-    s.photo('glow-lamp', 0, 134, 76, H - 134, { at: [0.5, 0.55], alt: desk });
+    s.photo('glow-steps', 14, 41, 86, 37, { at: [0.5, 0.52], alt: stairs });
+    ROAD.forEach(([d, t], i) => { const x = M + (i % 2) * 47, y = 82.5 + Math.floor(i / 2) * 21, e = s.text(d, x, y, 44, 7, bold(EMBER)); s.text(t, x, e + 0.6, 44, 4, { color: CREAM, lh: 1.35 }); });
+    s.photo('glow-lamp', 0, 126, 62, H - 125.4, { at: [0.5, 0.5], alt: desk });
     return s.items;
   }
-  const cut = H * 0.4, left = 41, row = (H - cut - 3) / 4, date = a > 0.9 ? 5 : 6, small = a > 0.9 ? 3 : 3.5;
-  s.photo('glow-steps', left + 5, 0, 95 - left, cut - 3, { at: [0.5, 0.52], alt: stairs });
-  const tall = Math.min(left * 1.6, H * 0.7);
-  s.photo('glow-lamp', 0, H - tall, left, tall, { at: [0.52, 0.5], alt: desk });
-  s.text('한 해\n걸어온 길', M, 5, 36, 8.2, bold(CREAM, { lh: 1.14 }));
+  // 정사각형보다 긴 장은 계단 그림을 너비 가득 올리고, 제목과 등은 그 아래 왼쪽에 이어 세운다
+  const deep = a <= 0.9, cut = H * 0.35, left = 41, row = (H - cut - 2) / 4, date = a > 0.9 ? 4.9 : 5.6, small = a > 0.9 ? 3 : 3.4;
+  s.photo('glow-steps', deep ? 0 : left + 5, 0, deep ? 100 : 95 - left, cut - (deep ? 4 : 3), { at: [0.5, 0.52], alt: stairs });
+  const tall = deep ? H - cut - 8.2 * 1.14 * 2 - 3 : Math.min(left * 1.6, H * 0.7);
+  s.photo('glow-lamp', 0, H - tall, left, tall + 0.6, { at: [0.6, 0.5], alt: desk });
+  s.text('한 해\n걸어온 길', M, deep ? cut - 1 : 5, 36, 8.2, bold(CREAM, { lh: 1.14 }));
   ROAD.forEach(([d, t], i) => { const y = cut + row * i, e = s.text(d, left + 5, y, 50, date, bold(EMBER)); s.text(t, left + 5, e + 0.4, 50, small, { color: CREAM, lh: 1.35 }); });
   return s.items;
 }
@@ -139,10 +140,10 @@ const askLooks = (z) => Object.fromEntries([['0:1', { align: 'r' }], ['0:2', { a
 function asked(a) {
   const s = sheet(a), H = s.H, lines = [['그렇다고 답한 학생', '3월', '11월'], ...ASK], who = '3월 398명, 11월 401명 응답';
   if (s.mode === 'wide') {
-    s.text('같은 질문, 다른 대답', M, 3.4, 91, 9.6, bold(INK));
+    s.text('같은 질문, 다른 대답', M, 2.6, 91, 9.6, bold(INK));
     s.cutout('glow-book', -15, H - 39.6, 50, { alt: BOOK });
-    list(s, lines, 36, 16.4, 60.4, H - 16.4 - 7.6, { cols: [35, 10.8, 14.6], size: 2.8, looks: askLooks(1.55), rows: [0.6, 1, 1, 1, 1] });
-    s.text(who, 37.4, H - 6.4, 54, 2.6, { color: '#5C544A' });
+    list(s, lines, 36, 14.4, 60.4, H - 14.4 - 6.4, { cols: [35, 10.8, 14.6], size: 2.8, looks: askLooks(1.55), rows: [0.6, 1, 1, 1, 1] });
+    s.text(who, 37.4, H - 5.6, 54, 2.6, { color: '#5C544A' });
     return s.items;
   }
   const y = s.pick(0, a > 0.9 ? 17 : 21, 34), size = s.pick(0, 3.4, 4), w = s.pick(0, a > 0.9 ? 52 : 74, 92), h = s.pick(0, a > 0.9 ? 49 : 62, 78);
@@ -154,10 +155,10 @@ function asked(a) {
 }
 
 // ---------- 7 쓴 돈 ----------
-const PAID = { kind: 'hbar', labels: ['도우미 수당', '책', '자리와 조명', '간식과 행사'], series: [{ name: '쓴 돈', values: [620, 410, 280, 170] }], palette: 'mono', unit: '만 원', color: INK };
+const PAID = { kind: 'hbar', labels: ['도우미 수당', '책', '자리와 조명', '간식과 행사'], series: [{ name: '쓴 돈', values: [620, 410, 280, 170] }], colors: [FIRE], unit: '만 원', color: INK };
 function money(a) {
   const s = sheet(a), H = s.H, cut = s.pick(24.6 + (H - 56.25) * 0.4, H * 0.32, H * 0.34), size = 17.8;
-  s.photo('glow-cover', 0, 0, 100, cut, { at: [0.35, 0.28], zoom: 1.42, alt: LIGHT });
+  s.photo('glow-cover', -0.5, -0.5, 101, cut + 0.5, { at: [0.35, 0.28], zoom: 1.42, alt: LIGHT });
   s.text('1,480만 원', M - 1.2, cut - 21, 94, size, bold(CREAM, { lh: 1.05 }));
   if (s.mode === 'wide') {
     s.chart(M - 1.4, cut + 2.4, 57, H - cut - 4.4, PAID);
@@ -176,16 +177,16 @@ function money(a) {
 const NEXT = [['여는 날', '화, 수, 목\n사흘로 늘립니다'], ['3학년 자리', '시험 2주 전부터\n20석을 따로 둡니다'], ['예산', '1,480만 원에서\n1,700만 원으로']];
 function next(a) {
   const s = sheet(a), H = s.H;
-  s.photo('glow-noon', 0, s.mode === 'wide' ? 0 : -H * 0.16, 100, H, { alt: '위에서 내려오는 살구빛과 주황빛' });
+  s.photo('glow-noon', 0, s.mode === 'wide' ? -0.3 : -H * 0.16, 100, s.mode === 'wide' ? H + 0.6 : H, { alt: '위에서 내려오는 살구빛과 주황빛' });
   if (s.mode === 'wide') {
-    s.text('내년에는 일주일에', M, 4.4, 60, 4.6, bold(NIGHT));
-    s.text('하루 더', M - 1.8, 6.8 + (H - 56.25) * 0.45, 97, 28.6, bold(NIGHT, { lh: 1.05, fit: false }));
+    s.text('내년에는 일주일에', M, 3.6, 60, 4.6, bold(NIGHT));
+    s.text('하루 더', M - 1.8, 7.7 + (H - 56.25) * 0.45, 97, 27.8, bold(NIGHT, { lh: 1.05, fit: false }));
     NEXT.forEach(([h, t], i) => { const x = M + i * 31.4, e = s.text(h, x, H - 15, 28, 3.6, bold(CREAM)); s.text(t, x, e + 0.6, 29, 2.8, { color: CREAM, lh: 1.35 }); });
     return s.items;
   }
   const y = s.pick(0, 5, 14), size = s.pick(0, 5.4, 6.4), row = s.pick(0, a > 0.9 ? 12 : 15, 20), small = s.pick(0, a > 0.9 ? 3.3 : 3.8, 4.4);
   const e = s.text('내년에는 일주일에', M, y, 80, size, bold(NIGHT));
-  s.text('하루 더', M - 1.6, e, 97, 27.8, bold(NIGHT, { lh: 1.05, fit: false }));
+  s.text('하루 더', M - 1.6, e + 1.2, 97, 27.8, bold(NIGHT, { lh: 1.05, fit: false }));
   NEXT.forEach(([h, t], i) => { const at = H - s.pick(0, 3, 10) - row * (3 - i); s.text(h, M, at, 34, small + 1.6, bold(CREAM)); s.text(t, 42, at, 54, small, { color: CREAM, lh: 1.35 }); });
   return s.items;
 }

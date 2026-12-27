@@ -59,7 +59,7 @@ test('a template without words to replace is left alone', () => {
 
 test('the editor moves the title when a template replaces a decorated page, and says so', () => {
   const editor = readFileSync(new URL('../src/editor.js', import.meta.url), 'utf8');
-  assert.match(editor, /const carried = carryTitle\(items\(\), layoutItems\(id\)\);[\s\S]{0,700}?card\.items = \[\.\.\.photos, \.\.\.carried\.items/);
+  assert.match(editor, /const carried = carryTitle\(items\(\), layoutItems\(id\)\);[\s\S]{0,900}?fillPhotos\(photos, carried\.items\);[\s\S]{0,700}?card\.items = underLayout\(placed\.photos, placed\.items/);
   assert.match(editor, /carried\.title \? ' 쓴 제목은 옮겨 두었어요\.' : ''/);
   assert.match(editor, /carryTitle\(items\(\), layoutItems\(armed\)\)\.title \? '쓴 제목과 ' : ''/);
 });

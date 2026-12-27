@@ -105,11 +105,13 @@ vec2 map(vec3 p){ p.xz*=rot(-.38); p.yz*=rot(.12); p.xy*=rot(.1); vec3 c=p.xzy; 
  d=U(d,vec2(length(vec2(length(p.xy-vec2(0,2.2))-.75,p.z))-.07+max(0.,1.75-p.y)*2.,0.)); return d; }
 ${paints([PALE, RED, TEAL])}`;
 
-// 비스듬히 선 육각 연필
-const pencil = `${U}
-vec2 map(vec3 p){ p.xy*=rot(TILT); p.xz*=rot(.35); float y=p.y,rho=length(p.xz); vec2 h=abs(p.xz); float hex=max(h.x*.866+h.y*.5,h.y)-.5; float cone=(rho-(y+3.1)*.40)*.92; float b=smax(max(hex,-y-3.4),max(cone,y-2.3),.02); vec2 d=vec2(b,cone>hex-.012?(y<-2.72?3.:0.):1.);
- d=U(d,vec2(sdCyl(p-vec3(0,2.62,0),.53,.36,.03),2.)); for(int i=0;i<3;i++)d=U(d,vec2(length(vec2(rho-.54,y-2.42-.2*float(i)))-.045,2.)); d=U(d,vec2(sdCyl(p-vec3(0,3.3,0),.5,.42,.14),4.)); return d; }
-${paints([PALE, RED, PALE, DARK, RED])}`;
+// 길이가 저마다 다른 육각 연필 여섯 자루가 아래에서 솟는다. 왼쪽이 짧고 오른쪽이 길다
+const pencils = `${U}
+vec2 one(vec3 p,float body,float turn){ p.xz*=rot(turn); float y=-p.y,rho=length(p.xz); vec2 h=abs(p.xz); float hex=max(h.x*.866+h.y*.5,h.y)-.5; float cone=(rho-(y+1.18)*.40)*.92; float b=smax(hex,cone,.02); return vec2(b,cone>hex-.012?(y<-.78?body:0.):body); }
+vec2 map(vec3 p){ vec2 d=vec2(1e3,0.);
+ for(int i=0;i<6;i++){ float f=float(i); vec3 q=p-vec3(-2.95+1.18*f,i==0?-1.55:i==1?-.35:i==2?.05:i==3?1.15:i==4?1.6:2.75,mod(f,2.)*-.35); q.xy*=rot(i==0?.05:i==1?-.045:i==2?.03:i==3?-.03:i==4?.04:-.035); d=U(d,one(q,mod(f,2.)+1.,.2+f*.37)); }
+ return d; }
+${paints([PALE, TEAL, RED])}`;
 
 const flat = { film: 0, exposure: 1, spp: 400, far: 24, step: 0.8 };
 export default {
@@ -119,7 +121,7 @@ export default {
   'duo-ball': { ...flat, w: 1000, h: 1125, cam: [0, 2.6, 9], at: [0, 0, 0], fov: 33, quality: 0.6, glsl: ball + lamp('-.6,.8,.5'), post: press({ wide: 1000 }) },
   'duo-pot': { ...flat, w: 1000, h: 1125, cam: [0, 2.6, 10], at: [0, 1.2, 0], fov: 32, quality: 0.6, step: 0.7, glsl: pot + lamp('-.6,.8,.6'), post: press({ wide: 1000 }) },
   'duo-clock': { ...flat, w: 1100, h: 1200, cut: true, cam: [0, .3, 12], at: [0, .42, 0], fov: 27, quality: 0.6, step: 0.7, glsl: clock + lamp('-.6,.8,.6'), post: press({ wide: 1100 }) },
-  'duo-pencil': { ...flat, w: 900, h: 1200, cut: true, cam: [0, 0, 14], at: [0, 0, 0], fov: 29.5, quality: 0.6, glsl: pencil.replace('TILT', '-.5') + lamp('-.8,.6,.5'), post: press({ wide: 1000 }) },
+  'duo-pencils': { ...flat, w: 1100, h: 1200, cut: true, cam: [0, 0, 16], at: [0, -.1, 0], fov: 29, quality: 0.6, glsl: pencils + lamp('-.8,.6,.5'), post: press({ wide: 1100 }) },
   'duo-point': { ...flat, w: 1200, h: 660, cut: true, cam: [0, 0, 10], at: [0.4, 0, 0], fov: 20, quality: 0.6, glsl: point.replace('PZ', '.06').replace('PY', '.2') + lamp('-.55,.85,.12', 9, 0.22), post: press() },
   'duo-hands': { ...flat, w: 1600, h: 800, cut: true, cam: [0, 0, 12], at: [0, -0.1, 0], fov: 22.5, quality: 0.6, glsl: hands + lamp('-.9,.55,.2', 9, 0.22), post: press({ wide: 1600, line: 10, dot: 11 }) },
 };
