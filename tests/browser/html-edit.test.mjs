@@ -149,6 +149,7 @@ window.onbatangPresentation={getState:()=>({index:at,total:3}),go:i=>{at=i;draw(
     await go(2); assert.equal(await words(frame, '#t'), '셋째 제목'); await go(0); assert.equal(await words(frame, '#t'), '내가 고친 제목'); assert.ok(await frame.locator('#t').evaluate(n => n.getBoundingClientRect().left) > 200);
   };
   const step = frame => async i => { await frame.evaluate(n => window.onbatangPresentation.go(n), i); await page.waitForTimeout(80); };
+  assert.equal(await page.locator('.cv-hx-panel select[aria-label="글꼴"]').count(), 1, '고친 뒤에도 글꼴과 크기를 바꿀 수 있다');
   await check(doc, step(doc));
   const shown = await alone(context, await save(page)), broken = []; shown.on('pageerror', e => broken.push(String(e)));
   assert.equal(await words(shown, '#t'), '내가 고친 제목'); await check(shown, step(shown));

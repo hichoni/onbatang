@@ -116,7 +116,7 @@ function runtime(player, channel) {
     const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true });
     x.fillStyle = '#000'; x.fillStyle = color; x.fillRect(0, 0, 1, 1); return '#' + [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
   };
-  const hasText = (n) => !!n.textContent.trim() && !['script', 'style', 'svg'].includes(n.localName) && (isSvg(n) ? ['text', 'tspan'].includes(n.localName) : [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) || [...n.querySelectorAll('*')].every((c) => /^inline|^contents$/.test(getComputedStyle(c).display) || c.localName === 'br'));
+  const hasText = (n) => !!n.textContent.trim() && !['script', 'style', 'svg'].includes(n.localName) && (isSvg(n) ? ['text', 'tspan'].includes(n.localName) : [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) || [...n.querySelectorAll('*')].every((c) => /^inline|^contents$|^none$/.test(getComputedStyle(c).display) || c.localName === 'br'));
   const rowsOf = (node) => (node.localName === 'text' ? [...node.children].filter((c) => c.localName === 'tspan') : []);
   function info(node = selected) {
     const s = getComputedStyle(node), trail = [];
