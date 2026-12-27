@@ -109,7 +109,8 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const color = (label, value, set, none) => field(label, el('span', { class: 'cv-hx-color' }, el('input', { type: 'color', value: value || '#ffffff', 'aria-label': label, onInput: (e) => set(e.target.value) }), none ? el('button', { type: 'button', class: 'btn btn-ghost', onClick: none, text: '없음' }) : null));
   const toggle = (text, on, set) => el('button', { type: 'button', class: 'btn', 'aria-pressed': String(!!on), onClick: () => set(!on), text });
   const group = (title, ...body) => el('div', { class: 'cv-hx-group' }, title ? el('h3', { text: title }) : null, ...body);
-  const describe = (e) => (e.id === 'root' ? '전체 색' : e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
+  const drawn = (e) => /^(img|image)\|/.test(e.sig || '');      // 그림의 sig 는 글이 아니라 주소의 끝이라 보여 주지 않는다
+  const describe = (e) => (e.id === 'root' ? '전체 색' : e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
 
   function details() {
     const i = info, css = edits.find((e) => e.id === i.id)?.css || {}, out = [];

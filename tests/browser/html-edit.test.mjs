@@ -22,14 +22,15 @@ import {startMinican} from '/app/app.js';import {setStorageName,listDesigns} fro
 setStorageName('html-edit');try{for(const k of ['onbatang-tour-seen-v1:home','onbatang-tour-seen-v1:editor','onbatang-tour-seen-v1:news-0.45'])localStorage.setItem(k,'1');}catch{}
 window.records=listDesigns;await startMinican({storage:'html-edit'});window.ready=true;</script>`;
 
-async function setup(t, source = deck, viewport = {width: 1440, height: 860}) {
+/** 온바탕 첫 화면까지 연다. */
+async function start(t, viewport = {width: 1440, height: 860}) {
   const server = createServer(async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
       if (path === '/fixture.html') { res.setHeader('Content-Type', 'text/html'); return res.end(fixture); }
       const f = resolve(root, '.' + decodeURIComponent(path));
       if (!f.startsWith(root + sep)) throw Error('path');
-      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png'})[extname(f)] || 'application/octet-stream');
+      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp'})[extname(f)] || 'application/octet-stream');
       res.end(await readFile(f));
     } catch { res.writeHead(404); res.end(); }
   });
@@ -43,13 +44,21 @@ async function setup(t, source = deck, viewport = {width: 1440, height: 860}) {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/fixture.html`);
   await page.waitForFunction(() => window.ready);
-  await page.locator('[data-html-edit-input]').setInputFiles({name: '시험 발표.html', mimeType: 'text/html', buffer: Buffer.from(source)});
+  return {page, context, errors};
+}
+/** 고치는 화면이 열리기를 기다려 그 안을 다루는 것들을 돌려준다. */
+async function opened(page) {
   await page.locator('.cv-hx').waitFor();
   await page.locator('.cv-hx-wait').waitFor({state: 'hidden'});
   const doc = page.frames().find(f => f !== page.mainFrame());
-  const at = async (selector, frame = doc) => { const b = await page.locator('.cv-hx-frame').boundingBox(), k = b.width / 1920, r = await frame.evaluate(s => { const v = document.querySelector(s).getBoundingClientRect(); return {x: v.left, y: v.top, w: v.width, h: v.height}; }, selector); return {x: b.x + r.x * k, y: b.y + r.y * k, w: r.w * k, h: r.h * k, k}; };
+  const at = async (selector, frame = doc) => { const b = await page.locator('.cv-hx-frame').boundingBox(), k = b.width / await frame.evaluate(() => innerWidth), r = await frame.evaluate(s => { const v = document.querySelector(s).getBoundingClientRect(); return {x: v.left, y: v.top, w: v.width, h: v.height}; }, selector); return {x: b.x + r.x * k, y: b.y + r.y * k, w: r.w * k, h: r.h * k, k}; };
   const press = async selector => { const r = await at(selector); await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); await page.waitForTimeout(60); };
-  return {page, doc, at, press, errors, context};
+  return {doc, at, press};
+}
+async function setup(t, source = deck, viewport) {
+  const {page, context, errors} = await start(t, viewport);
+  await page.locator('[data-html-edit-input]').setInputFiles({name: '시험 발표.html', mimeType: 'text/html', buffer: Buffer.from(source)});
+  return {page, context, errors, ...await opened(page)};
 }
 const alone = async (context, html) => { const page = await context.newPage(); await page.setViewportSize({width: 1920, height: 1080}); await page.setContent(html); await page.waitForTimeout(150); return page; };
 const stored = page => page.evaluate(async () => (await window.records()).map(r => r.slides[0].web.html));
@@ -236,4 +245,101 @@ test('망가진 고친 목록과 발표가 보낸 거짓 신호에도 멈추지 
   const {page, doc, at, errors} = await setup(t, evil); await page.waitForTimeout(500);
   assert.equal((await stored(page)).length, 0); await retype(page, at, '#t', '고친 제목', 0.03); assert.equal(await words(doc, '#t'), '고친 제목');
   await save(page); assert.equal((await stored(page)).length, 1); assert.deepEqual(errors, []);
+});
+
+// ---------- 예시 발표 ----------
+const SAMPLES = [['spring-walk', '봄 숲 산책', 6], ['class-numbers', '숫자로 본 우리 반', 6], ['class-page', '우리 반 안내', 0]];
+const pick = async (page, id) => { await page.locator('[data-home-menu="import"] > summary').click(); await page.locator('[data-html-edit-open]').click(); await page.locator('.cv-hx-pick').waitFor(); if (id) await page.locator(`[data-html-sample="${id}"]`).click(); };
+/** 창 안의 것이 화면 밖으로 나가거나 창에서 삐져나온 것들 */
+const spill = page => page.evaluate(() => { const p = document.querySelector('.modal-panel'), b = p.getBoundingClientRect(), out = []; if (p.scrollWidth > p.clientWidth + 1) out.push('창 안이 가로로 넘친다'); if (b.left < 0 || b.right > innerWidth) out.push('창이 화면보다 넓다'); if (b.top < 0 || b.bottom > innerHeight) out.push('창이 화면보다 길다'); if (document.documentElement.scrollWidth > innerWidth) out.push('뒤 화면이 가로로 넘친다'); for (const n of p.querySelectorAll('.cv-hx-pick *')) { const r = n.getBoundingClientRect(); if (r.left < b.left - 1 || r.right > b.right + 1) out.push(n.className || n.localName); } return out; });
+const root0 = page => page.locator('.cv-hx-panel [aria-label^="전체 색 "]');
+/** 아무것도 고르지 않은 상태로 돌아간다. */
+const nothing = async page => { await page.locator('.cv-hx-frame').focus(); for (let i = 0; i < 3 && !await root0(page).count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(80); } };
+const png = (page, color) => page.evaluate(c => { const v = Object.assign(document.createElement('canvas'), {width: 90, height: 60}), x = v.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 90, 60); return v.toDataURL('image/png').split(',')[1]; }, color).then(v => Buffer.from(v, 'base64'));
+const swap = async page => { const buffer = await png(page, '#3aa0a8'), [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', {name: '그림 바꾸기'}).click()]); await chooser.setFiles({name: '우리 반.png', mimeType: 'image/png', buffer}); await page.waitForTimeout(300); };
+const leave = async page => { await page.getByRole('button', {name: '나가기'}).click(); await page.locator('.cv-hx').waitFor({state: 'detached'}); };
+
+test('고르는 창에 예시 셋과 내 파일 고르기가 보이고, 좁은 화면에서도 넘치지 않는다', options, async t => {
+  const {page, errors} = await start(t);
+  for (const size of [{width: 1440, height: 860}, {width: 768, height: 1024}, {width: 390, height: 844}, {width: 844, height: 390}]) {
+    await page.setViewportSize(size); await pick(page);
+    assert.deepEqual(await page.locator('[data-html-sample] b').allTextContents(), SAMPLES.map(s => s[1]));
+    await page.locator('[data-html-own]').scrollIntoViewIfNeeded(); assert.ok(await page.getByRole('button', {name: '내 HTML 파일 고르기'}).isVisible());
+    for (const image of await page.locator('[data-html-sample] img').all()) { await image.scrollIntoViewIfNeeded(); await page.waitForFunction(n => n.complete && n.naturalWidth === 640 && n.naturalHeight === 360, await image.elementHandle()); }
+    assert.deepEqual(await spill(page), [], JSON.stringify(size));
+    await page.getByRole('button', {name: '닫기'}).click(); assert.equal(await page.locator('.cv-hx-pick').count(), 0);
+  }
+  // 내 파일을 고르면 지금까지처럼 그 파일이 열린다
+  await page.setViewportSize({width: 1440, height: 860}); await pick(page);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-html-own]').click()]);
+  await chooser.setFiles({name: '내 발표.html', mimeType: 'text/html', buffer: Buffer.from(deck)});
+  const {doc} = await opened(page); assert.equal(await words(doc, '#title'), '처음 제목'); assert.equal(await page.locator('.cv-hx-tries').count(), 0, '내 파일에는 예시 안내가 없다'); assert.deepEqual(errors, []);
+});
+
+test('세 예시가 모두 열리고, 해 볼 것이 적혀 있으며, 온바탕 글꼴로 보인다', options, async t => {
+  const {page, errors} = await start(t), outside = []; page.on('request', r => { if (!/^(http:\/\/127\.0\.0\.1|data:|blob:|about:)/.test(r.url())) outside.push(r.url()); });
+  for (const [id, name, total] of SAMPLES) {
+    await pick(page, id); const {doc} = await opened(page);
+    assert.equal(await page.locator('.cv-hx-name').textContent(), `${name}.html`); assert.equal(await page.locator('.modal-panel').count(), 0);
+    assert.equal(await page.getByRole('heading', {name: '이렇게 해 보세요'}).count(), 1); assert.equal(await page.locator('.cv-hx-tries li').count(), 3);
+    assert.equal(await page.locator('.cv-hx-page').textContent(), total ? `1 / ${total}` : ''); assert.ok(await root0(page).count() >= 5, '전체 색을 바꿀 수 있다');
+    assert.ok(await doc.evaluate(async () => { await document.fonts.ready; const all = [...document.fonts].map(f => [f.family.replace(/"/g, ''), f.status]); return all.length === 2 && all.every(f => f[0].startsWith('Onbatang HTML ') && f[1] === 'loaded'); }), '글꼴이 채워진다');
+    if (total) { for (let i = 1; i < total; i++) await page.getByRole('button', {name: '다음 장'}).click(); await page.waitForFunction(t => document.querySelector('.cv-hx-page').textContent === t, `${total} / ${total}`); }
+    else assert.ok(await doc.evaluate(() => document.documentElement.scrollHeight > innerHeight * 3 && document.documentElement.scrollWidth <= innerWidth));
+    await leave(page);
+  }
+  assert.deepEqual([errors, outside, (await stored(page)).length], [[], [], 0]);
+});
+
+test('봄 숲 산책: 글과 그림과 색을 고치고, 저장한 HTML 을 다시 열어도 그대로다', options, async t => {
+  const {page, context, errors} = await start(t); await pick(page, 'spring-walk'); const {doc, at, press} = await opened(page); await page.waitForTimeout(1500);
+  await retype(page, at, '#cover h1', '가을 숲 산책'); assert.equal(await words(doc, '#cover h1'), '가을 숲 산책');
+  // 앞에 선 나무는 화면을 덮는 투명한 그림이다. 비치는 곳을 누르면 뒤의 글이, 나무를 누르면 그림이 골라진다
+  const near = await at('#cover .near'), tree = [near.x + near.w * 0.94, near.y + near.h * 0.72];
+  await page.mouse.click(...tree); await page.waitForTimeout(80); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '그림'); await drag(page, tree, [0, 40]);
+  const lower = await at('#cover .near'); assert.ok(Math.abs(lower.y - near.y - 40) < 8, `${lower.y - near.y}`);
+  await nothing(page); await page.locator('[aria-label="전체 색 blossom"]').fill('#a8cfe0');
+  const next = async n => { for (let i = 0; i < n; i++) { await page.getByRole('button', {name: '다음 장'}).click(); await page.waitForTimeout(150); } await page.waitForTimeout(1300); };
+  // 바꾸고 옮긴 그림: 저장하면 주소가 달라지지만 옮긴 자리는 남아야 한다
+  await next(3); await press('#find .cone'); await swap(page); const cone = await at('#find .cone'); await drag(page, [cone.x + cone.w / 2, cone.y + cone.h / 2], [0, -60]); const raised = await at('#find .cone'); assert.ok(raised.y < cone.y - 50);
+  await next(1); await press('#bag img'); await swap(page);
+  const look = async f => { await f.evaluate(() => window.onbatangPresentation.go(0)); await page.waitForTimeout(1500);
+    const v = await f.evaluate(() => { const s = document.getElementById('stage').getBoundingClientRect(), n = document.querySelector('#cover .near').getBoundingClientRect(); return {title: document.querySelector('#cover h1').innerText, tree: (n.top - s.top) / s.height, slow: getComputedStyle(document.getElementById('slow')).backgroundColor}; });
+    await f.evaluate(() => window.onbatangPresentation.go(3)); await page.waitForTimeout(1500); v.cone = await f.evaluate(() => { const s = document.getElementById('stage').getBoundingClientRect(), n = document.querySelector('#find .cone'); return [n.src.slice(0, 15), Math.round((n.getBoundingClientRect().top - s.top) / s.height * 50) / 50]; });
+    await f.evaluate(() => window.onbatangPresentation.go(4)); await page.waitForTimeout(700);
+    return {...v, tree: Math.round(v.tree * 100) / 100, picture: await f.evaluate(() => document.querySelector('#bag img').src.slice(0, 15)), other: await f.evaluate(() => document.querySelector('#slow img').src.slice(0, 15))}; };
+  const want = {title: '가을 숲 산책', tree: Math.round((lower.y - near.y) / near.h * 100) / 100, slow: 'rgb(168, 207, 224)', cone: ['data:image/png;', Math.round((raised.y - near.y) / near.h * 50) / 50], picture: 'data:image/png;', other: 'data:image/webp'};
+  const html = await save(page); assert.ok(html.length < 12e6);
+  const shown = await alone(context, html), broken = []; shown.on('pageerror', e => broken.push(String(e)));
+  assert.deepEqual(await look(shown), want);
+  await shown.setViewportSize({width: 1280, height: 720}); assert.deepEqual(await look(shown), want, '작은 화면에서도 자리의 비율이 같다'); await shown.close();
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '봄 숲 산책.html', mimeType: 'text/html', buffer: Buffer.from(html)});
+  const again = await opened(page); assert.deepEqual(await page.locator('.cv-hx-list li span').allTextContents(), ['그림', '전체 색', '그림', '글: 가을 숲 산책'], '그림을 바꾸기만 한 것은 원본에 바로 적혀 목록에 없다'); await page.waitForTimeout(400); assert.deepEqual(await look(again.doc), want); assert.deepEqual([errors, broken], [[], []]);
+});
+
+test('숫자로 본 우리 반: 벡터 글과 도형, 스크립트가 세는 숫자, 표를 고친 것이 장을 넘겨도 저장해도 남는다', options, async t => {
+  const {page, context, errors} = await start(t); await pick(page, 'class-numbers'); const {doc, at, press} = await opened(page); await page.waitForTimeout(1000);
+  const go = async (name, wait = 1900) => { await page.getByRole('button', {name}).click(); await page.waitForTimeout(wait); }, fill = (f, s) => f.locator(s).first().evaluate(n => getComputedStyle(n).fill);
+  const title = await at('#cover svg text:nth-of-type(3)'); await page.mouse.click(title.x + title.w * 0.12, title.y + title.h / 2); await page.waitForTimeout(80); await page.locator('textarea[aria-label="글 내용"]').fill('그림으로 본');
+  await go('다음 장'); await press('#way circle'); await page.locator('input[aria-label="채우기"]').fill('#2a9d5c');
+  await go('다음 장'); await press('#bars rect:nth-of-type(2)'); await page.locator('input[aria-label="채우기"]').fill('#f4c04a'); const sum = await at('#total'); await page.mouse.click(sum.x + sum.w * 0.2, sum.y + sum.h / 2); await page.waitForTimeout(80); await page.locator('textarea[aria-label="글 내용"]').fill('400');
+  await go('다음 장', 900); await go('이전 장'); assert.equal(await doc.locator('#total').textContent(), '400', '다시 와도 숫자가 처음으로 돌아가지 않는다');
+  await go('다음 장', 300); await go('다음 장', 900); await retype(page, at, '#top tbody tr:nth-child(1) td:nth-child(2)', '축구', 0.2);
+  const look = async f => { const v = {title: await f.locator('#cover svg text').nth(2).textContent(), ball: await fill(f, '#way circle')}; await f.evaluate(() => window.onbatangPresentation.go(2)); await page.waitForTimeout(2200); Object.assign(v, {total: await f.locator('#total').textContent(), bar: await fill(f, '#bars rect:nth-of-type(2)'), last: await f.locator('#bars text').last().textContent()}); await f.evaluate(() => window.onbatangPresentation.go(4)); await page.waitForTimeout(300); return {...v, row: await f.locator('#top tbody tr').first().locator('td').allTextContents()}; };
+  const want = {title: '그림으로 본', ball: 'rgb(42, 157, 92)', total: '400', bar: 'rgb(244, 192, 74)', last: '7월', row: ['좋아하는 과목', '축구', '9명', '미술', '6명']};
+  const html = await save(page), shown = await alone(context, html); assert.deepEqual(await look(shown), want); await shown.close();
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '숫자.html', mimeType: 'text/html', buffer: Buffer.from(html)});
+  const again = await opened(page); await page.waitForTimeout(400); assert.deepEqual(await look(again.doc), want); assert.deepEqual(errors, []);
+});
+
+test('우리 반 안내: 내려가며 글과 사진을 바꾸고 칸을 지운 것이 저장한 뒤 휴대폰 너비에서도 그대로다', options, async t => {
+  const {page, context, errors} = await start(t); await pick(page, 'class-page'); const {doc, at, press} = await opened(page), to = async s => { await doc.evaluate(s => document.querySelector(s).scrollIntoView({block: 'center', behavior: 'instant'}), s); await page.waitForTimeout(250); };
+  await retype(page, at, '.hero h1', '4학년 2반', 0.3); assert.equal((await words(doc, '.hero h1')).trim(), '4학년 2반');
+  await to('.photos .b img'); await press('.photos .b img'); await swap(page);
+  await to('.dates li:nth-child(5)'); const row = await at('.dates li:nth-child(5)'); await page.mouse.click(row.x + row.w * 0.98, row.y + 6); await page.waitForTimeout(80); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '목록 줄'); await page.keyboard.press('Delete'); await page.waitForTimeout(100);
+  const look = f => f.evaluate(() => ({title: document.querySelector('.hero h1').innerText.trim(), photo: document.querySelector('.photos .b img').src.slice(0, 15), other: document.querySelector('.photos .a img').src.slice(0, 15), rows: [...document.querySelectorAll('.dates li')].filter(n => n.offsetHeight).length, wide: document.documentElement.scrollWidth > innerWidth}));
+  const want = {title: '4학년 2반', photo: 'data:image/png;', other: 'data:image/webp', rows: 4, wide: false};
+  const html = await save(page), shown = await alone(context, html); for (const size of [{width: 1920, height: 1080}, {width: 390, height: 844}]) { await shown.setViewportSize(size); await shown.waitForTimeout(150); assert.deepEqual(await look(shown), want, JSON.stringify(size)); } await shown.close();
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '안내.html', mimeType: 'text/html', buffer: Buffer.from(html)});
+  const again = await opened(page); await page.waitForTimeout(300); assert.deepEqual(await look(again.doc), want); assert.deepEqual(errors, []);
 });
