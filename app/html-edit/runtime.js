@@ -2,7 +2,7 @@
 // 고친 것은 바깥(index.js)에 알리기만 하고, 바깥이 정한 목록(apply)을 player.js 가 입힌다. 문서 안에 글자로 들어가므로 바깥 것을 쓰지 않는다.
 import { installEdits } from './player.js';
 
-function runtime(player, channel) {
+function htmlEditRuntime(player, channel) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
   const metas = new Map();
   post('hello');
@@ -479,4 +479,4 @@ function runtime(player, channel) {
 }
 
 /** 고치는 화면의 문서 앞에 넣는 스크립트 */
-export const runtimeScript = (channel, edits) => `<script>(${runtime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)});</script>`;
+export const runtimeScript = (channel, edits) => `<script>(${htmlEditRuntime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)});</script>`;

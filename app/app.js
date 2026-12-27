@@ -3,6 +3,9 @@
 // 들여 쓰는 곳은 startMinican({ fonts, titleFont, storage, onView, brand, sync })로 시작한다(index.html 이 그 예다).
 // 화면의 짜임: 첫 화면(소개·새로 만들기 + 템플릿 + 내 그림), 편집 화면(상단 문서·도구, 그 아래 고른 조각의 속성 줄, 가운데 캔버스, 맨 아래 장 목록).
 //             편집 화면은 창을 채우고, 좁은 화면에서는 장 목록·속성·삽입 칸을 필요할 때 연다(app.css).
+// HTML 고치기는 처음부터 함께 묶는다: 따로 부르면 함께 쓰는 모듈까지 잘게 갈라져 처음 받는 파일이 늘어난다(tests/browser/bundle-app)
+import {openHtmlSource, loadHtmlSample} from './html-edit/samples.js';
+import {openHtmlEdit} from './html-edit/index.js';
 import { el, toast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
 import { onbatangLoading,deferredOnbatangLoading } from './loading.js';
@@ -1496,7 +1499,6 @@ async function openHtmlFreeEditor(O) {
   O.htmlEditing = true; O.htmlWorkspace.pause();
   const done = () => { O.htmlEditing = false; syncHtmlWorkspace(O); };
   try {
-    const { openHtmlEdit } = await import('./html-edit/index.js');
     openHtmlEdit({ html: source, filename: design.web.filename, onClose: done, save: html => {
       const current = O.editor.getDesign();
       if (O.closed || O.leaving || O.recoveryRequired || current.id !== design.id || current.web?.html !== source) throw Error('자료가 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
@@ -5309,7 +5311,7 @@ function htmlEditButton(loading) {
     importingHtml = true; button.disabled = true;
     const namespace = storageName();
     try {
-      const [{readHtmlFile}, {openHtmlEdit}, file] = await Promise.all([import('./html-import.js'), import('./html-edit/index.js'), read()]);
+      const [{readHtmlFile}, file] = await Promise.all([import('./html-import.js'), read()]);
       let record = await readHtmlFile(file), stored = false;
       if (S.open || moving) { importingHtml = false; return; }
       openHtmlEdit({html: record.slides[0].web.html, filename: record.slides[0].web.filename, tries, onClose: () => { importingHtml = false; render(); }, save: async html => {
@@ -5329,7 +5331,6 @@ function htmlEditButton(loading) {
   }});
   const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: async () => {
     try {
-      const {openHtmlSource, loadHtmlSample} = await import('./html-edit/samples.js');
       openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id), sample.tries); }});
     } catch (error) { console.warn(error); input.click(); }
   }}, ...face('pencil', 'HTML 고치기 (시험판)'));
