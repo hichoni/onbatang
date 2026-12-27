@@ -272,7 +272,7 @@ test('a mixed-version session does not download the drawing again and again, and
 
 test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다: 그 칸을 모르는 사람이 보낸 지우기는 넘긴다', async () => {
   const b = bus(), start = deck();
-  start.slides[0].items.push({ id: 'chart0000001', t: 'chart', x: 50, y: 50, w: 60, h: 40, kind: 'bar', labels: ['가'], series: [{ name: '수', values: [1] }], big: true });
+  start.slides[0].items.push({ id: 'chart0000001', t: 'chart', x: 50, y: 50, w: 60, h: 40, kind: 'bar', labels: ['가'], series: [{ name: '수', values: [1] }], big: true, colors: ['#d83a1e'] });
   const book = fakeDoc(start), chart = () => book.read().slides[0].items.find((it) => it.id === 'chart0000001');
   const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: book, ...fast });
   const raw = createWire(b.join(), { me: 'guest0000001' });
@@ -283,5 +283,12 @@ test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다
   send(['table', 'size3', 'bigchart'], 2, { x: 30 });
   await until(() => chart().x === 30);
   assert.equal('big' in chart(), false, 'someone who knows the setting can turn it off');
+  const recolor = (caps, n, x) => { raw.send({ k: 'hello', name: '친구', caps }); raw.send({ k: 'op', n, name: '친구', ops: [{ o: 'item', s: start.slides[0].id, i: 'chart0000001', set: { x }, unset: ['colors'] }] }); };
+  recolor(['table', 'size3', 'bigchart'], 3, 42);
+  await until(() => chart().x === 42);
+  assert.deepEqual(chart().colors, ['#d83a1e'], 'a version that does not know own colors cannot drop them');
+  recolor(['table', 'size3', 'bigchart', 'chartcolors'], 4, 44);
+  await until(() => chart().x === 44);
+  assert.equal('colors' in chart(), false);
   host.close();
 });

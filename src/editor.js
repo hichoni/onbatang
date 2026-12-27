@@ -8,7 +8,7 @@ import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './docume
 import {
   COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, newText, DEFAULT_FONT,
   cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newTable, newMath, refitMath, newPhoto, moveItem, rotateItem,
-  designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
+  designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, fillPhotos, underLayout, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
   designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, placeRange, regroup, newGroupId,
   styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, longTextLimit, roomyText, splitText, restyle, sharedLook, paperWidth, pointsOf, sizeOfPoints, smallText,
 } from './model.js';
@@ -37,6 +37,7 @@ import { TOLERANCE, colorAlpha, prepareAlpha, finishCutout, resizeMask, plainBor
 import { anchorResizedItem, resizeItemFromHandle, frameOf, setFrame, keepsRatio, handleAxes } from './resize.js';
 import { guideField, guideMarks, snapMove, snapReach, snapResize, visualBox, unionBox, shiftBox } from './guides.js';
 import {cleanPalettes,updatePalettes} from './palettes.js';
+import { clearPoint } from './alpha-hit.js';
 import { effectPicker } from './effect-picker.js';
 import { clueAnswer } from './clue-card.js';
 import { effectable, EFFECT_ASSETS } from './effect-assets.js';
@@ -2043,19 +2044,29 @@ export function createEditor({
   }
 
   // sure: 큰 창에서 "이 틀로 바꾸기"로 고른 것(이미 한 번 확인했으니 한 번 더 누르게 하지 않는다)
-  function applyLayout(id, sure = false) {
+  let layoutTurn = 0;
+  function applyLayout(id, sure = false, loadedLayout = false) {
     const layout = layoutList().find((l) => l.id === id);
     if (!layout) return;
     const barred = layoutItems(id).some((it) => it.t === 'table') && tableNote();
     if (barred) { notify(barred, 6000); return; }
     endEdit();
     stopDrag();
-    // 올려 둔 사진은 템플릿을 바꿔도 남긴다(맨 아래에 깔린 채로). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
-    const photos = items().filter((it) => it.t === 'image');
+    // 올려 둔 사진은 템플릿을 바꿔도 남긴다(underLayout). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
+    // 앞의 틀에 딸려 온 그림(deco)은 그 틀과 함께 빠진다.
+    const photos = items().filter((it) => it.t === 'image' && !it.deco);
     const had = items().length > photos.length;
     if (had && armed !== id && !sure) {
       armed = id;
       showArmed();
+      return;
+    }
+    // 그림이 있는 틀은 그림을 먼저 받는다. 받는 사이에 다른 장이나 다른 틀로 옮겨 갔으면 넣지 않는다.
+    const turn = ++layoutTurn, ready = !loadedLayout && settings().readyLayout?.(layoutItems(id));
+    if (ready) {
+      const target = card, before = JSON.stringify(card.items);
+      ready.then(() => { if (turn === layoutTurn && card === target && JSON.stringify(card.items) === before) applyLayout(id, true, true); },
+        (error) => { console.warn(error); if (turn === layoutTurn) notify('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요.', 4500); });
       return;
     }
     armed = null;
@@ -2063,10 +2074,12 @@ export function createEditor({
     const first = layoutGroups()[0]?.name;
     // 이미 쓴 제목은 새 틀의 제목 자리로 옮긴다(model.js 의 carryTitle).
     const carried = carryTitle(items(), layoutItems(id));
+    // 새 틀에 그림 자리가 있으면 내 사진이 그 자리로 들어간다(오려 낸 그림 자리는 빼고, 큰 자리부터).
+    const placed = fillPhotos(photos, carried.items);
     // 사진과 틀을 합쳐 한도를 넘으면 틀의 작은 꾸밈부터 뺀다(글 · 표 · 차트는 남긴다).
-    const over = photos.length + carried.items.length - settings().maxItems;
-    const small = over > 0 ? new Set(carried.items.filter((it) => it.t === 'shape' || it.t === 'art').sort((a, b) => a.w * a.h - b.w * b.h).slice(0, over)) : null;
-    card.items = [...photos, ...carried.items.filter((it) => !small?.has(it))].slice(0, settings().maxItems);
+    const over = placed.photos.length + placed.items.length - settings().maxItems;
+    const small = over > 0 ? new Set(placed.items.filter((it) => it.t === 'shape' || it.t === 'art').sort((a, b) => a.w * a.h - b.w * b.h).slice(0, over)) : null;
+    card.items = underLayout(placed.photos, placed.items.filter((it) => !small?.has(it))).slice(0, settings().maxItems);
     if (layout.bg) card.bg = layout.bg;
     listChanged(-1);
     // 배경이 바뀌어 묶음의 차례가 달라졌으면(그 테마가 맨 위로 온다) 칸을 맨 위부터 다시 그린다. 아니면 표시만 지운다.
@@ -2188,7 +2201,7 @@ export function createEditor({
       const old = items()[i];
       if (!old || old.t !== 'image' || old.lock) return;
       // 틀의 화면 비율(가로 ÷ 세로)과 새 사진의 비율로 가운데를 잘라 꽉 채운다. 원래 사진의 출처 표시는 새 사진에 남기지 않는다.
-      const { url, path, crop, source, assetRefs, origin, ...rest } = old;
+      const { url, path, crop, source, assetRefs, origin, deco, ...rest } = old; if (deco) delete rest.alt;
       const frame = old.w / old.h * settings().aspect, picture = 1 / (made.ratio || 1);
       const next = cleanItem({ ...rest, url: img.url, ...(img.path ? { path: img.path } : {}), ...(cleanCrop(coverCrop(picture, frame)) ? { crop: cleanCrop(coverCrop(picture, frame)) } : {}) }, { keepSpaces: true });
       if (!next) throw new Error('replace');
@@ -2472,6 +2485,7 @@ export function createEditor({
 
   // ---------- 누른 곳의 요소 ----------
   // 속을 비운 도형(테두리만)은 테두리만 눌린다. 빈 속을 누르면 그 밑에 있는 것이 눌려서, 틀 안의 글이나 사진을 바로 고르고 고칠 수 있다.
+  // 배경을 지운 그림도 같다: 투명한 곳을 누르면 그 밑의 글이 눌린다.
   // 밑에 아무것도 없으면 빈 도형이 눌린다(틀만 있을 때에는 속을 잡고 끌 수 있다). 손가락은 넉넉하게(slack) 본다.
   function itemAt(x, y, touch = false) {
     const stack = [];
@@ -2482,9 +2496,19 @@ export function createEditor({
     const solid = stack.find((node) => !inHole(node, x, y, touch ? 12 : 5));
     return nodes.indexOf(solid || stack[0]);
   }
+  // 그 점이 그림의 투명한 곳인가. 기울기와 뒤집기를 풀어 그림 안의 자리로 바꾼다.
+  function clearAt(node, it, x, y, slack) {
+    const img = node.tagName === 'IMG' ? node : node.querySelector('img');
+    if (!img) return false;
+    const box = node.getBoundingClientRect(), rad = -it.rot * Math.PI / 180;
+    const dx = x - (box.left + box.width / 2), dy = y - (box.top + box.height / 2);
+    const at = { x: (dx * Math.cos(rad) - dy * Math.sin(rad)) * (it.fx ? -1 : 1), y: (dx * Math.sin(rad) + dy * Math.cos(rad)) * (it.fy ? -1 : 1) };
+    return clearPoint(img, at, { w: node.offsetWidth, h: node.offsetHeight }, slack, it.crop);
+  }
   // 그 점이 빈 도형의 "속"인가(테두리에서 slack 보다 멀리 떨어진 안쪽).
   function inHole(node, x, y, slack) {
     const it = items()[nodes.indexOf(node)];
+    if (it?.t === 'image') return clearAt(node, it, x, y, slack);
     if (!it || it.t !== 'shape' || !it.hollow) return false;
     if (node.querySelector('svg')) {
       // SVG 도형: 속을 비우면 획(테두리)만 눌리므로, 그 점과 둘레의 몇 점 가운데 하나라도 이 도형의 획에 닿으면 테두리다.
@@ -5837,6 +5861,7 @@ export function createEditor({
     /** 편집기를 치운다(열린 메뉴와 지켜보던 것들을 정리한다). 화면 조각은 프로젝트가 떼어 낸다. */
     destroy: () => {
       closePicker?.();
+      layoutTurn += 1;
       galleryObserver?.disconnect();
       setSelectionSurface(null);
       dismissCrop();

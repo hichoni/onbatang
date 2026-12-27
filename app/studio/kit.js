@@ -2,6 +2,8 @@
 //
 // 자리와 크기는 모두 장의 너비를 100 으로 본 값이다(왼쪽 위가 0, 0. 세로는 0 ~ H). 편집기가 받는 값으로 바꾸는 일은 여기에서 한다.
 // 글은 칸(w)을 넘지 않게 크기를 알아서 줄이고, 줄 수는 글의 줄바꿈으로 정한다. 그래서 글마다 어디에서 끝나는지(돌려주는 값)를 믿고 다음 것을 놓을 수 있다.
+import { hasPlate, plateRatio, plateUrl } from '../plates/index.js';
+
 export const SERIF = 'gowun-batang';     // 단정한 바탕체
 export const SOFT = 'gowun-dodum';       // 부드러운 고딕
 export const HEAVY = 'do-hyeon';         // 굵고 반듯한 제목
@@ -55,6 +57,23 @@ export function sheet(a) {
     },
     /** 선 아이콘 · 컬러 그림 · 픽셀 그림: art('tb:rocket', 왼쪽, 위, 너비, 색). 높이는 그림의 비율(사람 그림 pp 는 1.2배) */
     art(id, x, y, w, color, more = {}) { const h = w * (id.startsWith('pp:') ? 1.2024 : 1); items.push({ t: 'art', art: id, x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), ...(color ? { color } : {}), ...more }); return s; },
+    /**
+     * 틀 그림(app/plates). 왼쪽 위와 너비 · 높이(너비 100 기준)의 칸을 가득 채우고 남는 곳은 자른다.
+     * o: at([가로, 세로] 0~1, 자를 때 남길 가운데. 기본 [0.5, 0.5]) · zoom(1 이상, 더 당겨 보기) · mask('round' · 'circle') · alt(그림 설명, 꼭 적는다) · fx · rot · op
+     */
+    photo(id, x, y, w, h, { at = [0.5, 0.5], zoom = 1, ...more } = {}) {
+      if (!hasPlate(id)) throw Error(`없는 그림: ${id}`);
+      const own = plateRatio(id), frame = w / h, cw = Math.min(1, frame / own) / zoom, ch = Math.min(1, own / frame) / zoom;
+      const crop = { x: Math.min(1 - cw, Math.max(0, at[0] - cw / 2)), y: Math.min(1 - ch, Math.max(0, at[1] - ch / 2)), w: cw, h: ch };
+      items.push({ t: 'image', url: plateUrl(id), deco: true, x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), ...(cw < 0.999 || ch < 0.999 ? { crop } : {}), ...more });
+      return s;
+    },
+    /** 바탕이 투명한 틀 그림(오려 낸 그림). 자르지 않고 제 비율 그대로 너비 w 로 놓는다. 돌려주는 값은 그림의 아래 끝 y. */
+    cutout(id, x, y, w, more = {}) {
+      if (!hasPlate(id)) throw Error(`없는 그림: ${id}`);
+      const h = w / plateRatio(id); items.push({ t: 'image', url: plateUrl(id), deco: 'cut', x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), ...more });
+      return y + h;
+    },
     /** 차트: { kind:'bar'|'hbar'|'line'|'pie'|'donut', labels, series:[{name, values}], palette:'basic'|'warm'|'cool'|'mono', unit, title, vals, color(글자색) } */
     chart(x, y, w, h, data) { items.push({ t: 'chart', x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), big: true, ...data }); return s; },
     /** 표: lines 는 [[칸, 칸], …], o: cols(칸 너비 비) · size(글자) · color · lc(선 색) · line(선 굵기) · hr(첫 줄 제목) · hbg(제목 바탕) · looks({'줄:칸': {bg, color, bold}}) */

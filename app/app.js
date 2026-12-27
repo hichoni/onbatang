@@ -412,7 +412,8 @@ function layoutThumb(layout) {
  * 새 그림을 연다. 지정된 틀의 비율을 따르고, 빈 그림과 비율 없는 틀은 16:9로 시작한다.
  * tile 은 누른 템플릿 단추(그 작은 그림이 커지면서 열린다).
  */
-function startNew(layoutId = '', tile = null, ratio = '') {
+let startWaiting = false;
+async function startNew(layoutId = '', tile = null, ratio = '') {
   if (S.open || !S.list || moving) return;
   const layout = layoutId ? layoutList().find((l) => l.id === layoutId) : null;
   if (layout?.collection && layout.cover) { void startCollection(layout.collection); return; }
@@ -420,7 +421,18 @@ function startNew(layoutId = '', tile = null, ratio = '') {
   if (layout) {
     setupApp(record.ratio);          // 템플릿의 도형 높이는 그림의 모양에 맞춰 만들어진다
     // 한 벌로 쓰는 틀의 표지를 고르면 그 벌의 장이 모두 들어간 자료로 시작한다.
-    record.slides = deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) }));
+    const slides = () => { setupApp(record.ratio); return deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) })); };
+    record.slides = slides();
+    // 틀의 그림은 먼저 받아서 자료 안에 담는다(그림이 있는 틀에서만 기다린다).
+    const ready = settings().readyLayout?.(record.slides.flatMap((slide) => slide.items));
+    if (ready) {
+      if (startWaiting) return;
+      startWaiting = true;
+      tile?.setAttribute('aria-busy', 'true');
+      try { await ready; } catch (error) { console.warn(error); toast('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4500); return; } finally { startWaiting = false; tile?.removeAttribute('aria-busy'); }
+      if (S.open || moving) return;
+      record.slides = slides();
+    }
   }
   // 작은 그림과 새 그림의 모양이 같을 때에만 그 그림을 키워서 연다(모양이 다르면 찌그러져 보인다).
   const from = Math.abs(aspectOf(record) - thumbAspect(layout)) < 0.01 ? tile?.querySelector('.fe-card') : null;
@@ -4269,7 +4281,7 @@ async function linkRecordsFromEditor(O) {
   if (O.materialLoadingPromise) await O.materialLoadingPromise;
   if (O.closed || S.open !== O) throw Error('EDITOR_BUSY');
   if (O.materialLoadError || O.recoveryRequired) throw Error('자료를 다시 열어 최신 내용을 확인한 뒤 링크를 만들어 주세요.');
-  await flushSavedDesign(O.record.id);
+  await flushSavedDesign(O.record.id, { keep: true });
   if (O.closed || S.open !== O) throw Error('EDITOR_BUSY');
   const current = { ...O.record, updatedAt: O.persistedRecord.updatedAt, slides: currentSlides(O), uploads: O.editor.getUploads().map(u => u.url) };
   return (O.materialDeck?.documents || [current]).map(record =>
@@ -4399,7 +4411,7 @@ async function openGuestLink(O) {
 async function openShareFromEditor(O){
   if(!shareAction||S.open!==O)return;
   try{
-    await shareAction.open({designId:O.record.id,flush:()=>flushSavedDesign(O.record.id),
+    await shareAction.open({designId:O.record.id,flush:()=>flushSavedDesign(O.record.id, { keep: true }),
       goTo:(slideIndex,{upload=null}={})=>{if(S.open!==O)return;if(Number.isSafeInteger(slideIndex)&&slideIndex>=0&&slideIndex<O.slides.length)goSlide(O,slideIndex);if(upload)O.editor.openUpload?.(upload);}});
   }catch(error){toast(String(error?.message||'공유 창을 열지 못했어요.').slice(0,200),4500);}
 }
@@ -5071,7 +5083,7 @@ async function makeOnbatangFile(O) {
   const abort = new AbortController(), status = el('p', { role: 'status', 'aria-live': 'polite', text: '고친 내용을 저장하고 있어요…' });
   openModal(el('section', { class: 'cv-file-make' }, el('h2', { text: '온바탕 파일 만들기' }), status, el('button', { class: 'btn', type: 'button', onClick: closeModal }, '취소')), { onClose: () => abort.abort() });
   try {
-    await flushSavedDesign(O.record.id);
+    await flushSavedDesign(O.record.id, { keep: true });
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
     if (abort.signal.aborted || O.closed) return;
     const ids = O.materialDeck ? O.materialDeck.documents.map((r) => r.id) : [O.record.id], records = [];
@@ -5523,7 +5535,7 @@ async function makePptx(O, {all, mode}) {
   const box = el('div', {class: 'cv-pptx-export'}, el('h2', {text: 'PPTX 내려받기'}), label, progress, notes, cancel);
   openModal(box, {onClose: () => controller.abort()});
   try {
-    await flushSavedDesign(O.record.id);
+    await flushSavedDesign(O.record.id, { keep: true });
     if (controller.signal.aborted || O.closed) return;
     const slides = structuredClone(currentSlides(O));let selected=all?slides:[slides[O.at]];
     if(all&&O.materialDeck){
@@ -5889,8 +5901,9 @@ export async function openSavedDesign(id, { slideIndex = 0, tab = null } = {}) {
 let hostFlush = null;
 /** Persist the latest editor state before an explicit host save. Never closes or replaces it.
  * Rejects on failed local persistence rather than returning an older saved record.
+ * keep: 틀을 열기만 하고 아직 고치지 않은 새 자료도 저장한다(그대로 내려받거나 나눌 때).
  */
-export function flushSavedDesign(id) {
+export function flushSavedDesign(id, { keep = false } = {}) {
   if (!app || moving) return Promise.reject(new Error('EDITOR_BUSY'));
   if (S.open && S.open.record.id !== id) return Promise.reject(new Error('EDITOR_MISMATCH'));
   if (hostFlush) return hostFlush.id === id ? hostFlush.job : Promise.reject(new Error('EDITOR_BUSY'));
@@ -5903,8 +5916,9 @@ export function flushSavedDesign(id) {
       if (editor) {
         if (editor.putting) await editor.putting;
         if (editor.closed || S.open !== editor) throw new Error('EDITOR_BUSY');
-        let ok = await save(editor);
-        if (editor.dirty) ok = await save(editor);
+        if (keep && !editor.saved) editor.dirty = true;
+        let ok = await save(editor, { preserveBlank: keep });
+        if (editor.dirty) ok = await save(editor, { preserveBlank: keep });
         if (!ok || editor.dirty || editor.localOk === false) throw new Error('EDITOR_SAVE_FAILED');
       }
       const record = await getDesign(id);

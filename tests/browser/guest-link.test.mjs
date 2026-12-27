@@ -163,7 +163,7 @@ test('7-day links: anyone makes a view link and an edit link, no video, says whe
   await dialog.locator('[data-guest-mode=edit]').click();
   state.fail = 'onbatang_guest_limit';
   await dialog.locator('[data-guest-create]').click();
-  await dialog.getByText(/하루에 5개까지 만들 수 있어요/).waitFor();
+  await dialog.getByText(/^링크는 하루에 5개까지 만들 수 있어요/).waitFor();
   state.fail = 'PGRST202';
   await dialog.locator('[data-guest-create]').click();
   await dialog.getByText(/링크 서버가 아직 준비되지 않았어요/).waitFor();

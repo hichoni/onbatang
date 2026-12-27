@@ -9,7 +9,7 @@ import { startMinican, openSavedDesign, flushSavedDesign } from './app.js';
 import { ONBATANG_FONTS, ONBATANG_TITLE_FONT } from './fonts.js';
 import { listDesigns, putDesign, removeDesign } from './store.js';
 import { RATIOS, MAX_NAME, newRecord, migrateRecord, aspectOf } from './designs.js';
-import { configure, layoutItems, layoutList } from '../src/model.js';
+import { configure, layoutItems, layoutList, settings } from '../src/model.js';
 import { designToBlob } from '../src/export.js';
 
 /** 부를 수 있는 주소(비우면 어디서나). 저장하지 않으므로 기본은 열어 둔다. */
@@ -75,6 +75,8 @@ async function begin(init) {
     if (layout) {
       const before = configure({}).aspect;
       configure({ aspect: aspectOf(record) });
+      const ready = settings().readyLayout?.(layoutItems(layout.id));
+      if (ready) { await ready; configure({ aspect: aspectOf(record) }); }
       record.slides[0] = { ...record.slides[0], ...(layout.bg ? { bg: layout.bg } : {}), items: layoutItems(layout.id) };
       configure({ aspect: before });
     }

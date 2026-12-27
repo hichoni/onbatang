@@ -6,12 +6,14 @@ import { SHARED_LAYOUTS, MAX_CARD_ITEMS, BASIC_GROUP } from './layouts.js';
 import { setTitleFont } from './templates.js';
 import { loadVideo } from './videos.js';
 import { loadVoice } from './voices.js';
+import { isPlateFile, loadPlates } from './plates/index.js';
 
 export { BASIC_GROUP };
 
 // 이 기기에 저장하는 그림이라 사진은 디자인 안에 글자로(data 주소) 들어 있다. 다른 주소의 그림은 받지 않는다.
 const DATA_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-const cleanImage = (img) => (typeof img?.url === 'string' && img.url.length <= 3000000 && DATA_IMAGE.test(img.url) ? { url: img.url } : null);
+// 틀의 그림(plates)만은 미리보기에서 파일 주소로 보인다. 자료에 넣을 때에는 readyLayout 이 data 주소로 바꾼다.
+const cleanImage = (img) => (typeof img?.url === 'string' && (img.url.length <= 3000000 && DATA_IMAGE.test(img.url) || isPlateFile(img.url)) ? { url: img.url } : null);
 
 let fonts = [];
 let done = false;
@@ -41,7 +43,7 @@ export function setupApp(ratio = null) {
     // 사진은 한 장에 10장까지 놓고, 그림 한 편에 20개까지 올려 둔다(업로드 칸의 "올린 파일". 더 올리려면 안 쓰는 것을 지운다).
     // 틀의 목록은 layouts.js 에 있다.
     // 움직임(애니메이션)을 고르는 칸을 켠다: 발표 화면(app.js 의 present)이 그것을 튼다.
-    configure({ fonts, cleanImage, maxItems: MAX_CARD_ITEMS, maxPhotos: MAX_CARD_PHOTOS, maxUploads: MAX_UPLOADS, photoEdge: 1280, layouts: SHARED_LAYOUTS, motion: true });
+    configure({ fonts, cleanImage, maxItems: MAX_CARD_ITEMS, maxPhotos: MAX_CARD_PHOTOS, maxUploads: MAX_UPLOADS, photoEdge: 1280, layouts: SHARED_LAYOUTS, motion: true, readyLayout: loadPlates });
     // 움직임은 발표 화면과, 영상으로 내려받은 파일에 담긴다(움직임 칸 아래의 안내 글).
     configure({ motionNote: '움직임은 "발표"를 누르거나 영상으로 내려받으면 보여요. 그림으로 내려받으면 다 나온 모습이에요.' });
     // 영상 장면의 파일은 이 기기에 따로 둔다(videos.js). 그리거나 트는 곳이 열쇠로 꺼내 쓴다.

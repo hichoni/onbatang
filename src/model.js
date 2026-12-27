@@ -99,6 +99,7 @@ const config = {
  * - loadVideo(src): 영상 장면의 파일(Blob)을 돌려주는 함수(비동기 가능. 이 기기에 없으면 null). 디자인에는 파일의 열쇠(src)만 들어 있어서,
  *                   영상 장면을 그리거나 트는 곳(scene.js)이 이것으로 파일을 꺼낸다. 주지 않으면 영상 장면은 "영상이 없어요"로 보인다.
  * - loadVoice(src): 녹음한 목소리 파일(Blob)을 돌려주는 함수(비동기 가능. 없으면 null). 장의 voice.src 로 꺼낸다(영상 만들기 video.js).
+ * - readyLayout(items): 틀을 자료에 넣기 전에 부른다. 틀의 그림을 받아야 하면 Promise 를, 기다릴 것이 없으면 null 을 돌려준다.
  * - layouts: 템플릿 목록(LAYOUTS 와 같은 모양). items 는 목록 대신 함수여도 된다: items(aspect) 가 그 모양(가로 ÷ 세로)에 맞는 요소들을 돌려준다
  *            (정사각형과 가로로 긴 카드의 배치를 달리할 때).
  */
@@ -116,6 +117,7 @@ export function configure(next = {}) {
     if (Number.isInteger(next[key]) && next[key] >= 0) config[key] = next[key];
   }
   if (Array.isArray(next.layouts)) config.layouts = next.layouts;
+  if (typeof next.readyLayout === 'function' || next.readyLayout === null) config.readyLayout = next.readyLayout;
   if (typeof next.motion === 'boolean') config.motion = next.motion;
   if (typeof next.motionNote === 'string') config.motionNote = next.motionNote.trim().slice(0, 120);
   if (typeof next.loadVideo === 'function' || next.loadVideo === null) config.loadVideo = next.loadVideo;
@@ -494,6 +496,8 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       mask: maskIds.includes(it.mask) ? it.mask : 'none', ...img, ...(crop ? {crop} : {}),
       // 그림 설명(대체 텍스트): 화면 읽기 프로그램과 PPTX 의 설명 칸에 쓴다.
       ...(cleanAlt(it.alt) ? {alt: cleanAlt(it.alt)} : {}),
+      // 틀에 딸려 온 그림: 틀을 바꾸면 함께 바뀐다(내가 올린 사진은 남는다). 'cut' 은 바탕이 투명한 오려 낸 그림이라 사진 자리로 쓰지 않는다.
+      ...(it.deco === true || it.deco === 'cut' ? {deco: it.deco} : {}),
     };
   }
   return null;
@@ -1261,6 +1265,26 @@ export function placeholderTexts() {
     ...TEXT_PRESETS.map((p) => p.text),
     ...layoutList().flatMap((l) => layoutRaw(l).filter((it) => it && it.t === 'text' && String(it.text || '').length > 3).map((it) => it.text)),
   ])];
+}
+/**
+ * 틀을 바꿀 때 내 사진을 새 틀의 그림 자리에 넣는다(큰 자리부터, 앞에 있던 사진부터). 장을 가득 채운 바탕 그림과 오려 낸 그림은 자리로 보지 않고, 잠근 사진은 옮기지 않는다.
+ * 돌려주는 것: { photos: 자리를 얻지 못해 그대로 둘 사진들, items: 새 틀의 요소들 }
+ */
+export function fillPhotos(photos, items) {
+  const slots = items.filter((it) => it.t === 'image' && it.deco === true && (it.w < 98 || it.h < 98)).sort((a, b) => b.w * b.h - a.w * a.h);
+  const given = new Map(photos.filter((it) => !it.lock).slice(0, slots.length).map((photo, i) => [slots[i], photo]));
+  const used = new Set(given.values());
+  return { photos: photos.filter((it) => !used.has(it)), items: items.map((it) => {
+    const photo = given.get(it); if (!photo) return it;
+    const { crop, ...rest } = photo;            // 자르기는 새 자리에 맞춰 다시 한다(가운데를 채운다)
+    return cleanItem({ ...rest, x: it.x, y: it.y, w: it.w, h: it.h, rot: it.rot, op: it.op, mask: it.mask }, { keepSpaces: true });
+  }) };
+}
+/** 자리를 얻지 못한 내 사진은 새 틀의 맨 아래에 깔린다. 틀에 가득 깔린 그림이 있으면 그 바로 위에 둔다(그림 뒤에 숨어 버리지 않게). */
+export function underLayout(photos, items) {
+  let at = 0;
+  items.forEach((it, i) => { if (it.t === 'image' && it.deco === true && it.w >= 98 && it.h >= 98) at = i + 1; });
+  return [...items.slice(0, at), ...photos, ...items.slice(at)];
 }
 /** 기본 템플릿을 쓸 때의 안내 글들. */
 export const PLACEHOLDER_TEXTS = placeholderTexts();
