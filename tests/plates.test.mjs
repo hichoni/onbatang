@@ -5,8 +5,8 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { PLATE_SIZES } from '../app/plates/list.js';
 import { hasPlate, plateRatio, plateUrl, isPlateFile, loadPlates } from '../app/plates/index.js';
 import { STUDIO_LAYOUTS } from '../app/studio/index.js';
-import { RATIOS } from '../app/designs.js';
-import { fillPhotos, cleanItem, configure } from '../src/model.js';
+import { RATIOS, migrateRecord, newRecord } from '../app/designs.js';
+import { fillPhotos, underLayout, cleanItem, configure } from '../src/model.js';
 
 const dir = new URL('../app/plates/', import.meta.url);
 test('그림 파일과 크기 목록이 하나도 빠짐없이 맞고, 쓰지 않는 그림이 없다', async () => {
@@ -44,4 +44,16 @@ test('틀을 바꾸면 내 사진이 그림 자리로 들어가고, 바탕 그�
   assert.deepEqual([r.items[1].url, r.items[1].x, r.items[1].w, r.items[1].h, r.items[1].mask, r.items[1].alt, r.items[1].deco, r.items[1].crop], [mine.url, 20, 30, 60, 'round', '내 사진', undefined, undefined]);
   assert.equal(slot.url, url, '틀은 바뀌지 않는다');
   assert.deepEqual(fillPhotos([mine], [full, cut]), { photos: [mine], items: [full, cut] }, '자리가 없으면 그대로 남는다');
+  assert.deepEqual(underLayout([mine], [full, cut]), [full, mine, cut], '가득 깔린 그림 뒤에 숨지 않는다');
+  assert.deepEqual(underLayout([mine], [slot, cut]), [mine, slot, cut]);
+});
+
+test('저장하고 다시 열어도 틀에 딸린 그림의 표시와 차트의 직접 고른 색이 남는다', () => {
+  configure({ aspect: 16 / 9 });
+  const url = 'https://example.com/a.png', items = [
+    cleanItem({ t: 'image', url, x: 50, y: 50, w: 40, h: 40, deco: true, alt: '틀의 그림' }), cleanItem({ t: 'image', url, x: 50, y: 50, w: 40, h: 40, deco: 'cut' }), cleanItem({ t: 'image', url, x: 50, y: 50, w: 40, h: 40 }),
+    cleanItem({ t: 'chart', x: 50, y: 50, w: 40, h: 40, kind: 'bar', labels: ['가'], series: [{ name: '수', values: [1] }], colors: ['#d83a1e'] })];
+  const kept = migrateRecord({ ...newRecord('16:9'), slides: [{ items }] }).slides[0].items;
+  assert.deepEqual(kept.map((it) => it.deco), [true, 'cut', undefined, undefined]);
+  assert.deepEqual(kept[3].colors, ['#d83a1e']);
 });

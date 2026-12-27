@@ -202,14 +202,16 @@
 .fe-stage .fi:hover { outline: 1.5px solid rgba(57, 73, 199, .5); outline-offset: 1px; }
 .fe-stage .fi.sel:hover { outline: none; }
 /* 카드 위에서 바로 글을 고치는 중 */
+/* 고치는 동안에는 위에 겹친 그림보다 앞에 둔다: 가려진 글자가 보이고, 글 안을 눌러 커서를 옮길 수 있다 */
 .fe-stage .fi.editing {
+  z-index: 1;
   cursor: text; touch-action: auto; user-select: text; -webkit-user-select: text; outline: none;
   box-shadow: 0 0 0 1.5px #fff, 0 0 0 3.5px var(--fe-primary);
 }
 /* 고른 것의 테두리와 손잡이. 선은 가늘게(1.5px), 그 안팎에 옅은 흰 선을 둘러서 어두운 배경·사진 위에서도 보인다.
    손잡이는 보이는 크기보다 넉넉하게 잡힌다(::after 가 닿는 자리). 닿는 자리는 바깥쪽으로만 넓힌다: 안쪽으로 넓히면 요소를 눌러 옮기기 어렵다.
    크기는 화면 px 로 고정이라 카드가 크든 작든 같다 */
-.fe-overlay { position: absolute; inset: 0; pointer-events: none; }
+.fe-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 /* 움직임을 미리 보는 동안에는 고른 테두리와 손잡이를 감춘다(움직임을 가리지 않게) */
 .fe-stage.fe-playing .fe-overlay { visibility: hidden; }
 .fe-preview-exit { position:absolute;inset:4px 4px auto auto;z-index:15;min-height:36px;padding:4px 12px;border:1px solid #68858a;border-radius:8px;background:#17333b;color:white;cursor:pointer; }

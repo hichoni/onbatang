@@ -1280,5 +1280,11 @@ export function fillPhotos(photos, items) {
     return cleanItem({ ...rest, x: it.x, y: it.y, w: it.w, h: it.h, rot: it.rot, op: it.op, mask: it.mask }, { keepSpaces: true });
   }) };
 }
+/** 자리를 얻지 못한 내 사진은 새 틀의 맨 아래에 깔린다. 틀에 가득 깔린 그림이 있으면 그 바로 위에 둔다(그림 뒤에 숨어 버리지 않게). */
+export function underLayout(photos, items) {
+  let at = 0;
+  items.forEach((it, i) => { if (it.t === 'image' && it.deco === true && it.w >= 98 && it.h >= 98) at = i + 1; });
+  return [...items.slice(0, at), ...photos, ...items.slice(at)];
+}
 /** 기본 템플릿을 쓸 때의 안내 글들. */
 export const PLACEHOLDER_TEXTS = placeholderTexts();
