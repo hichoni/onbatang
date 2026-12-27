@@ -51,7 +51,7 @@ test('a refresh right after typing keeps the edit and reopens the same drawing o
   await page.locator('.cv-strip .cv-slide.add').click();
   await page.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide:not(.add)').length === 9);
   await page.locator('.cv-strip .cv-slide:not(.add)').first().click();
-  const words = await page.locator('.cv-canvas .fe-card').first().getByText('나눔의 날').boundingBox();
+  const words = await page.locator('.cv-canvas .fe-card').first().getByText('학교 둘레').boundingBox();
   await page.mouse.dblclick(words.x + words.width / 2, words.y + words.height / 2);
   await page.waitForFunction(() => document.activeElement?.isContentEditable);
   await page.keyboard.press('End');
