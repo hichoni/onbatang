@@ -591,7 +591,7 @@ function render() {
           const button = event.currentTarget; button.disabled = true;
           try { await importAction.open(); } catch (error) { console.warn(error); toast('가져오기 화면을 열지 못했어요. 다시 시도해주세요.'); }
           finally { button.disabled = false; }
-        } }, importAction.label) : null, ...fileOpenButton(loading), ...pdfOpenButton(loading), ...htmlOpenButton(loading || full));
+        } }, importAction.label) : null, ...fileOpenButton(loading), ...pdfOpenButton(loading), ...htmlOpenButton(loading || full), ...htmlEditButton(loading || full));
   const tools = homeMenu('more', '더보기', tourButton('home'), newsButton(),
         cloudAction ? el('button',{class:'btn cv-cloud-btn',type:'button',disabled:loading,dataset:{cloudAction:''},title:cloudAction.title||'',onClick:()=>openHomeWorkspace(cloudAction)},...face('cloud',cloudAction.label)) : null,
         accountAction ? el('button',{class:'btn cv-account-btn',type:'button',disabled:loading,dataset:{accountAction:''},onClick:()=>openHomeWorkspace(accountAction)},accountAction.label) : null,
@@ -1422,6 +1422,7 @@ function editorShell(O, bar) {
       el('div', { class: 'cv-page-steps', role: 'group', 'aria-label': '장 넘기기' }, pageStep(-1, '이전 장으로'), pageStep(1, '다음 장으로')),
       el('span', { class: 'cv-canvas-label', text: '편집 캔버스' }),
       el('button', {class: 'btn cv-html-action', type: 'button', onClick: () => openHtmlTextEditor(O)}, '글 수정'),
+      el('button', {class: 'btn cv-html-action', type: 'button', dataset: {htmlEdit: ''}, title: '글, 그림, 색, 위치를 화면에서 마음대로 고쳐요(시험판)', onClick: () => openHtmlFreeEditor(O)}, '마음대로 고치기'),
       presentationAction&&el('button',{class:'btn cv-html-action',type:'button',dataset:{presentationDesign:''},onClick:()=>openPresentationMaker(O,'design')},'화면 편집'),
       presentationAction&&el('button',{class:'btn cv-html-action',type:'button',dataset:{presentationEdit:''},onClick:()=>openPresentationMaker(O)},'AI로 이어 만들기'),
       el('button', {class: 'btn cv-html-action', type: 'button', onClick: () => { O.editor.openTab('upload'); O.workspace.openTools(); }}, 'HTML 설정'),
@@ -1465,6 +1466,23 @@ function syncHtmlWorkspace(O) {
       if(poster&&!O.closed&&!O.leaving&&O.editor.getDesign().id===design.id)O.editor.setHtmlPoster(design.web.html,poster);
     }).catch(console.warn);
   }
+}
+/** HTML 고치기(시험판, html-edit): 이 자료의 HTML 을 따로 여는 모드에서 고친다. 저장하면 이 자료의 HTML 이 바뀌고 실행 취소로 돌아온다. */
+async function openHtmlFreeEditor(O) {
+  if (O.closed || O.leaving || O.recoveryRequired || O.inlineImport || O.htmlEditing || videoBusy(O)) return;
+  const design = O.editor.getDesign(); let source = design.web?.html;
+  if (!source) return;
+  O.htmlEditing = true; O.htmlWorkspace.pause();
+  const done = () => { O.htmlEditing = false; syncHtmlWorkspace(O); };
+  try {
+    const { openHtmlEdit } = await import('./html-edit/index.js');
+    openHtmlEdit({ html: source, filename: design.web.filename, onClose: done, save: html => {
+      const current = O.editor.getDesign();
+      if (O.closed || O.leaving || O.recoveryRequired || current.id !== design.id || current.web?.html !== source) throw Error('자료가 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
+      if (O.editor.replaceHtml(html)) source = O.editor.getDesign().web.html;
+      return true;
+    } });
+  } catch (error) { console.warn(error); done(); toast('HTML 고치기를 열지 못했어요. 다시 시도해 주세요.'); }
 }
 function openHtmlTextEditor(O) {
   if (O.closed || O.leaving || O.recoveryRequired || O.inlineImport || videoBusy(O)) return;
@@ -5261,6 +5279,30 @@ function htmlOpenButton(loading) {
     if (file) { button.disabled = true; try { await importHtml(file); } finally { button.disabled = false; } }
   }});
   const button = el('button', {class: 'btn cv-html-open-btn', type: 'button', disabled: loading, dataset: {htmlOpen: ''}, title: 'HTML 파일을 한 장으로 가져와 발표에서 실행해요(50MB까지). 그림·코드가 파일 안에 포함된 HTML을 사용해 주세요.', onClick: () => input.click()}, ...face('upload', 'HTML 가져오기'));
+  return [button, input];
+}
+/** 첫 화면에서 바로 여는 HTML 고치기(시험판): 저장하면 내 그림에 새 자료로 들어가고, 이어서 저장하면 그 자료가 바뀐다. */
+function htmlEditButton(loading) {
+  const input = el('input', {type: 'file', hidden: true, accept: '.html,.htm,text/html', 'aria-label': '고칠 HTML 파일 선택', dataset: {htmlEditInput: ''}, onChange: async () => {
+    const file = input.files?.[0]; input.value = '';
+    if (!file || S.open || moving || importingHtml) return;
+    importingHtml = true; button.disabled = true;
+    const namespace = storageName();
+    try {
+      const [{readHtmlFile}, {openHtmlEdit}] = await Promise.all([import('./html-import.js'), import('./html-edit/index.js')]);
+      let record = await readHtmlFile(file), stored = false;
+      openHtmlEdit({html: record.slides[0].web.html, filename: record.slides[0].web.filename, onClose: () => { importingHtml = false; render(); }, save: async html => {
+        if (namespace !== storageName()) throw Error('보관함이 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
+        const next = structuredClone(record); next.slides[0].web = {html, filename: record.slides[0].web.filename}; next.updatedAt = Date.now();
+        record = await putDesign(next); stored = true; upsert(record);
+        if (accountFor(record)) pusher.queue(record);
+        S.list = await listCards();
+        return stored;
+      }});
+    } catch (error) { console.warn(error); importingHtml = false; toast(error?.message || 'HTML을 열지 못했어요.', 5000); }
+    finally { button.disabled = loading; }
+  }});
+  const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: () => input.click()}, ...face('pencil', 'HTML 고치기 (시험판)'));
   return [button, input];
 }
 let importingHtml = false;
