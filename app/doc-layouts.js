@@ -1,36 +1,12 @@
-// 학교 문서 틀: 인쇄해서 나누는 A4 문서 8종(가정통신문 · 신청서 · 계획서 · 주간 안내 · 시간표 · 회의록 · 점검표 · 상장).
-// 자리와 크기는 mm, 글자는 pt 로 적는다(아래의 sheet 가 장의 % 로 바꾼다). 여백은 프린터가 찍지 못하는 둘레(5mm)보다 넉넉한 16mm 이상.
+// 학교 문서 틀: 인쇄해서 나누는 A4 문서. 여기에는 서식(신청서, 계획서, 시간표, 회의록 등), docs-more/ 에는 통신문 · 안내문 · 학습지.
+// 자리와 크기는 mm, 글자는 pt 로 적는다(doc-sheet.js 의 sheet 가 장의 % 로 바꾼다). 여백은 프린터가 찍지 못하는 둘레(5mm)보다 넉넉한 16mm 이상.
 // 표는 진짜 표 조각이라 줄과 칸을 더하며 고친다. DOM 을 쓰지 않는 자료만 둔다.
-import { TITLE_FONT } from './templates.js';
+import { sheet, doc, M, WIDE, DOC_KIND } from './doc-sheet.js';
+import { LETTER_DOCS } from './docs-more/letters.js';
+import { WORKSHEET_DOCS } from './docs-more/worksheets.js';
 
-const PT = 25.4 / 72;
-const LH = 1.5;
-/** wide: A4 가로. { items, text, table, bar } */
-function sheet(wide = false) {
-  const W = wide ? 297 : 210, H = wide ? 210 : 297, items = [];
-  const place = (x, y, w, h) => ({ x: (x + w / 2) / W * 100, y: (y + h / 2) / H * 100, w: w / W * 100 });
-  const cqw = (pt) => pt * PT / W * 100;
-  return {
-    W, H, items,
-    /** 글: 왼쪽 위(x, y)부터. 줄 수에 맞춰 높이를 셈한다. */
-    text(value, x, y, w, pt, { align = 'l', color = '#1d2433', bold = false, lh = LH, title = false } = {}) {
-      const h = value.split('\n').length * pt * PT * lh;
-      items.push({ t: 'text', text: value, ...place(x, y, w, h), size: cqw(pt), align, color, bold, lh, ...(cqw(pt) < 2.5 ? { layout: 'slide', long: true, hangingPunct: false } : {}), ...(title && TITLE_FONT ? { font: TITLE_FONT } : {}) });
-      return y + h;
-    },
-    /** 표: 줄마다의 글. rows 는 줄 높이(mm), cols 는 너비의 비율. looks: { 'r:c': 꾸밈 } */
-    table(lines, x, y, w, { cols, row = 9, rows = lines.map(() => row), pt = 10.5, looks = {}, ...more }) {
-      const h = rows.reduce((a, b) => a + b, 0);
-      items.push({ t: 'table', ...place(x, y, w, h), h: h / H * 100, size: cqw(pt), cols, rows, cells: lines.flatMap((line, r) => line.map((text, c) => ({ ...(text ? { text } : {}), ...(looks[`${r}:${c}`] || {}) }))), line: 0.12, ...more });
-      return y + h;
-    },
-    /** 채운 네모(선으로도 쓴다). 높이는 장 너비에 대한 값으로 적는다(layoutItems 가 바꾼다). */
-    bar(x, y, w, h, color) { items.push({ t: 'shape', shape: 'rect', ...place(x, y, w, h), h: h / W * 100, color }); },
-    /** 속이 빈 테두리. line 은 굵기(mm). */
-    frame(x, y, w, h, line, color) { items.push({ t: 'shape', shape: 'rect', ...place(x, y, w, h), h: h / W * 100, color, hollow: true, line: line / W * 100, lc: color }); },
-  };
-}
-const M = 18, WIDE = 210 - M * 2;
+export { DOC_KIND };
+
 
 function letter() {
   const s = sheet(), ink = '#1f3b57', tint = '#e6eef6';
@@ -157,21 +133,10 @@ function award() {
   return s.items;
 }
 
-export const DOC_KIND = '학교 문서';
-/** 다른 모양의 장에 놓을 때: 종이 한 장을 찌그러뜨리지 않고 통째로 줄여 가운데에 놓는다. */
-const fitted = (items, own, aspect) => {
-  if (!(aspect > 0) || Math.abs(aspect - own) < 1e-6) return items;
-  const k = Math.min(1, own / aspect), m = Math.min(1, aspect / own);
-  return items.map((it) => ({ ...it, x: 50 + (it.x - 50) * k, y: 50 + (it.y - 50) * m, w: it.w * k,
-    ...(it.size ? { size: it.size * k } : {}), ...(it.t === 'table' ? { h: it.h * m } : it.h ? { h: it.h * k } : {}) }));
-};
-const doc = (id, name, draw, ratio = '210:297') => {
-  const [w, h] = ratio.split(':').map(Number);
-  return { id: `doc-${id}`, name, group: DOC_KIND, paper: true, ratio, bg: '#ffffff', items: (aspect) => fitted(draw(), w / h, aspect) };
-};
 export const DOC_LAYOUTS = [
-  doc('letter', '가정통신문', letter), doc('apply', '참가 신청서', apply), doc('plan', '행사 운영 계획', plan), doc('week', '주간 학습 안내', week),
-  doc('timetable', '학급 시간표', timetable, '297:210'), doc('minutes', '회의록', minutes), doc('checklist', '학급 점검표', checklist), doc('award', '상장', award),
+  doc('letter', '가정통신문', letter, { group: '통신문과 안내문' }), ...LETTER_DOCS, ...WORKSHEET_DOCS,
+  doc('apply', '참가 신청서', apply), doc('plan', '행사 운영 계획', plan), doc('week', '주간 학습 안내', week),
+  doc('timetable', '학급 시간표', timetable, { ratio: '297:210' }), doc('minutes', '회의록', minutes), doc('checklist', '학급 점검표', checklist), doc('award', '상장', award),
 ];
 /** 첫 화면의 빈 문서 두 가지(틀이 아니라 비율만 정한 새 그림). */
 export const BLANK_PAPERS = [{ ratio: '210:297', name: '빈 A4 세로' }, { ratio: '297:210', name: '빈 A4 가로' }];

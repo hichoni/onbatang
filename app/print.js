@@ -10,7 +10,7 @@ export const PRINT_LAYOUTS = Object.freeze([
 /** 슬라이드 한 장씩 뽑을 때의 종이: 여백(쪽 번호와 얇은 테두리가 붙는다) 또는 꽉 차게(둘 다 없다). */
 export const PRINT_EDGES = Object.freeze([
   { id: 'margin', name: '여백 두기', hint: '둘레에 여백을 두고 쪽 번호를 붙여요.' },
-  { id: 'full', name: '여백 없이 꽉 차게', hint: '테두리와 쪽 번호 없이 종이 끝까지 키워요. 자료와 종이의 비율이 다르면 잘리지 않게 한쪽에 흰 자리가 남아요. 프린터에 따라 맨 가장자리는 안 찍힐 수 있어요.' },
+  { id: 'full', name: '여백 없이 꽉 차게', hint: '테두리와 쪽 번호 없이 종이 끝까지 키워요. 자료와 종이의 비율이 다르면 잘리지 않게 한쪽에 흰 자리가 남아요. 현수막과 배너는 PDF로 저장하면 그 비율의 종이로 나와서 인쇄소에 맡기기 좋아요. 프린터에 따라 맨 가장자리는 안 찍힐 수 있어요.' },
 ]);
 const escape = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const safeUrl = (url) => (/^(blob:|data:image\/(png|jpeg);)/.test(String(url)) ? String(url) : '');
@@ -27,6 +27,9 @@ export function printHtml(title, pages, layout = 'slides', { edge = 'margin' } =
   const landscape = single && !tall(pages[0] || {});
   const mixed = single && pages.some((p) => tall(p) === landscape);
   const cols = kind.per >= 4 ? 2 : 1, rows = Math.ceil(kind.per / cols);
+  // 현수막과 배너는 A4 에 얹지 않고, 여백 없이 뽑을 때 그 비율의 종이로 만든다(긴 쪽 500mm. 인쇄소에서 그대로 키운다).
+  const banner = full && pages.length > 0 && pages.every((p) => p.aspect === pages[0].aspect) && (pages[0].aspect >= 3 || pages[0].aspect <= 0.34) ? pages[0].aspect : 0;
+  const mm = (v) => Math.round(v * 10) / 10;
   const slide = (p) => `<figure class="slide"><img src="${escape(safeUrl(p.url))}" alt="${p.number}쪽">${full ? '' : `<figcaption>${p.number}</figcaption>`}</figure>`;
   const sheets = [];
   if (kind.id === 'notes') {
@@ -36,13 +39,13 @@ export function printHtml(title, pages, layout = 'slides', { edge = 'margin' } =
   }
   // A4: 가로 297×210mm · 세로 210×297mm. 여백 10mm 를 뺀 높이에 맞춘다. 꽉 차게는 종이 높이에서 아주 조금만 뺀다(반올림으로 빈 쪽이 더 나오지 않게).
   const heightOf = (wide) => (wide ? 210 : 297) - (full ? 0.2 : 22);
-  const height = heightOf(landscape), margin = full ? '0' : '10mm';
+  const height = banner ? mm(banner >= 1 ? 500 / banner : 500) - 0.2 : heightOf(landscape), margin = full ? '0' : '10mm';
   // 비율이 다른 쪽이 섞였을 때만 쪽마다 종이 방향을 따로 정한다.
   const named = mixed ? [['tall', false], ['wide', true]].map(([id, wide]) => `
 @page ${id} { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: ${margin}; }
 .sheet.${id} { page: ${id}; height: ${heightOf(wide)}mm; }`).join('') : '';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${escape(title || '온바탕')}</title><style>
-@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: ${margin}; }
+@page { size: ${banner ? (banner >= 1 ? `500mm ${mm(500 / banner)}mm` : `${mm(500 * banner)}mm 500mm`) : `A4 ${landscape ? 'landscape' : 'portrait'}`}; margin: ${margin}; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #fff; color: #1d2433; font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif; }
 .sheet { height: ${height}mm; break-after: page; page-break-after: always; overflow: hidden; }

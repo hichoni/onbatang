@@ -18,9 +18,9 @@ import { fixWebmDuration } from '../app/webm.js';
 const APP = fileURLToPath(new URL('../app/', import.meta.url));
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-test('그림의 모양은 여섯 가지이고, 모르는 모양은 정사각형으로 읽는다', () => {
-  assert.deepEqual(RATIOS.map((r) => r.id), ['1:1', '4:5', '16:9', '9:16', '210:297', '297:210']);
-  assert.deepEqual(RATIOS.map((r) => r.name), ['정사각형', '세로', '가로', '길게', 'A4 세로', 'A4 가로']);
+test('그림의 모양은 아홉 가지이고, 모르는 모양은 정사각형으로 읽는다', () => {
+  assert.deepEqual(RATIOS.map((r) => r.id), ['1:1', '4:5', '16:9', '9:16', '210:297', '297:210', '500:90', '300:90', '60:180']);
+  assert.deepEqual(RATIOS.map((r) => r.name), ['정사각형', '세로', '가로', '길게', 'A4 세로', 'A4 가로', '현수막', '짧은 현수막', '세로 배너']);
   assert.equal(ratioOf('3:2').id, '3:2');
   assert.equal(ratioOf('bad').id, '1:1');
   assert.equal(ratioOf('16:9').aspect, 16 / 9);
@@ -186,7 +186,7 @@ test('편집기 자체에는 인증·서버 API가 없고 GBE-AI Lab 연결 주�
     // SVG · XHTML 이름표(namespace)는 주소가 아니다(요청을 보내지 않는다).
     assert.doesNotMatch(allowed.replaceAll('http://www.w3.org/2000/svg', '').replaceAll('http://www.w3.org/1999/xhtml', ''), /https?:\/\//, `${f}: 바깥 주소`);
     assert.doesNotMatch(src, /firebase|firestore|tinkerlab|틴커랩|signInWithPassword|access_token|service_role/i, f);
-    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:(?:pptx-import|studio)\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
+    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:(?:pptx-import|studio|theme-pages|docs-more|posters)\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
   }
   assert.doesNotMatch(readFileSync(APP + 'app.css', 'utf8'), /cv-team|cv-roster|cv-me\b|cv-adopt/);
 });

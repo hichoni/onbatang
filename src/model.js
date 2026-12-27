@@ -109,7 +109,7 @@ export function configure(next = {}) {
   if (next.fontAliases && typeof next.fontAliases === 'object') config.fontAliases = { ...next.fontAliases };
   if (typeof next.cleanImage === 'function') config.cleanImage = next.cleanImage;
   if (Array.isArray(next.backgrounds) && next.backgrounds.length) config.backgrounds = next.backgrounds;
-  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(4, Math.max(0.25, next.aspect));
+  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(8, Math.max(0.125, next.aspect));
   if (next.sheet === null || (next.sheet?.mm > 0 && next.sheet.aspect > 0)) config.sheet = next.sheet;
   if (Number.isFinite(next.photoEdge) && next.photoEdge >= 400 && next.photoEdge <= 2400) config.photoEdge = Math.round(next.photoEdge);
   for (const key of ['maxItems', 'maxPhotos', 'maxText', 'maxUploads']) {

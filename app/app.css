@@ -978,7 +978,8 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start {
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view { display: grid; place-items: center; aspect-ratio: 16 / 9; background: #eef1f7; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view .fe-card { width: auto; height: 100%; }
 .cv-blank-paper { display: grid; place-items: center; height: 88%; background: #fff; border: 1.5px dashed #a8b2dc; color: #4a5bb8; }
-.cv-blank-paper svg { width: 22px; height: 22px; }
+.cv-blank-paper.is-wide { width: 94%; height: auto; }
+.cv-blank-paper svg { width: min(22px, 80%); height: 22px; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start-view .fe-card.is-wide { width: 100%; height: auto; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start:hover:not(:disabled) { border-color: #b4bde8; background: #f0f3ff; }
 body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-start:hover:not(:disabled) .cv-start-view { transform: none; outline-color: transparent; }

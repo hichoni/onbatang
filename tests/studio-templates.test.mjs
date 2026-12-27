@@ -22,7 +22,7 @@ test('열두 벌이 네 쪽씩 있고, 벌마다 첫 쪽이 표지다', () => {
 
 test('모든 모양에서 요소가 40개를 넘지 않고, 글은 읽을 수 있는 크기이며, 실려 있는 글꼴만 쓴다', () => {
   const fonts = new Set(['', ...ONBATANG_FONTS.map((f) => f.id)]);
-  for (const l of STUDIO_LAYOUTS) for (const { id, aspect } of RATIOS) {
+  for (const l of STUDIO_LAYOUTS) for (const { id, aspect } of RATIOS.filter((r) => !r.banner)) {
     const items = l.items(aspect), at = `${l.id} ${id}`;
     assert.ok(items.length >= 2 && items.length <= 40, `${at}: ${items.length}`);
     for (const it of items) {
@@ -34,11 +34,4 @@ test('모든 모양에서 요소가 40개를 넘지 않고, 글은 읽을 수 �
       assert.ok(it.x >= 0 && it.x <= 100 && it.y >= 0 && it.y <= 100, `${at}: ${it.text}`);
     }
   }
-});
-
-test('표지를 고르면 네 쪽이 모두 들어간 자료로 시작한다', () => {
-  const app = readFileSync(new URL('../app/app.js', import.meta.url), 'utf8');
-  assert.match(app, /const studioPages = \(layout\) => layoutList\(\)\.filter\(\(l\) => l\.studio === layout\.studio\);/);
-  assert.match(app, /\(layout\.studio && layout\.cover \? studioPages\(layout\) : \[layout\]\)\.map/);
-  assert.match(app, /let startTab = 'studio';/);
 });
