@@ -79,7 +79,7 @@ test('the phone home keeps every start action on screen and never scrolls sidewa
   }
   // 틀 종류는 모두 누를 수 있다(가려지거나 화면 밖에 있지 않다)
   await page.setViewportSize({width: 320, height: 812});
-  for (const kind of ['basic', 'occasion', 'collection', 'theme']) {
+  for (const kind of ['theme', 'occasion', 'collection', 'studio']) {
     const button = page.locator(`.cv-seg-btn[data-starts="${kind}"]`);
     if (!await button.count()) continue;
     await button.scrollIntoViewIfNeeded();

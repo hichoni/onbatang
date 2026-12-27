@@ -47,12 +47,12 @@ test('a refresh right after typing keeps the edit and reopens the same drawing o
   assert.equal(await editing(page), false);
   await page.locator('.cv-start').first().click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
-  // Add a second slide so the reopened slide number is checked too.
+  // The first template opens as four slides; add one more so the count is not just the template's.
   await page.locator('.cv-strip .cv-slide.add').click();
-  await page.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide:not(.add)').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide:not(.add)').length === 5);
   await page.locator('.cv-strip .cv-slide:not(.add)').first().click();
-  const card = await page.locator('.cv-canvas .fe-card').first().boundingBox();
-  await page.mouse.dblclick(card.x + card.width * .3, card.y + card.height * .45);
+  const words = await page.locator('.cv-canvas .fe-card').first().getByText('나눔의 날').boundingBox();
+  await page.mouse.dblclick(words.x + words.width / 2, words.y + words.height / 2);
   await page.waitForFunction(() => document.activeElement?.isContentEditable);
   await page.keyboard.press('End');
   await page.keyboard.type(' 새로고침');

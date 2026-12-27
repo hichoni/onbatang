@@ -1232,11 +1232,17 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   if (!written.length || !places.length) return none;
   const title = words(biggest(written)[0]);
   if (title.length > 40 || title.split('\n').length > 3) return none;
-  const [slot, ...rest] = biggest(places);
-  // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 1.6배 안). 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
+  // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 0.5~1.6배). 옆에 나란한 글은 제목 둘이다. 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
   const aspect = config.aspect > 0 ? config.aspect : 1;
-  const split = rest.every((it, i) => !/\n/.test(words(it)) && (it.y - (rest[i - 1] || slot).y) / aspect <= slot.size * 1.6);
-  if (rest.length && (!split || /\n/.test(words(slot)))) return none;
+  const stacked = (list) => list.every((it, i) => { const gap = i ? (it.y - list[i - 1].y) / aspect / it.size : 1; return !/\n/.test(words(it)) && gap >= .5 && gap <= 1.6; });
+  let pieces = biggest(places);
+  // 두세 글자짜리 첫 줄("수업 / 나눔의 날")도 같은 크기로 이어지면 제목의 조각이다
+  const wider = texts(to).filter((it) => it.size === pieces[0].size && /^[\uac00-\ud7a3]{2,3}$/.test(words(it)) || pieces.includes(it)).sort((a, b) => a.y - b.y);
+  if (wider.length > pieces.length && stacked(wider)) pieces = wider;
+  if (pieces.length > 1 && !stacked(pieces)) return none;
+  const [slot, ...rest] = pieces;
+  // 한 글자씩 내려 쓴 세로 제목 자리에는 가로로 쓴 제목이 들어가지 않는다
+  if (/^\S(?:\s*\n\s*\S){2,}$/.test(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
   return { items: to.filter((it) => !rest.includes(it)).map((it) => { if (it !== slot) return it; const { runs, ...kept } = it; return { ...kept, text: title }; }), title };
 }

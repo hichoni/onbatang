@@ -12,14 +12,16 @@ const KEEP = 8;   // 오른쪽에 함께 보여 주는 같은 벌의 장 수
  * - view(틀, mine): 미리보기 그림. mine 이 참이면 이미 쓴 제목을 넣은 모습
  * - note(틀): 바꾸면 무엇이 남는지 알려 주는 글
  * - onPick(틀): "이 틀로 바꾸기"
+ * - order: 틀 목록 전체(종류를 이 차례로 놓는다)
  * - query: 틀 줄에서 찾던 낱말(낱말이 있으면 모든 종류에서 찾는다)
  * 돌려주는 것: 닫는 함수.
  */
-export function openTemplatePicker({ groups, view, note, onPick, query = '', applyText = '이 틀로 바꾸기' }) {
+export function openTemplatePicker({ groups, view, note, onPick, query = '', order = [], applyText = '이 틀로 바꾸기' }) {
   const opener = document.activeElement;
   const all = groups.flatMap((g) => g.list);
   const kindOf = (l) => (typeof l?.kind === 'string' ? l.kind : '');
-  const kinds = [...new Set(all.map(kindOf).filter(Boolean))];
+  // 지금 쓰는 묶음이 맨 앞에 와도 종류의 차례는 틀 목록 그대로다
+  const kinds = [...new Set([...order, ...all].map(kindOf).filter(Boolean))].filter((kind) => all.some((l) => kindOf(l) === kind));
   const groupOf = (l) => groups.find((g) => g.list.includes(l));
   const isSet = (g) => g.list.length > 1 && g.list.every((l) => l.set === true);
   // 묶음의 짧은 이름: "디자인 세트 · 현장 노트" → "현장 노트"

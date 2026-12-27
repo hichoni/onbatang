@@ -2103,6 +2103,7 @@ export function createEditor({
     endEdit();
     const decorated = () => items().some((it) => it.t !== 'image');
     closePicker = openTemplatePicker({
+      order: layoutList(),
       groups: layoutGroups(), query: layoutQuery,
       view: (l, mine) => designView({ bg: l.bg || card.bg, items: mine ? carryTitle(items(), layoutItems(l.id)).items : layoutItems(l.id) }),
       note: (l) => (!decorated() ? '모든 글과 도형을 직접 고칠 수 있어요.'
@@ -4471,7 +4472,8 @@ export function createEditor({
       if (!g) groups.push(g = { name, list: [] });
       g.list.push(l);
     }
-    const mine = groups.findIndex((g) => g.list.some((l) => l.bg && cleanBg(l.bg) === card.bg));
+    // 지금 장과 바탕이 같은 묶음을 맨 앞에. 흰 바탕과 단순한 짜임(plain)의 바탕은 새 장에도 흔해서 실마리로 쓰지 않는다.
+    const mine = card.bg === '#ffffff' ? -1 : groups.findIndex((g) => g.list.some((l) => l.bg && !l.plain && cleanBg(l.bg) === card.bg));
     if (mine > 0) groups.unshift(...groups.splice(mine, 1));
     return groups;
   }

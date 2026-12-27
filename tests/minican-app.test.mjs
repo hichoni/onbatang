@@ -122,7 +122,7 @@ test('압축 파일(zip): 이름 · 크기 · 검사 값이 맞게 적힌다', (
   assert.equal(view.getUint16(end + 10, true), 2);
 });
 
-test('템플릿: 기본 짜임 · 주제 테마 · 행사와 연수. 네 가지 모양 모두에서 요소를 만든다', () => {
+test('틀: 기본 틀, 주제 테마, 행사와 연수, 단순한 짜임. 모든 모양에서 요소를 만든다', () => {
   const basic = SHARED_LAYOUTS.filter((l) => l.group === BASIC_GROUP);
   const covers = SHARED_LAYOUTS.filter((l) => l.cover);
   assert.equal(basic.length, 6);
@@ -139,8 +139,8 @@ test('템플릿: 기본 짜임 · 주제 테마 · 행사와 연수. 네 가지 
   }
 });
 
-test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴)', () => {
-  const titleFonts = () => SHARED_LAYOUTS.flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
+test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴). 기본 틀은 벌마다 정한 글꼴을 쓴다', () => {
+  const titleFonts = () => SHARED_LAYOUTS.filter((l) => !l.studio).flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
   setTitleFont('');
   assert.equal(TITLE_FONT, '');
   assert.ok(titleFonts().every((f) => f === ''));
@@ -186,7 +186,7 @@ test('편집기 자체에는 인증·서버 API가 없고 GBE-AI Lab 연결 주�
     // SVG · XHTML 이름표(namespace)는 주소가 아니다(요청을 보내지 않는다).
     assert.doesNotMatch(allowed.replaceAll('http://www.w3.org/2000/svg', '').replaceAll('http://www.w3.org/1999/xhtml', ''), /https?:\/\//, `${f}: 바깥 주소`);
     assert.doesNotMatch(src, /firebase|firestore|tinkerlab|틴커랩|signInWithPassword|access_token|service_role/i, f);
-    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:pptx-import\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
+    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:(?:pptx-import|studio)\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
   }
   assert.doesNotMatch(readFileSync(APP + 'app.css', 'utf8'), /cv-team|cv-roster|cv-me\b|cv-adopt/);
 });
