@@ -1,22 +1,25 @@
 // 왼쪽 도구 칸과 캔버스 확대(app/editor-workspace.js · app/canvas-view.js · app/app.css).
-// 도구 칸을 여닫아도 장은 1px 도 움직이지 않고, 확대한 채로 고친 결과는 맞춤 크기에서 고친 것과 같다.
+// 도구 칸을 열면 캔버스가 비켜 칸이 장을 가리지 않고, 닫으면 장은 제자리로 온다. 확대한 채로 고친 결과는 맞춤 크기에서 고친 것과 같다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {openTool} from './open-tool.mjs';
 import {setup, options, rects, stageBox, meets, near, at, zoomText, settle, persisted, TOOLS} from './canvas-view-setup.mjs';
 
-test('도구 칸은 왼쪽 열에 열리고, 어느 도구를 여닫아도 장은 그대로 있다', options, async t => {
+test('도구 칸은 왼쪽에 열리고 캔버스가 비킨다. 도구를 바꿔도 장은 그대로, 닫으면 제자리로 온다', options, async t => {
   const {page, errors, shot} = await setup(t);
   for (const [width, height] of [[1366, 768], [1440, 900], [1024, 768]]) {
     await page.setViewportSize({width, height});
     await settle(page);
     const before = await stageBox(page);
+    let opened = null;
     for (const tool of TOOLS) {
       await openTool(page, tool);
       await page.locator(`.fe-tabbody[data-panel="${tool}"]`).waitFor();
       const now = await rects(page), at = `${tool} ${width}x${height}`;
-      assert.deepEqual(now.stage, before, at + ': 장의 자리와 크기');
-      for (const other of ['stage', 'props', 'undo', 'steps', 'zoom']) assert.ok(!meets(now.shelf, now[other]), `${at}: 칸이 ${other} 을(를) 가리지 않는다`);
+      opened ||= now.stage;
+      assert.deepEqual(now.stage, opened, at + ': 도구를 바꿔도 장의 자리와 크기는 같다');
+      assert.ok(now.stage.w >= before.w * .7, at + ': 장이 많이 작아지지 않는다');
+      for (const other of ['stage', 'props', 'undo', 'steps', 'zoom', 'strip', 'notes']) assert.ok(!meets(now.shelf, now[other]), `${at}: 칸이 ${other} 을(를) 가리지 않는다`);
       const inside = await page.locator('.fe-tabbody').evaluate(n => ({wide: n.scrollWidth - n.clientWidth, out: [...n.querySelectorAll('button,select,input,summary')].filter(b => b.getClientRects().length && (b.getBoundingClientRect().right > n.getBoundingClientRect().right + 1 || b.scrollWidth > b.clientWidth + 2)).map(b => b.textContent || b.className)}));
       assert.ok(inside.wide <= 0, at + ': 옆으로 넘치지 않는다');
       assert.deepEqual(inside.out, [], at + ': 단추의 글이 넘치지 않는다');
@@ -65,24 +68,25 @@ test('칸을 연 채 제목을 넣고 꾸미고, 이전 · 다음 단추로 장�
   assert.deepEqual(errors, []);
 });
 
-test('장 목록을 좁히거나 접어 둔 기기에서도 장은 그대로이고 실행 취소가 보인다', options, async t => {
-  for (const rail of [{width: 160, collapsed: false}, {width: 196, collapsed: true}]) {
+test('장 목록을 키우거나 접어 둔 기기에서도 도구 칸이 다른 것을 가리지 않는다', options, async t => {
+  for (const rail of [{height: 140, collapsed: false}, {height: 140, collapsed: true}]) {
     const {page, errors, shot} = await setup(t, {rail});
-    const before = await stageBox(page);
-    assert.equal(Math.round((await page.locator('.cv-strip').boundingBox()).width), rail.collapsed ? 48 : 160);
+    assert.equal(Math.round((await page.locator('.cv-strip').boundingBox()).height), rail.collapsed ? 36 : 140);
+    let opened = null;
     for (const tool of TOOLS) {
       await openTool(page, tool);
       const now = await rects(page);
-      assert.deepEqual(now.stage, before, tool);
+      opened ||= now.stage;
+      assert.deepEqual(now.stage, opened, tool);
       assert.ok(now.shelf.w >= 272);
-      for (const other of ['props', 'undo', 'steps', 'notes']) assert.ok(!meets(now.shelf, now[other]), `${tool}: ${other}`);
+      for (const other of ['stage', 'props', 'undo', 'steps', 'notes', 'strip', 'zoom']) assert.ok(!meets(now.shelf, now[other]), `${tool}: ${other}`);
     }
-    await shot('rail-' + (rail.collapsed ? 'collapsed' : 'narrow'));
+    await shot('strip-' + (rail.collapsed ? 'collapsed' : 'tall'));
     assert.deepEqual(errors, []);
   }
-  // 예전 판이 기본값으로 적어 둔 196은 고른 너비가 아니다: 새 기본 너비로 연다
+  // 높이가 적혀 있지 않거나 이상하면 기본 높이로 연다
   const {page} = await setup(t, {rail: {width: 196, collapsed: false}});
-  assert.equal(Math.round((await page.locator('.cv-strip').boundingBox()).width), 272);
+  assert.equal(Math.round((await page.locator('.cv-strip').boundingBox()).height), 80);
 });
 
 test('틀 미리보기는 자르지 않고 보이고, 장 목록의 번호와 손잡이는 알아볼 수 있다', options, async t => {
@@ -96,10 +100,12 @@ test('틀 미리보기는 자르지 않고 보이고, 장 목록의 번호와 �
     const slide = document.querySelector('.cv-slide.on'), no = getComputedStyle(slide.querySelector('.cv-slide-no'));
     const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
     const [a, b] = [lum(no.color), lum(no.backgroundColor)].sort((x, y) => y - x);
-    return {contrast: (a + .05) / (b + .05), grip: slide.querySelector('.cv-slide-grip').getBoundingClientRect().right, view: slide.getBoundingClientRect().left};
+    return {contrast: (a + .05) / (b + .05), grip: getComputedStyle(document.querySelector('.cv-slide:not(.on) .cv-slide-grip')).opacity};
   });
   assert.ok(rail.contrast > 4.5, '고른 장의 번호 대비 ' + rail.contrast);
-  assert.ok(rail.grip <= rail.view, '순서 손잡이가 미리보기를 가리지 않는다');
+  assert.equal(rail.grip, '0', '순서 손잡이는 가리킬 때만 보여 미리보기를 가리지 않는다');
+  await page.locator('.cv-slide:not(.on):not(.add)').first().hover();
+  assert.equal(await page.locator('.cv-slide:not(.on) .cv-slide-grip').first().evaluate(n => getComputedStyle(n).opacity), '1');
   // 도구 이름은 단추의 세로 가운데에 있다
   for (const off of await page.locator('.fe-tool-group').evaluateAll(list => list.map(b => { const r = b.getBoundingClientRect(), s = b.querySelector('span:not(.fe-tab-icon)').getBoundingClientRect(); return (r.top + r.bottom) / 2 - (s.top + s.bottom) / 2; }))) near(off, 0, 1, '도구 이름의 세로 가운데');
 });
@@ -143,12 +149,11 @@ test('확대: 단추 · 글쇠 · 가리킨 곳을 기준으로 한 Ctrl+휠 · 
     await page.keyboard.press('Control+0');
   }
   assert.equal(await page.evaluate(() => window.visualViewport.scale), 1);
-  // 큰 화면에서 도구 칸을 열어도 장은 그대로, 속성과 도구 칸을 덮지 않는다
+  // 크게 본 채 도구 칸을 열어도 장이 칸이나 속성 줄을 덮지 않는다
   await page.keyboard.press('Control+Equal'); await page.keyboard.press('Control+Equal'); await page.keyboard.press('Control+Equal');
-  const large = await stageBox(page);
-  await openTool(page, 'element');
-  assert.deepEqual(await stageBox(page), large);
-  const {canvas, shelf} = await rects(page);
+  await openTool(page, 'element'); await settle(page);
+  const large = await stageBox(page), {canvas, shelf} = await rects(page);
+  assert.ok(canvas.x >= shelf.right - 1, '캔버스는 도구 칸의 오른쪽에 있다');
   assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.fe-tabbody'), [shelf.right - 20, shelf.y + 200]), true);
   assert.ok(large.x < canvas.x && large.right > canvas.right);
   await shot('zoomed');
@@ -295,7 +300,9 @@ test('확대한 채 글 고치기 · 선 잇기 · 오른쪽 단추 메뉴 · �
   const hint = await page.locator('.fe-link-hint').boundingBox();
   assert.ok(hint.x >= canvas.x - 1 && hint.x + hint.width <= canvas.right + 1 && hint.y >= canvas.y - 1 && hint.y + hint.height < canvas.bottom, '잇기 안내가 화면 안에 있다: ' + JSON.stringify(hint));
   await shot('link-zoomed');
-  await click(items.nth(2));
+  const round = await items.nth(2).boundingBox();
+  assert.ok(round.y + 20 < canvas.bottom, '이을 조각의 윗부분이 보인다');
+  await page.mouse.click(round.x + round.width / 2, Math.min(round.y + round.height / 2, canvas.bottom - 12));
   const linked = await persisted(page, saved, r => r.slides[0].items.some(it => it.t === 'link'));
   const link = linked.slides[0].items.find(it => it.t === 'link');
   assert.deepEqual([link.from, link.to], ['ecvshape0000', 'ecvround0000']);

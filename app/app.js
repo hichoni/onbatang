@@ -1,12 +1,12 @@
 // 미니캔 앱: 내 그림들 → 새 그림 → 꾸미기(그림의 모양은 꾸미는 화면에서 언제든 바꾼다) → 그림·영상 파일로 내려받기.
 // 편집기는 모듈(src/)의 것을 쓴다. 그림은 기기에 저장하며, 선택적 계정/AI-G 연결은 호스트가 제공한다.
 // 들여 쓰는 곳은 startMinican({ fonts, titleFont, storage, onView, brand, sync })로 시작한다(index.html 이 그 예다).
-// 화면의 짜임: 첫 화면(소개·새로 만들기 + 템플릿 + 내 그림), 편집 화면(상단 문서·도구, 왼쪽 장 목록, 가운데 캔버스, 오른쪽 선택 속성).
+// 화면의 짜임: 첫 화면(소개·새로 만들기 + 템플릿 + 내 그림), 편집 화면(상단 문서·도구, 그 아래 고른 조각의 속성 줄, 가운데 캔버스, 맨 아래 장 목록).
 //             편집 화면은 창을 채우고, 좁은 화면에서는 장 목록·속성·삽입 칸을 필요할 때 연다(app.css).
 import { el, toast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
 import { onbatangLoading,deferredOnbatangLoading } from './loading.js';
-import {bindFilmstrip,bindPageRail} from './filmstrip.js';
+import {bindFilmstrip,bindPageStrip,revealTile,stripScroll,setStripScroll} from './filmstrip.js';
 import {bindSlideDrop, guardedHtml} from './slide-drop.js';
 import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
@@ -1383,7 +1383,7 @@ function openDesign(record, isNew) {
 }
 
 /**
- * 장 중심 편집 화면: 위 막대(bar)·도구, 왼쪽 장 목록, 가운데 캔버스, 오른쪽 선택 속성. O.strip · O.shell 을 채운다.
+ * 장 중심 편집 화면: 위 막대(bar)·도구, 속성 줄, 캔버스, 아래 장 목록(좁은 화면에서는 속성과 장 목록이 서랍). O.strip · O.shell 을 채운다.
  * O 에는 editor 와 alert(저장하지 못했을 때의 띠)가 있어야 한다.
  */
 function editorShell(O, bar) {
@@ -1425,7 +1425,7 @@ function editorShell(O, bar) {
       presentationAction&&el('button',{class:'btn cv-html-action',type:'button',dataset:{presentationDesign:''},onClick:()=>openPresentationMaker(O,'design')},'화면 편집'),
       presentationAction&&el('button',{class:'btn cv-html-action',type:'button',dataset:{presentationEdit:''},onClick:()=>openPresentationMaker(O)},'AI로 이어 만들기'),
       el('button', {class: 'btn cv-html-action', type: 'button', onClick: () => { O.editor.openTab('upload'); O.workspace.openTools(); }}, 'HTML 설정'),
-      // AI-G 도우미: 장을 다듬어 달라고 부탁하거나(AI-G 를 이어 준 곳), AI 없이 움직임을 자동으로 다듬는다. 오른쪽 속성 칸 자리에 열린다.
+      // AI-G 도우미: 장을 다듬어 달라고 부탁하거나(AI-G 를 이어 준 곳), AI 없이 움직임을 자동으로 다듬는다. 캔버스 오른쪽에 열리고 그만큼 캔버스가 비킨다.
       // AI는 AI-G를 이어 준 곳(GBE-AI Lab)에서만 쓴다. 독립 온바탕에는 AI 이름 없이 '움직임 다듬기'만 보인다.
       activityAuthoring && appMaker
         ? el('button', { class: 'cv-assist-toggle', type: 'button', 'aria-expanded': 'false', dataset: { assistToggle: '' }, title: 'AI-G 도우미: 장을 다듬고 움직임을 입혀요', onClick: () => toggleAssist(O) }, gaiOwl(), el('span', { class: 'cv-lbl', text: 'AI-G 도우미' }))
@@ -1658,7 +1658,7 @@ function renderStrip(O) {
   if (O.assist && O.shell?.classList.contains('assist-open')) queueMicrotask(() => { if (!O.closed) O.assist?.refresh(); });   // 도우미 칸의 '지금 장' · 장 고르기 목록을 맞춘다
   O.activityConfig?.remove();O.activityConfig=null;
   if(O.materialDeck&&O.strip.dataset.materialLayout==='1'){
-    renderMaterialNavigation(O,O.strip.querySelector('.cv-slide-list').scrollTop);
+    renderMaterialNavigation(O,stripScroll(O.strip.querySelector('.cv-slide-list')));
     const pages=materialPages(O),at=pages.findIndex(v=>v.record.id===O.record.id&&v.index===O.at),tools=O.strip.querySelectorAll('.cv-slide-tool');
     tools[0].disabled=at<=0;tools[1].disabled=at>=pages.length-1;tools[2].disabled=O.slides.length>=MAX_SLIDES;
     const del=tools[3];del.disabled=O.slides.length===1&&!O.editor.getDesign().items.length&&!hasVideo(O.editor.getDesign());
@@ -1671,7 +1671,7 @@ function renderStrip(O) {
   const aspect = aspectOf(O.record);
   const n = O.slides.length;
   const full = n >= MAX_SLIDES;
-  const left = O.strip.querySelector('.cv-slide-list')?.scrollTop || 0;
+  const left = stripScroll(O.strip.querySelector('.cv-slide-list'));
   // 움직임(발표할 때)이 있는 장에는 작은 표시가 붙는다
   const used = new Set();
   const thumbs = O.slides.map((d, i) => {
@@ -1724,21 +1724,12 @@ function renderStrip(O) {
       el('button',{class:'btn cv-activity-edit',type:'button',dataset:{editActivity:''},onClick:()=>configureActivity(O,true)},'활동 설정')));
   updateActivityTools(O);
   if (O.co) paintCo(O);                  // 같이 고치는 중: 다른 사람이 보는 장에 그 사람의 색 점 · 내가 보는 장을 알린다
-  // 띠를 다시 그려도 옆으로 넘겨 둔 자리는 그대로 두고, 고른 장이 안 보일 때에만 그쪽으로 (부드럽게) 넘긴다.
+  // 띠를 다시 그려도 넘겨 둔 자리는 그대로 두고, 고른 장이 안 보일 때에만 그쪽으로 넘긴다.
   const list = O.strip.querySelector('.cv-slide-list');
-  const on = list.querySelector('.cv-slide.on');
-  list.scrollTop = left;
-  if (on) {
-    const box = list.getBoundingClientRect();
-    const r = on.getBoundingClientRect();
-    const by = r.top < box.top + 8 ? r.top - box.top - 8 : r.bottom > box.bottom - 8 ? r.bottom - box.bottom + 8 : 0;
-    if (by) list.scrollBy({ top: by, behavior: 'auto' });
-  }
   renderMaterialNavigation(O,left);
   decorateStrip(O);
-  list.scrollTop = left;
-  const selected = list.querySelector('.cv-slide.on');
-  if (selected) { const box = list.getBoundingClientRect(), r = selected.getBoundingClientRect(); list.scrollTop += r.top < box.top + 8 ? r.top - box.top - 8 : r.bottom > box.bottom - 8 ? r.bottom - box.bottom + 8 : 0; }
+  setStripScroll(list, left);
+  revealTile(list, list.querySelector('.cv-slide.on'));
   if(O.materialDeck)O.strip.dataset.materialLayout='1';
 }
 // 장만 옮겼을 때(목록은 그대로): 띠를 통째로 다시 만들지 않고 고른 표시 · 떠난 장의 작은 그림과 표시 · 장 번호 · 도구만 맞춘다.
@@ -1766,8 +1757,7 @@ function selectStripSlide(O, from) {
   updateActivityTools(O);
   O.tray?.refresh();                      // 이전 · 다음 단추와 캔버스 머리의 장 번호
   if (O.co) paintCo(O);
-  const on = tiles[O.at];
-  if (on) { const box = list.getBoundingClientRect(), r = on.getBoundingClientRect(); list.scrollTop += r.top < box.top + 8 ? r.top - box.top - 8 : r.bottom > box.bottom - 8 ? r.bottom - box.bottom + 8 : 0; }
+  revealTile(list, tiles[O.at]);
   return true;
 }
 function moveStripSelection(O,delta){if(O.materialDeck){const pages=materialPages(O),from=pages.findIndex(v=>v.record.id===O.record.id&&v.index===O.at);reorderStrip(O,from,from+delta);}else changeSlides(O,(slides,at)=>moveSlide(slides,at,delta));}
@@ -1796,25 +1786,25 @@ async function reorderStrip(O,from,to,{replay=false}={}){
 }
 function decorateStrip(O){
   const list=O.strip.querySelector('.cv-slide-list'),count=O.strip.querySelector('.cv-slide-count');
-  const size=el('input',{type:'range',min:'152',max:'300',step:'1',value:'272','aria-label':'장 목록 너비',dataset:{trayWidth:''}});
-  const guide=window.matchMedia('(pointer: coarse)').matches?'손잡이로 순서 변경 · 목록을 밀어 이동':'끌어서 순서 변경 · Alt+↑/↓로도 옮겨요';
+  const size=el('input',{type:'range',min:'68',max:'200',step:'1',value:'92','aria-label':'장 목록 크기',dataset:{traySize:''}});
+  const guide=window.matchMedia('(pointer: coarse)').matches?'손잡이로 순서 변경 · 목록을 밀어 이동':'끌어서 순서 변경 · Alt+방향키로도 옮겨요';
   const bodyId=O.trayId??=newId('u');
   const toggle=el('button',{class:'cv-tray-toggle',type:'button','aria-controls':bodyId,title:'슬라이드 목록 접기/펼치기'},el('span',{class:'cv-tray-toggle-label'},'목록 접기'),el('span',{class:'cv-tray-chevron','aria-hidden':'true'},'⌄'));
   const page=(dir,text)=>el('button',{class:'cv-slide-scroll cv-tray-page',type:'button',dataset:{trayStep:String(dir)},'aria-label':text},dir<0?'‹':'›');
-  const options=el('div',{class:'cv-tray-options'},el('div',{class:'cv-tray-options-heading'},el('b',{},'장 도구'),el('button',{class:'cv-tray-reset',type:'button',dataset:{trayReset:''}},'너비 초기화')),
+  const options=el('div',{class:'cv-tray-options'},el('div',{class:'cv-tray-options-heading'},el('b',{},'장 도구'),el('button',{class:'cv-tray-reset',type:'button',dataset:{trayReset:''}},'크기 초기화')),
     O.strip.querySelector('.cv-slide-tools'),
-    el('div',{class:'cv-tray-options-row'},el('label',{class:'cv-strip-size'},'목록 너비',size)),
+    el('div',{class:'cv-tray-options-row'},el('label',{class:'cv-strip-size'},'목록 크기',size)),
     el('p',{class:'cv-strip-guide',text:guide}),O.strip.querySelector('.cv-material-hint'));
-  const menu=el('details',{class:'cv-tray-menu'},el('summary',{'aria-label':'슬라이드 도구 열기',title:'장 복제·삭제·순서·너비·결과 가져오기'},'···'),options);
+  const menu=el('details',{class:'cv-tray-menu'},el('summary',{'aria-label':'슬라이드 도구 열기',title:'장 복제·삭제·순서·크기·결과 가져오기'},'···'),options);
   const header=el('div',{class:'cv-strip-header'},toggle,count,page(-1,'이전 슬라이드'),page(1,'다음 슬라이드'),menu);
   const body=el('div',{class:'cv-tray-body',id:bodyId},list);
-  const grip=el('div',{class:'cv-tray-grip',role:'separator',tabindex:'0','aria-orientation':'vertical','aria-label':'장 목록 너비 조절','aria-controls':bodyId,'aria-valuemin':'48','aria-valuemax':'300',title:'좌우로 끌어 목록 너비 조절 · 방향키로도 조절'});
+  const grip=el('div',{class:'cv-tray-grip',role:'separator',tabindex:'0','aria-orientation':'horizontal','aria-label':'장 목록 높이 조절','aria-controls':bodyId,'aria-valuemin':'36','aria-valuemax':'200',title:'위아래로 끌어 목록 높이 조절 · 방향키로도 조절'});
   O.strip.replaceChildren(grip,header,body);list.tabIndex=0;
-  O.tray??=bindPageRail(O.strip,{key:`onbatang.page-rail.v2.${storageName()}`,
+  O.tray??=bindPageStrip(O.strip,{key:`onbatang.page-strip.v3.${storageName()}`,
     navigation:()=>{const at=O.materialDeck?materialPages(O).findIndex(v=>v.record.id===O.record.id&&v.index===O.at):O.at,n=O.materialDeck?materialPages(O).length:O.slides.length;return {previous:at>0,next:at<n-1};},
     step:delta=>{if(O.materialDeck){const pages=materialPages(O),at=pages.findIndex(v=>v.record.id===O.record.id&&v.index===O.at);if(pages[at+delta])navigateMaterialPage(O,pages[at+delta]);}else goSlide(O,O.at+delta);}});
   O.tray.refresh();
-  O.stripDrag=bindFilmstrip(list,{vertical:true,reorder:(from,to)=>reorderStrip(O,from,to),busy:()=>O.closed||O.leaving||!!O.inlineImport||app.inert});
+  O.stripDrag=bindFilmstrip(list,{reorder:(from,to)=>reorderStrip(O,from,to),busy:()=>O.closed||O.leaving||!!O.inlineImport||app.inert});
 }
 
 // Stored PPT parts stay independent. The editor shows their pages as one deck
@@ -1911,7 +1901,7 @@ function renderMaterialNavigation(O,left=0) {
    O.stripDrag?.destroy();rail.replaceChildren(...nodes);
    // Rebind only when the page set/order changes, never on selection.
    for(const grip of rail.querySelectorAll('.cv-slide-grip'))grip.remove();
-   if(O.strip.dataset.materialLayout==='1')O.stripDrag=bindFilmstrip(rail,{vertical:true,reorder:(from,to)=>reorderStrip(O,from,to),busy:()=>O.closed||O.leaving||!!O.inlineImport||app.inert});
+   if(O.strip.dataset.materialLayout==='1')O.stripDrag=bindFilmstrip(rail,{reorder:(from,to)=>reorderStrip(O,from,to),busy:()=>O.closed||O.leaving||!!O.inlineImport||app.inert});
   }
   const count=O.strip.querySelector('.cv-slide-count');
   count.textContent=`${at+1} / ${pages.length}쪽 · 전체 PPT`;
@@ -1919,8 +1909,8 @@ function renderMaterialNavigation(O,left=0) {
   if(!O.strip.querySelector('.cv-material-hint'))O.strip.append(el('span',{class:'cv-material-hint',text:'모든 쪽을 이어서 편집할 수 있어요. 변경은 이 기기에 자동 저장돼요.'}));
   const selected=rail.querySelector('.on');
   const key=`${O.record.id}:${O.at}`;
-  rail.scrollTop=left;
-  if(selected&&O.materialScrollTarget!==key){const box=rail.getBoundingClientRect(),r=selected.getBoundingClientRect();rail.scrollTop+=r.top<box.top+8?r.top-box.top-8:r.bottom>box.bottom-8?r.bottom-box.bottom+8:0;}
+  setStripScroll(rail,left);
+  if(selected&&O.materialScrollTarget!==key)revealTile(rail,selected);
   O.materialScrollTarget=key;
   O.tray?.refresh();
 }
@@ -4538,7 +4528,7 @@ async function openInlineImport(O, context, action=importAction) {
       releaseControls();
       upsert(ready); openDesign(ready, false);
       if (Number.isSafeInteger(slideIndex) && slideIndex > 0 && slideIndex < S.open.slides.length) goSlide(S.open, slideIndex);
-      if (typeof tab === 'string') { S.open.editor.openTab(tab); S.open.workspace.showPages(); }      // 가져온 장들이 도구 칸에 가려지지 않게
+      if (typeof tab === 'string') { S.open.editor.openTab(tab); }
     } catch (error) {
       session.closing = false;
       if (!O.closed) back.disabled = false;

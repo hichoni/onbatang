@@ -1423,6 +1423,8 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero{overflow:visible;z
 .cv-page-workspace.pages-collapsed .cv-tray-options{top:140px}
 .cv-page-workspace>.cv-properties{grid-area:4/3/5/4;position:relative;min-width:0;min-height:0;overflow:auto;border-left:1px solid var(--cv-line);background:#fffdf8;z-index:10;overscroll-behavior:contain;scrollbar-width:thin}
 .cv-page-workspace .cv-properties .fe-tools{position:static;min-width:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+/* 좁은 화면의 속성 서랍(899px 이하). 넓은 화면의 한 줄 모양은 이 파일 끝에 있다 */
+@media(max-width:899px){
 .fe-inspector-heading{display:grid;gap:6px;padding:20px 16px 16px;border-bottom:1px solid var(--cv-line)}
 .fe-inspector-title{font-size:15px;font-weight:750}
 .fe-inspector-note{font-size:11px;line-height:1.5;color:var(--muted)}
@@ -1443,6 +1445,7 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero{overflow:visible;z
 .cv-page-workspace .cv-properties .fe-pop-close{right:12px;top:8px}
 .cv-page-workspace .cv-properties .fe-pos-grid{min-width:0}
 .cv-page-workspace .cv-properties .fe-btn{min-width:0;white-space:normal}
+}
 .cv-pages-toggle,.cv-properties-toggle,.cv-properties-close{display:none}
 /* ---- 확대와 화면 옮기기(canvas-view.js). 100%는 화면에 맞춤이고, 크기는 실제 너비로 바꾼다 ---- */
 .cv-page-workspace .cv-canvas{grid-row:2;touch-action:none}
@@ -1587,14 +1590,9 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero{overflow:visible;z
  .cv-page-workspace .cv-canvas{--cv-canvas-pad:38px 18px 26px}
  .cv-page-workspace .fe-history-tools .fe-tb{min-width:32px}
 }
-/* ---- 넓은 화면의 도구 칸: 왼쪽 열에 열린다. 장과 속성을 가리지 않고, 여닫아도 장은 움직이지 않는다 ---- */
+/* ---- 넓은 화면의 도구 칸: 왼쪽에 열리고, 그만큼 캔버스가 옆으로 비킨다(자리는 이 파일 끝의 짜임이 정한다) ---- */
 @media(min-width:900px){
  .cv-page-workspace .cv-side .fe-tabbody{grid-area:4/1/5/2;inset:0 auto 0 0;width:max(100%,var(--cv-shelf-width));height:auto;max-height:none;padding:0 14px 24px;gap:12px;align-content:start;border:0;border-right:1px solid var(--cv-line);box-shadow:none}
- .cv-page-workspace.shelf-over .cv-side .fe-tabbody{box-shadow:8px 0 18px #24322d1f}
- /* 장 목록이 도구 칸보다 좁으면 캔버스 머리와 노트를 칸의 오른쪽으로 비킨다(실행 취소가 가려지지 않게) */
- .cv-page-workspace:not(.folded)>.cv-work{--cv-shelf-over:max(0px,calc(var(--cv-shelf-width) - var(--cv-pages-width)))}
- .cv-page-workspace .cv-work-head{padding-left:calc(var(--cv-shelf-over,0px) + 14px)}
- .cv-page-workspace .cv-work>.fe-notes{padding-left:var(--cv-shelf-over,0px)}
  .cv-page-steps{display:flex;flex:none;gap:2px;padding-left:9px;border-left:1px solid var(--cv-line)}
  :where(.cv-page-workspace) .cv-page-step{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--text);cursor:pointer}
  .cv-page-step:hover:not(:disabled){background:#e5eee7;color:#215f52}
@@ -1906,3 +1904,126 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero{overflow:visible;z
 .cv-slide-drop[hidden] { display: none; }
 .cv-trash-item:focus-visible { outline: 3px solid #286f62; outline-offset: 2px; }
 body.cv-file-drag iframe:not(.fe-web-frame[srcdoc]) { pointer-events: none !important; }
+
+/* ---- 넓은 화면의 짜임(900px 이상) ----
+   도구 이름 줄 아래에 실행 취소 · 장 넘기기 · 고른 조각의 속성이 한 줄로 놓이고, 장 목록은 맨 아래의 얇은 띠다.
+   양옆에는 늘 떠 있는 칸이 없다: 도구 칸(왼쪽)과 도우미(오른쪽)는 부를 때만 열리고 캔버스가 비켜 준다. */
+@media(min-width:900px){
+ .cv-app.cv-page-workspace,.cv-app.cv-page-workspace.inline-importing{--cv-properties-width:0px;--cv-row:50px;--cv-row-start:182px;--cv-foot:176px;
+  grid-template-columns:0 minmax(0,1fr) var(--cv-properties-width);grid-template-rows:auto auto auto minmax(0,1fr) var(--cv-strip-height,92px)}
+ .cv-app.cv-page-workspace.pages-collapsed{--cv-foot:292px}
+ .cv-page-workspace.ai-working :is(.cv-side .fe-tabbody,.cv-properties .fe-pop,.cv-properties .more-open .fe-bar){visibility:hidden}      /* AI-G가 만드는 동안 진행 안내를 가리지 않는다 */
+ .cv-app.cv-page-workspace.cv-html-mode{--cv-properties-width:0px}      /* HTML 원본에서는 도우미 칸을 쓰지 않는다: 빈 열을 남기지 않는다 */
+ .cv-page-workspace>.cv-work,.cv-page-workspace.cv-html-mode>.cv-work,.cv-page-workspace.inline-importing>.cv-work{grid-area:4/1/5/3}
+ .cv-page-workspace>.cv-assist{grid-area:4/3/6/4}
+
+ /* 실행 취소와 장 넘기기, 그 옆의 속성 줄 */
+ .cv-page-workspace .cv-work-head{box-sizing:border-box;height:var(--cv-row);min-height:0;padding:0 14px;background:#fffdf8;border-bottom:1px solid var(--cv-line)}
+ .cv-page-workspace:not(.cv-html-mode) .cv-canvas-label{display:none}
+ .cv-page-workspace>.cv-properties{--fe-row:1;grid-area:4/1/5/3;align-self:start;display:block;box-sizing:border-box;position:relative;min-width:0;height:calc(var(--cv-row) - 1px);margin-left:var(--cv-row-start);padding:0 12px 0 10px;overflow:visible;border:0;background:none;z-index:23}
+ .cv-page-workspace.assist-open>.cv-properties{visibility:visible}
+ .cv-page-workspace .cv-properties .fe-inspector{position:relative;display:flex;align-items:flex-start;height:100%;border:0;border-radius:0;box-shadow:none;background:transparent}
+ .cv-page-workspace .fe-inspector-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .cv-page-workspace .cv-properties .fe-bar{box-sizing:border-box;flex:1 1 0;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:0 4px;min-width:0;min-height:0;height:calc(var(--cv-row) - 1px);padding:0;overflow:hidden;overflow-x:hidden}
+ .cv-page-workspace .cv-properties .fe-bar>*,.cv-page-workspace .cv-properties .fe-group>*{flex-shrink:0}
+ .cv-page-workspace .cv-properties .fe-group{display:contents}
+ .cv-page-workspace .cv-properties .fe-tb{min-height:34px;margin:calc((var(--cv-row) - 35px)/2) 0;padding:5px 7px;border:1px solid transparent;border-radius:7px;background:transparent;font-size:12.5px;white-space:nowrap}
+ .cv-page-workspace .cv-properties .fe-tb:hover,.cv-page-workspace .cv-properties .fe-tb.on{background:#e5eee7;color:#215f52}
+ .cv-page-workspace .cv-properties .fe-tb.icon{min-width:32px;padding:5px}
+ .cv-page-workspace .cv-properties .fe-lbl{display:inline}
+ .cv-page-workspace .cv-properties .fe-bar>.fe-eyedropper,.cv-page-workspace .cv-properties .fe-group>.fe-eyedropper{min-width:32px;min-height:34px;padding:5px 7px;border:0;background:transparent}
+ .cv-page-workspace .cv-properties .fe-bar>.fe-eyedropper>span:not(.fe-ic),.cv-page-workspace .cv-properties .fe-group>.fe-eyedropper>span:not(.fe-ic){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .cv-page-workspace .cv-properties .fe-font{width:124px;max-width:124px;height:34px;border-width:1px;font-size:12.5px}
+ .cv-page-workspace .cv-properties .fe-size{border-width:1px;margin:0}
+ .cv-page-workspace .cv-properties .fe-size .fe-tb{min-height:30px;margin:0}
+ .cv-page-workspace .cv-properties .fe-sep{flex:none;align-self:center;width:1px;height:20px;margin:0 3px;background:#d5d8cd}
+ .cv-page-workspace .cv-properties .fe-sep.lone{visibility:hidden}
+ .cv-page-workspace .cv-properties .fe-bar>.fe-hint{flex:1 1 0;display:block;min-width:0;margin:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:34px;color:var(--muted)}
+ .cv-page-workspace .cv-properties .fe-off{visibility:hidden}
+ .cv-page-workspace .cv-properties .fe-more{flex:0 0 76px;display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:4px;border-color:var(--cv-line);background:#fffdf8}
+ .cv-page-workspace .cv-properties .fe-more[hidden]{display:none}
+ .cv-page-workspace .more-open>.fe-more{margin-left:auto}
+ .cv-page-workspace .more-open>.fe-more .fe-chev{transform:rotate(180deg)}
+ .cv-page-workspace .cv-properties .more-open>.fe-bar{position:absolute;z-index:1;top:0;left:-10px;width:calc(100% - 70px);height:auto;padding:0 0 4px 10px;border-radius:0 0 12px 12px;background:#fffdf8;box-shadow:0 12px 22px #24322d24}
+ .cv-page-workspace .cv-properties .fe-pop{position:absolute;z-index:3;inset:auto;box-sizing:border-box;width:min(340px,calc(100vw - 24px));margin:0;padding:42px 14px 16px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--cv-line);border-radius:12px;background:#fffdf8;box-shadow:0 12px 34px #24322d30}
+ .cv-page-workspace .cv-properties .fe-pop[hidden]{display:none}
+ .cv-page-workspace .cv-properties .fe-pop:has(.fe-cut){width:min(600px,calc(100vw - 24px))}
+ .cv-page-workspace .cv-properties .fe-pop:has(.fe-cut) .fe-cut{grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+ .cv-page-workspace .cv-properties .fe-pop-close{top:7px;right:8px}
+ .cv-page-workspace .cv-properties .fe-pop .fe-tb{margin:0;border-color:#e5e8df;background:#fff}
+ .cv-page-workspace .cv-properties .fe-pop .fe-tb.on{background:#e5eee7;border-color:#9fbcab}
+
+ /* 움직임 다듬기 · AI-G 도우미 단추는 도구 이름 줄의 오른쪽 끝 */
+ .cv-page-workspace>.cv-assist-toggle{grid-area:2/1/3/-1;align-self:center;justify-self:end;margin:0 16px 0 0;z-index:13}
+ .cv-page-workspace .cv-side .fe-tabs{padding-right:170px}
+ .cv-html-mode>.cv-assist-toggle,.inline-importing>.cv-assist-toggle{display:none}
+
+ /* 도구 칸: 속성 줄 아래에서 장 목록 위까지. 여는 동안 캔버스가 그 너비만큼 비킨다 */
+ .cv-page-workspace .cv-side .fe-tabbody{grid-area:4/1/5/3;inset:var(--cv-row) auto 0 0;width:var(--cv-shelf-width)}
+ .cv-page-workspace:not(.folded):not(.inline-importing)>.cv-work>:is(.cv-canvas,.cv-html-live,.fe-notes[open]){margin-left:var(--cv-shelf-width)}
+ .cv-page-workspace .cv-canvas{--cv-canvas-pad:42px 24px 24px}
+
+ /* 발표자 노트와 크기 단추: 장 목록 오른쪽 끝에 둔다(따로 한 줄을 쓰지 않는다). 노트를 펴면 캔버스 아래에 열린다 */
+ .cv-page-workspace>.cv-work::after{content:'';position:absolute;top:100%;right:0;box-sizing:border-box;width:var(--cv-foot);height:var(--cv-strip-height,92px);border-top:1px solid #e4dfd0;border-left:1px solid var(--cv-line);background:#f5f2e9}
+ .cv-page-workspace .cv-work>.fe-notes:not([open]){position:absolute;z-index:2;top:calc(100% + var(--cv-strip-height,92px)/2 - 34px);right:0;width:var(--cv-foot);max-height:none;border:0;background:none}
+ .cv-page-workspace .cv-work>.fe-notes:not([open])>summary{box-sizing:border-box;height:32px;padding:0 12px;align-items:center}
+ .cv-page-workspace .cv-work>.fe-notes[open]>summary{padding-right:16px}
+ .cv-page-workspace .cv-work>.cv-zoom{position:absolute;z-index:3;top:calc(100% + var(--cv-strip-height,92px)/2);right:0;box-sizing:border-box;width:var(--cv-foot);height:32px;justify-content:center;padding:0 6px}
+ .cv-page-workspace.pages-collapsed .cv-work>.fe-notes:not([open]){top:calc(100% + 2px);right:178px;width:114px}
+ .cv-page-workspace.pages-collapsed .cv-work>.fe-notes:not([open]) .fe-notes-mark{display:none}
+ .cv-page-workspace.pages-collapsed .cv-work>.cv-zoom{top:calc(100% + 2px);width:178px}
+ .cv-page-workspace.inline-importing>.cv-work::after{display:none}
+
+ /* 장 목록: 맨 아래의 가로 띠 */
+ .cv-page-workspace>.cv-strip{grid-area:5/1/6/3;display:grid;box-sizing:border-box;grid-template:minmax(0,1fr)/auto minmax(0,1fr);height:100%;max-height:none;margin-right:var(--cv-foot);padding:0;gap:0;border:0;border-top:1px solid #e4dfd0;background:#f5f2e9;--cv-tile:calc(var(--cv-strip-height,92px) - 32px)}
+ .cv-page-workspace.inline-importing>.cv-strip{margin-right:0}
+ .cv-page-workspace>.cv-strip:has(.cv-tray-menu[open]){z-index:24}
+ .cv-page-workspace .cv-strip-header{grid-area:1/1;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-content:center;align-items:center;gap:2px 0;width:148px;padding:0 6px 0 10px;border:0;border-right:1px solid var(--cv-line)}
+ .cv-page-workspace .cv-tray-toggle{grid-area:1/1/2/3;justify-content:flex-start;gap:6px;width:auto;min-height:28px;padding:0 4px;white-space:nowrap}
+ .cv-page-workspace .cv-tray-toggle-label{white-space:nowrap}
+ .cv-page-workspace .cv-tray-chevron,.cv-page-workspace.pages-collapsed .cv-tray-chevron{font-size:0;width:7px;height:7px;margin-top:-4px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+ .cv-page-workspace.pages-collapsed .cv-tray-chevron{margin-top:4px;transform:rotate(-135deg)}
+ .cv-page-workspace .cv-strip-header>.cv-tray-menu{grid-area:1/3}
+ .cv-page-workspace .cv-strip-header .cv-slide-count{grid-area:2/1;padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .cv-page-workspace .cv-strip-header>.cv-tray-page{grid-row:2}
+ .cv-page-workspace.pages-collapsed .cv-strip-header{display:flex;flex-direction:row;width:auto;padding:0 6px 0 10px;border:0}
+ .cv-page-workspace.pages-collapsed .cv-tray-toggle{writing-mode:horizontal-tb;padding:0 4px}
+ .cv-page-workspace.pages-collapsed .cv-strip-header .cv-slide-count{display:block;flex:none}
+ .cv-page-workspace .cv-tray-body{grid-area:1/2;min-width:0;overflow:hidden}
+ .cv-page-workspace .cv-slide-list{box-sizing:border-box;flex-direction:row;align-items:center;gap:14px;width:100%;height:100%;padding:4px 14px 2px;overflow:auto hidden;touch-action:pan-x}
+ .cv-page-workspace .cv-slide:not(.add){align-self:center;box-sizing:border-box;width:max(44px,calc(var(--cv-tile) * var(--cv-aspect,1)));height:var(--cv-tile);aspect-ratio:auto;outline-offset:0}
+ .cv-page-workspace .cv-slide.on{outline-offset:2px}
+ .cv-page-workspace .cv-slide-view{display:grid;place-items:center;background:#eceae0}
+ .cv-page-workspace .cv-slide-view>.fe-card{width:calc(var(--cv-tile) * min(var(--cv-aspect,1),var(--fe-ratio,1)));height:auto}      /* 모양이 다른 파트의 장도 눌리지 않게 */
+ .cv-page-workspace .cv-slide-no{top:3px;left:3px;z-index:2;width:auto;min-width:18px;padding:1px 4px;border-radius:5px;background:#fffdf8e6;color:#4a5853;font-size:10.5px;line-height:15px}
+ .cv-page-workspace .cv-slide.add{align-self:center;width:64px;min-width:64px;height:var(--cv-tile);min-height:0;flex-direction:column;gap:2px}
+ .cv-page-workspace .cv-slide-add-text{font-size:11.5px}
+ .cv-page-workspace .cv-slide-grip{left:3px;top:auto;bottom:3px;width:20px;height:20px;background:#fffdf8e6;font-size:13px;opacity:0}
+ .cv-page-workspace .cv-slide:is(:hover,:focus-visible,.sorting) .cv-slide-grip{opacity:1}
+ .cv-page-workspace .cv-slide.drop-before::before,.cv-page-workspace .cv-slide.drop-after::after{top:-4px;bottom:-4px;left:auto;right:auto;width:3px;height:auto}
+ .cv-page-workspace .cv-slide.drop-before::before{left:-9px}.cv-page-workspace .cv-slide.drop-after::after{right:-9px}
+ .cv-page-workspace .cv-tray-grip{top:-5px;right:0;bottom:auto;left:0;width:auto;height:9px;cursor:ns-resize}
+ .cv-page-workspace .cv-tray-options,.cv-page-workspace.pages-collapsed .cv-tray-options{top:auto;bottom:calc(100% + 8px);left:8px;max-height:calc(100dvh - var(--cv-strip-height,92px) - 82px)}
+}
+@media(min-width:900px) and (pointer:coarse){
+ .cv-app.cv-page-workspace,.cv-app.cv-page-workspace.inline-importing{--cv-row:54px;--cv-row-start:200px;--cv-foot:190px}
+ .cv-page-workspace .cv-properties .fe-tb,.cv-page-workspace .cv-properties .fe-bar .fe-eyedropper{min-height:40px;margin-block:6px}
+ .cv-page-workspace .cv-strip-header{width:172px}
+ .cv-page-workspace .cv-tray-grip{top:-16px;height:24px}
+ .cv-page-workspace .cv-strip-header :is(.cv-tray-toggle,.cv-tray-page,.cv-tray-menu>summary){min-height:36px;height:36px}
+ .cv-page-workspace .cv-slide:not(.add){min-width:112px}
+ .cv-page-workspace .cv-slide-grip{place-items:center;left:0;bottom:0;width:44px;height:44px;padding:0;opacity:1;background:none;text-shadow:0 0 3px #fff,0 0 3px #fff}
+ .cv-page-workspace .cv-slide:not(.on) .cv-slide-grip{display:none}      /* 고른 장에서만 옮긴다: 띠를 미는 손가락이 장 차례를 바꾸지 않게 */
+ .cv-page-workspace .cv-canvas{--cv-canvas-pad:56px 26px 32px}
+}
+@media(min-width:900px) and (max-height:820px) and (pointer:fine){
+ .cv-page-workspace .cv-canvas{--cv-canvas-pad:42px 24px 18px}
+}
+@media(min-width:900px) and (max-height:560px){
+ .cv-app.cv-page-workspace,.cv-app.cv-page-workspace.inline-importing{--cv-row:40px}
+ .cv-page-workspace .cv-properties .fe-tb,.cv-page-workspace .cv-properties .fe-bar>.fe-eyedropper{min-height:32px}
+ .cv-page-workspace .cv-canvas{--cv-canvas-pad:8px 14px}
+}
+@media(min-width:900px) and (max-height:560px) and (pointer:coarse){
+ .cv-page-workspace .cv-tray-grip{top:-4px;height:14px}      /* 장 아래쪽 손잡이를 가리지 않게 */
+}
