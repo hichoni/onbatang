@@ -1,101 +1,241 @@
 // 고친 내용을 HTML 위에 다시 입히는 부분. 고치는 화면(runtime.js)과 저장한 파일이 같은 함수를 쓴다: 고칠 때 본 모습이 그대로 저장된다.
 // 문서 안에 글자로 넣어 돌리므로(toString) 바깥 것을 쓰지 않는다.
 //
-// 고친 것 하나: { id, css, html, text, src, sig, scene, path, add }
-// - id: 원본에 있던 요소는 숫자(원본에 data-oe 로 적어 둔다), 스크립트가 만든 요소는 'g…'(path 와 sig 로 찾는다), 새로 넣은 요소는 'n…'(add), 문서 전체의 색은 'root'
+// 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, cls, live, path, add, orig }
+// - id: 원본에 있던 요소는 숫자(원본에 data-oe 로 적어 둔다), 스크립트가 만든 요소는 'g…'(path 와 sig 로 찾는다),
+//   새로 넣은 요소는 'n…'(add), 그 안의 요소는 'n…-1' 꼴, 문서 전체의 색은 'root'
+// - sig · scene · ctx: 고칠 때의 글, 장 번호, 그 장에 있던 다른 글들. 한 요소를 장마다 다시 쓰는 발표에서 다른 장에 번지지 않게 한다.
 // - css 는 스타일 시트의 !important 규칙으로 입힌다. 발표의 스크립트가 요소의 style 을 다시 써도 남는다. 움직임(transform)은 건드리지 않고 translate · rotate · scale 만 쓴다.
-export function installEdits(first, live) {
-  const ATTR = 'data-oe', NS = 'http://www.w3.org/2000/svg', state = { edits: [], nodes: new Map(), before: new WeakMap() };
-  let sheet = null, observer = null, queued = false;
+// - 글은 요소를 새로 만들지 않고 글자만 바꾼다. 발표의 스크립트가 쥐고 있는 조각이 떨어져 나가면 다음 장에서 오류가 난다.
+export function installEdits(first) {
+  const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', NS = 'http://www.w3.org/2000/svg';
+  const state = { edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
+  let sheet = null, observer = null, queued = false, resting = 0;
   const scene = () => { try { const n = window.onbatangPresentation?.getState?.()?.index; return Number.isInteger(n) ? n : null; } catch { return null; } };
-  const words = (node) => (node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-  const signature = (node) => node.localName + '|' + (words(node) || (node.getAttribute('src') || node.getAttribute('href') || '').slice(-60));
-  /** 스크립트가 만든 요소의 자리: 원본에 있던 가장 가까운 조상(없으면 body)에서 몇 번째 무엇인지 차례로 */
-  function pathOf(node) {
+
+  // ---------- 글과 지문 ----------
+  const added = (n) => /^n/.test(n.getAttribute?.(ATTR) || '');
+  const skip = (n) => n.nodeType !== 1 || n.hasAttribute(OFF) || ['script', 'style', 'template', 'noscript'].includes(n.localName);
+  /** 보이는 글. orig 이면 고치기 전의 글로 읽는다(새로 넣은 것은 뺀다). */
+  function say(node, orig = false) {
+    const was = orig && state.before.get(node); if (was?.touched) return was.say;
+    let out = '';
+    for (const c of node.childNodes) if (c.nodeType === 3) out += c.data; else if (c.localName === 'br') out += '\n'; else if (!skip(c) && !(orig && added(c))) out += say(c, orig);
+    return out;
+  }
+  const flat = (text) => text.replace(/\s+/g, '');
+  const signature = (node) => node.localName + '|' + (flat(say(node, true)).slice(0, 60) || (node.getAttribute('src') || node.getAttribute('href') || '').slice(-60));
+  /** 시계나 쪽 번호처럼 숫자가 거의 전부인 글은 숫자가 달라도 같은 것으로 본다. */
+  const soft = (sig = '') => ((sig.slice(sig.indexOf('|') + 1).match(/\p{L}/gu) || []).length <= 3 ? sig.replace(/\d+/g, '#') : sig);
+  /** 그 자리에 있는 글 조각들. 장 번호를 알려 주지 않는 발표에서 같은 장인지 가린다. */
+  function chunks(root) {
+    const out = [];
+    for (const n of root.querySelectorAll('*')) {
+      if (out.length >= 60) break;
+      if (skip(n) || added(n) || n.closest(`[${OFF}]`) || ![...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim())) continue;
+      const words = flat(say(n, true)).slice(0, 24); if (words.length > 1) out.push(words);
+    }
+    return out;
+  }
+  const here = (list, root, exact = false) => { if (!list?.length) return true; const as = exact ? (v) => v : (v) => soft('|' + v), now = new Set(chunks(root).map(as)); const kept = list.filter((v) => now.has(as(v))).length; return exact ? kept === list.length : kept * 2 >= list.length; };
+
+  // ---------- 자리 ----------
+  const idAt = (n) => { for (const id of [n.getAttribute(ATTR), n.getAttribute(AWAY)]) if (id && /^(\d+|n.+)$/.test(id)) return id; return ''; };
+  const byId = (id) => document.querySelector(`[${ATTR}="${id}"]`) || document.querySelector(`[${AWAY}="${id}"]`);
+  const same = (node, tag) => [...(node?.children || [])].filter((c) => c.localName === tag && !added(c));
+  /** 스크립트가 만든 요소의 자리: 원본에 있던 가장 가까운 조상(없으면 body)에서 몇 번째 무엇인지 차례로. self 이면 자기 번호도 쓴다. */
+  function pathOf(node, self = false) {
     const steps = [];
     for (let n = node; n && n !== document.body; n = n.parentElement) {
-      const id = n.getAttribute(ATTR);
-      if (n !== node && id && /^\d+$/.test(id)) return { from: id, steps };
-      let at = 1; for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.localName === n.localName && !/^n/.test(s.getAttribute(ATTR) || '')) at++;
-      steps.unshift([n.localName, at]);
+      const id = (n !== node || self) && idAt(n); if (id) return { from: id, steps };
+      steps.unshift([n.localName, Math.max(1, same(n.parentElement, n.localName).indexOf(n) + 1)]);
     }
     return { from: '', steps };
   }
-  function walk(path) {
-    let node = path.from ? document.querySelector(`[${ATTR}="${path.from}"]`) : document.body;
-    for (const [tag, at] of path.steps) {
-      let left = at, next = null;
-      for (const child of node?.children || []) if (child.localName === tag && !/^n/.test(child.getAttribute(ATTR) || '') && --left === 0) { next = child; break; }
-      if (!(node = next)) return null;
-    }
-    return node;
+  const anchor = (path) => (path.from ? byId(path.from) : document.body);
+  /** 적어 둔 자리에서 ok 인 요소. 장이 겹쳐 넘어가는 동안에는 한 칸 옆(뒤에 붙은 새 장)도 찾아본다. */
+  function find(path, ok, node = anchor(path), at = 0, bent = false) {
+    if (!node) return null; if (at === path.steps.length) return ok(node) ? node : null;
+    const [tag, nth] = path.steps[at], list = same(node, tag), want = list[nth - 1], got = want && find(path, ok, want, at + 1, bent);
+    if (got || bent) return got || null;
+    for (const other of list.reverse()) if (other !== want) { const found = find(path, ok, other, at + 1, true); if (found) return found; }
+    return null;
   }
-  const keep = (node) => { if (!state.before.has(node)) state.before.set(node, { html: node.innerHTML, src: node.getAttribute('src'), srcset: node.getAttribute('srcset'), href: node.getAttribute('href') }); return state.before.get(node); };
-  function content(node, edit) {
-    const old = state.before.get(node);
-    if (edit.html === undefined && edit.text === undefined && edit.src === undefined && !old) return;
-    const was = keep(node), html = edit.html ?? (edit.text !== undefined ? null : was.html);
-    if (edit.html !== undefined || edit.text !== undefined || was.touched) {
-      if (html === null) { if (node.textContent !== edit.text) node.textContent = edit.text; } else if (node.innerHTML !== html) node.innerHTML = html;
-      was.touched = edit.html !== undefined || edit.text !== undefined;
+  const walk = (path) => { let node = anchor(path); for (const [tag, nth] of path.steps) if (!(node = same(node, tag)[nth - 1])) return null; return node || null; };
+  function fits(edit, now) {
+    if (Number.isInteger(edit.scene) && now !== null) return edit.scene === now;
+    const root = anchor(edit.path || edit.add.path); return !!root && here(edit.ctx, root);
+  }
+  /** 스크립트가 만든 요소를 다시 찾는다. */
+  function locate(edit, now = scene()) {
+    if (!edit.path || !fits(edit, now)) return null;
+    const free = (n) => { const id = n.getAttribute(ATTR); return !id || id === edit.id || !state.edits.some((e) => e.id === id); };
+    return find(edit.path, (n) => free(n) && signature(n) === edit.sig) || find(edit.path, (n) => free(n) && soft(signature(n)) === soft(edit.sig))
+      || ((edit.live || (Number.isInteger(edit.scene) && now !== null)) && ((n) => (n && free(n) && n.localName === edit.path.steps.at(-1)?.[0] && (n.getAttribute('class') || '') === (edit.cls || '') ? n : null))(walk(edit.path))) || null;
+  }
+
+  // ---------- 글 바꾸기 ----------
+  // 바꾼 것을 적어 둔다. 스크립트가 다른 글을 쓰면 그대로 남은 조각만 원래대로 돌려놓는다(떼어 낸 조각도 다음 장에서 다시 붙을 수 있다).
+  let log = [];
+  const write = (t, data) => { const old = t.data; if (old === data) return; t.data = data; log.push(() => { if (t.data === data) t.data = old; }); };
+  const vacate = (n) => { if (n.nodeType === 3) write(n, ''); else if (n.nodeType === 1 && !n.hasAttribute(OFF)) { n.setAttribute(OFF, ''); log.push(() => n.removeAttribute(OFF)); } };
+  /** 짜임이 같은 곳은 글자만 바꾸고, 남는 조각은 지우지 않고 비우거나 숨긴다. */
+  function morph(node, want) {
+    const have = [...node.childNodes]; let at = 0;
+    for (const w of want.childNodes) {
+      if (w.nodeType !== 1 && w.nodeType !== 3) continue;
+      const j = have.findIndex((h, i) => i >= at && h.nodeType === w.nodeType && (w.nodeType === 3 || h.localName === w.localName));
+      if (j < 0) { const n = document.importNode(w, true); node.insertBefore(n, have[at] || null); log.push(() => n.remove()); continue; }
+      while (at < j) vacate(have[at++]);
+      const h = have[at++];
+      if (w.nodeType === 3) write(h, w.data); else { if (h.hasAttribute(OFF)) h.removeAttribute(OFF); morph(h, w); }
     }
-    if (edit.src !== undefined || was.swapped) {
-      const name = node.namespaceURI === NS ? 'href' : 'src', value = edit.src ?? was[name];
+    while (at < have.length) vacate(have[at++]);
+  }
+  const parsed = (node, html) => { const box = inert.importNode(node, false); box.innerHTML = html; return box; };
+  /** 글자나 낱말마다 쪼개 놓은 글: 쪼갠 조각에 새 글자를 나누어 담는다. 모자라면 마지막 조각에 몰아 담는다. */
+  function spread(node, text) {
+    const all = [], walker = document.createTreeWalker(node, 4); while (walker.nextNode()) all.push(walker.currentNode);
+    const full = all.filter((t) => t.data.trim()), letters = full.every((t) => [...t.data.trim()].length <= 2);
+    const slots = letters ? all.filter((t) => t.data.trim() || (t.data && t.parentElement !== node && t.parentElement.childNodes.length === 1)) : full;
+    if (slots.length < 2) return false;
+    if (letters) for (const t of all) if (!slots.includes(t)) write(t, '');
+    const units = letters ? [...text].map((c) => (/\s/.test(c) ? '\u00a0' : c)) : text.trim().split(/\s+/);
+    slots.forEach((t, i) => { const data = i === slots.length - 1 ? units.slice(i).join(letters ? '' : ' ') : units[i] || ''; write(t, data); });
+    return true;
+  }
+  /** 여러 줄 벡터 글(tspan): 줄마다 그 줄의 글만 바꾼다. */
+  function lines(node, text) {
+    const rows = [...node.children].filter((c) => c.localName === 'tspan'), list = text.split('\n');
+    if (node.localName !== 'text' || rows.length < 2) { if (node.textContent !== text) node.textContent = text; return; }
+    while (rows.length < list.length) {
+      const last = rows.at(-1), next = last.cloneNode(false), y = (n) => parseFloat(n.getAttribute('y')); next.removeAttribute(ATTR);
+      if (last.hasAttribute('y') && !last.hasAttribute('dy')) next.setAttribute('y', String(y(last) + (y(last) - y(rows.at(-2)) || 40)));
+      last.after(next); rows.push(next);
+    }
+    rows.forEach((r, i) => { if (r.textContent !== (list[i] ?? '')) r.textContent = list[i] ?? ''; });
+  }
+  const keep = (node, edit) => {
+    if (!state.before.has(node)) {
+      const html = edit?.orig ?? node.innerHTML, box = edit?.orig === undefined ? node : parsed(node, html);
+      state.before.set(node, { html, say: say(box), src: node.getAttribute('src'), srcset: node.getAttribute('srcset'), href: node.getAttribute('href') });
+    }
+    return state.before.get(node);
+  };
+  function busy(node) {
+    const t = performance.now(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000) { r.t = t; r.n = 0; } r.n++; rate.set(node, r);
+    if (r.n <= 20) return false; if (!resting) resting = setTimeout(() => { resting = 0; later(); }, 1000); return true;
+  }
+  /** 발표의 스크립트가 그 글을 다시 썼는지 살핀다. 다른 글로 바꾸었으면 우리가 고친 글은 물러난다. */
+  function check(node) {
+    const was = state.before.get(node); if (!was?.touched) return;
+    const html = node.innerHTML; if (html === was.done) return;
+    if (flat(say(node)) === was.want) { was.done = html; return; }
+    for (const undo of (was.log || []).reverse()) undo();
+    state.before.delete(node);
+  }
+  function content(node, edit, mine = true) {
+    let was = state.before.get(node); const key = edit.html ?? edit.text;
+    if (key !== undefined) {
+      if (mine && !(was?.touched && was.last === key) && !busy(node)) {
+        was = keep(node, edit); log = was.log ||= [];
+        if (edit.text !== undefined) { lines(node, edit.text); was.want = flat(edit.text); } else {
+          const box = parsed(node, edit.html), text = say(box), whole = edit.split && [...node.children].some((c) => c.localName !== 'br' && !c.hasAttribute(OFF));
+          was.want = flat(text);
+          if (flat(say(node)) !== was.want || !whole) if (!(whole && !text.trim().includes('\n') && spread(node, text.trim()))) morph(node, box);
+        }
+        was.touched = true; was.last = key; was.done = node.innerHTML;
+      }
+    } else if (was?.touched) { log = []; morph(node, parsed(node, was.html)); was.log = []; was.touched = false; }
+    if (edit.src !== undefined || was?.swapped) {
+      was = keep(node, edit); const name = node.namespaceURI === NS ? 'href' : 'src', value = edit.src ?? was[name];
       if (value === null) node.removeAttribute(name); else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
       if (node.localName === 'img') { if (edit.src !== undefined) node.removeAttribute('srcset'); else if (was.srcset !== null) node.setAttribute('srcset', was.srcset); }
       was.swapped = edit.src !== undefined;
     }
   }
+
+  // ---------- 입히기 ----------
   function made(edit, home) {
-    const node = home.namespaceURI === NS ? document.createElementNS(NS, edit.add.tag) : document.createElement(edit.add.tag);
+    const node = home.namespaceURI === NS && home.localName !== 'foreignObject' ? document.createElementNS(NS, edit.add.tag) : document.createElement(edit.add.tag);
     for (const [name, value] of Object.entries(edit.add.attrs || {})) if (!/^on|^srcdoc$/i.test(name) && !/^\s*javascript:/i.test(value)) node.setAttribute(name, value);
     node.setAttribute(ATTR, edit.id);
     return node;
   }
+  const held = (node) => !!state.hold && (node.contains(state.hold) || state.hold.contains(node));
+  function bind(node, edit) {
+    const id = node.getAttribute(ATTR); if (id && id !== edit.id && /^\d+$/.test(id)) node.setAttribute(AWAY, id);
+    if (node.getAttribute(AWAY) === edit.id) node.removeAttribute(AWAY);
+    if (id !== edit.id) node.setAttribute(ATTR, edit.id);
+    state.nodes.set(edit.id, node);
+  }
   function place() {
-    const now = scene();
+    const now = scene(), parsing = document.readyState === 'loading', mine = new Map(), todo = [];
+    // 1. 스크립트가 다른 글로 바꾼 요소에서 물러난다. 같은 요소를 장마다 다시 쓰는 발표에서 고친 것이 다른 장에 남지 않게 한다.
     for (const edit of state.edits) {
       if (edit.id === 'root') continue;
-      let node = state.nodes.get(edit.id);
-      if (edit.add) {
-        const off = Number.isInteger(edit.scene) && now !== null && edit.scene !== now;
-        const home = off ? null : walk(edit.add.path);
-        if (!home) { if (node?.isConnected && off) node.remove(); continue; }
-        if (!node) { node = made(edit, home); state.nodes.set(edit.id, node); }
-        if (node.parentElement !== home) home.append(node);
-        if (!node.isContentEditable) content(node, edit);
-        continue;
-      }
-      if (node?.isConnected) { if (!node.isContentEditable) content(node, edit); continue; }
-      if (edit.path) {
-        if (Number.isInteger(edit.scene) && now !== null && edit.scene !== now) continue;
-        node = walk(edit.path);
-        if (!node || signature(node) !== edit.sig) continue;
-        node.setAttribute(ATTR, edit.id);
-      } else node = document.querySelector(`[${ATTR}="${edit.id}"]`);
-      if (!node) continue;
-      state.nodes.set(edit.id, node);
-      if (live || edit.path) content(node, edit);
+      const node = state.nodes.get(edit.id);
+      if (edit.add) { todo.push(edit); continue; }
+      if (!node?.isConnected) { todo.push(edit); continue; }
+      if (held(node)) continue;
+      check(node);
+      const sig = signature(node), strict = !edit.sig || sig === edit.sig, other = Number.isInteger(edit.scene) && now !== null ? now !== edit.scene : !!edit.path && !edit.live;
+      if (!strict && soft(sig) !== soft(edit.sig) && other) { node.removeAttribute(ATTR); if (/^\d+$/.test(edit.id)) { node.setAttribute(AWAY, edit.id); gone.set(edit.id, node); } state.nodes.delete(edit.id); state.before.delete(node); } else mine.set(edit, strict);
     }
-    for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
+    // 2. 아직 자리를 못 찾은 것을 찾는다.
+    for (const edit of todo) {
+      if (edit.add) {
+        let node = state.nodes.get(edit.id); if (node && held(node)) continue;
+        const home = anchor(edit.add.path) && walk(edit.add.path); if (!node && home) node = document.querySelector(`[${ATTR}="${edit.id}"]`);
+        const off = Number.isInteger(edit.scene) && now !== null && edit.scene !== now;
+        // 그 장의 글이 그대로 남아 있으면(장마다 칸이 따로 있는 발표) 넘어가는 동안에도 둔다.
+        const stays = home && (!off && now !== null || (edit.ctx?.length ? here(edit.ctx, home, off) : !off));
+        if (!stays) { if (node?.isConnected && home) node.remove(); if (node) state.nodes.set(edit.id, node); continue; }
+        // 문서를 아직 읽는 중이면 뒤에 올 형제들보다 앞에 놓인다. 다 읽은 뒤에 넣는다.
+        if (!node && parsing) continue;
+        node ||= made(edit, home); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
+        if (!parsing) check(node); mine.set(edit, true); continue;
+      }
+      if (edit.path) { const node = locate(edit, now); if (node && !held(node)) { bind(node, edit); mine.set(edit, signature(node) === edit.sig); } continue; }
+      let node = document.querySelector(`[${ATTR}="${edit.id}"]`);
+      if (!node) { node = gone.get(edit.id); if (!node?.isConnected || node.hasAttribute(ATTR) || !(soft(signature(node)) === soft(edit.sig) || (now !== null && now === edit.scene))) continue; }
+      if (parsing) continue;
+      bind(node, edit);
+      // 저장할 때 이미 고친 글로 적어 두었다. 그대로면 고치기 전의 글만 기억해 둔다.
+      const key = edit.html ?? edit.text;
+      if (key !== undefined && edit.orig !== undefined && !state.before.has(node) && flat(say(node)) === flat(edit.text ?? say(parsed(node, key)))) { const was = keep(node, edit); was.touched = true; was.last = key; was.done = node.innerHTML; was.want = flat(say(node)); }
+      const sig = signature(node), other = Number.isInteger(edit.scene) && now !== null && now !== edit.scene;
+      if (edit.sig && soft(sig) !== soft(edit.sig) && other) { node.removeAttribute(ATTR); node.setAttribute(AWAY, edit.id); gone.set(edit.id, node); state.nodes.delete(edit.id); state.before.delete(node); continue; }
+      mine.set(edit, !edit.sig || sig === edit.sig);
+    }
+    // 3. 글과 그림을 입힌다.
+    for (const edit of state.edits) if (mine.has(edit)) { const node = state.nodes.get(edit.id); if (!held(node)) content(node, edit, mine.get(edit)); }
+    for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n[^-]+$/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
   }
   function rules(edits) {
-    return edits.map((e) => {
+    return `[${OFF}]{display:none!important}\n` + edits.map((e) => {
       const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${v}!important`).join(';');
       // 발표가 #id 로 적은 모양보다 앞서게 한다(없는 id 를 뺀다는 조건은 늘 맞고, 우선순위만 올린다)
       return css ? `${e.id === 'root' ? ':root' : `[${ATTR}="${e.id}"]`}:not(#_oe#_oe#_oe){${css}}` : '';
     }).join('\n');
   }
+  function settle() { if (!document.body) return; observer.disconnect(); try { place(); } finally { watch(); } }
   function apply(edits) {
     state.edits = [...edits].sort((a, b) => (a.path?.steps.length || 0) - (b.path?.steps.length || 0));
     if (!sheet?.isConnected) { sheet = document.getElementById('onba-html-edits') || document.createElement('style'); sheet.id = 'onba-html-edits'; (document.head || document.documentElement).append(sheet); }
     const css = rules(state.edits); if (sheet.textContent !== css) sheet.textContent = css;
-    if (document.body) place();
+    settle();
   }
-  const later = () => { if (queued) return; queued = true; queueMicrotask(() => { queued = false; if (document.body) { observer.disconnect(); place(); watch(); } }); };
-  const watch = () => observer.observe(document.documentElement, { subtree: true, childList: true });
+  function later() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; settle(); }); }
+  function watch() { observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true }); }
   observer = new MutationObserver(later);
   apply(first); watch();
   window.addEventListener('onbatang:change', later); document.addEventListener('DOMContentLoaded', later);
-  return { apply, pathOf, signature, scene, keep, place, state, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
+  /** 고른 요소를 다시 찾는 데 쓰는 것들. 스크립트가 만든 요소만 자리(path)를 적는다. */
+  function describe(node, id) {
+    const now = scene(), meta = { sig: signature(node), cls: node.getAttribute('class') || '' };
+    if (/^g/.test(id)) meta.path = pathOf(node); if (now !== null) meta.scene = now; else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
+    return meta;
+  }
+  return { apply, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
 }

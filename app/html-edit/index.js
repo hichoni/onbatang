@@ -9,7 +9,6 @@ import { runtimeScript } from './runtime.js';
 const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024;
 const TAGS = { img: '그림', image: '그림', canvas: '코드가 그린 화면', video: '영상', svg: '벡터 그림', text: '글', tspan: '글', path: '도형', rect: '도형', circle: '도형', ellipse: '도형', line: '선', g: '묶음', button: '단추', a: '링크', table: '표', td: '표 칸', th: '표 칸', section: '구역', ul: '목록', ol: '목록', li: '목록 줄' };
 const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (info.text ? '글' : /^h\d$|^p$/.test(info.tag) ? '글' : '칸'));
-const escape = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 
 /**
  * 고치는 화면을 연다. save(html) 은 저장한 뒤 참을 돌려준다(온바탕 보관함). 내려받기는 여기서 한다.
@@ -29,17 +28,19 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     if (!(merge && merge === lastMerge)) { past.push(edits); if (past.length > HISTORY) past.shift(); }
     lastMerge = merge; future = []; edits = next; show(select);
   }
-  const undo = () => { if (!past.length) return; future.push(edits); edits = past.pop(); lastMerge = ''; show(); };
+  const undo = () => { if (shell.classList.contains('typing')) { tell('cancel'); return; } if (!past.length) return; future.push(edits); edits = past.pop(); lastMerge = ''; show(); };
   const redo = () => { if (!future.length) return; past.push(edits); edits = future.pop(); lastMerge = ''; show(); };
   /** 요소 하나의 고친 내용에 더한다. css 값이 '' 이면 그 값은 원래대로 돌린다. */
-  function patch(id, meta, css = {}, more = {}, options) {
-    const old = edits.find((e) => e.id === id), merged = { ...old?.css };
+  function patch(id, meta, css = {}, more = {}, options, base = edits) {
+    const old = base.find((e) => e.id === id), merged = { ...old?.css };
     for (const [key, value] of Object.entries(css)) if (value === '') delete merged[key]; else merged[key] = value;
-    const next = { id, ...meta, ...old, ...more, css: merged };
-    commit(old ? edits.map((e) => (e === old ? next : e)) : [...edits, next], options);
+    const next = { ...meta, ...old, ...more, id, css: merged };
+    commit(old ? base.map((e) => (e === old ? next : e)) : [...base, next], options);
   }
+  /** 새로 넣은 것이 그 장을 기준으로 자리 잡게 하는 모양을 함께 적는다. */
+  const grounded = (also) => { if (!also || !/^(\d+|[gn][\w-]+)$/.test(also.id)) return edits; const old = edits.find((e) => e.id === also.id), next = { ...also.meta, ...old, id: also.id, css: { ...old?.css, position: 'relative' } }; return old ? edits.map((e) => (e === old ? next : e)) : [...edits, next]; };
   const style = (css, merge = '') => { if (info) patch(info.id, info.meta, css, {}, { merge: merge && `${info.id}:${merge}` }); };
-  const remove = () => { if (!info) return; if (info.id.startsWith('n')) commit(edits.filter((e) => e.id !== info.id), { select: null }); else patch(info.id, info.meta, { display: 'none' }, {}, { select: null }); };
+  const remove = () => { if (!info) return; if (edits.some((e) => e.id === info.id && e.add)) commit(edits.filter((e) => e.id !== info.id && !e.id.startsWith(`${info.id}-`)), { select: null }); else patch(info.id, info.meta, { display: 'none' }, {}, { select: null }); };
 
   // ---------- 그림 · 글꼴 ----------
   const readImage = async (file) => {
@@ -115,7 +116,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     out.push(group('모양',
       i.shape ? el('div', { class: 'cv-hx-two' }, color('채우기', i.fill, (v) => style({ fill: v }, 'fill'), () => style({ fill: 'none' })), color('선', i.stroke, (v) => style({ stroke: v }, 'stroke'), () => style({ stroke: 'none' }))) : null,
       !i.svg && !i.image && !i.drawn ? color('바탕색', i.fill, (v) => style({ 'background-color': v, 'background-image': 'none' }, 'fill'), () => style({ 'background-color': 'transparent', 'background-image': 'none' })) : null,
-      el('div', { class: 'cv-hx-two' }, number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' }), number('돌리기', i.rotate, (n) => style({ rotate: `${n}deg` }), { min: -180, max: 180, unit: '도' })),
+      el('div', { class: 'cv-hx-two' }, number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' }), number('돌리기', i.rotate, (n) => tell('turn', { to: n }), { min: -180, max: 180, unit: '도' })),
       i.svg ? null : number('둥근 모서리', i.radius, (n) => style({ 'border-radius': `${n}px` }), { max: 500, unit: 'px' }),
       i.svg ? null : el('div', { class: 'cv-hx-row' }, button('맨 앞으로', () => style({ 'z-index': '9999', ...(css.position ? {} : { position: 'relative' }) }), { title: '겹친 것들 위로 올려요' }), button('맨 뒤로', () => style({ 'z-index': '-1', ...(css.position ? {} : { position: 'relative' }) })))));
     if (edits.some((e) => e.id === i.id)) out.push(group('', button('이 요소를 처음대로', () => commit(edits.filter((e) => e.id !== i.id)))));
@@ -128,7 +129,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     return out;
   }
   function paint() {
-    undoBtn.disabled = !past.length; redoBtn.disabled = !future.length; saveBtn.disabled = busy || (!!save && edits === saved); downBtn.disabled = busy;
+    undoBtn.disabled = !past.length && !shell.classList.contains('typing'); redoBtn.disabled = !future.length; saveBtn.disabled = busy || (!!save && edits === saved); downBtn.disabled = busy;
     modes.forEach((b, i) => { const on = editing === !i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     place.textContent = deck ? `${deck.index + 1} / ${deck.total}` : ''; prev.disabled = !!deck && deck.index <= 0; next.disabled = !!deck && deck.index >= deck.total - 1;
     // 색을 고르거나 글자를 적는 중에는 그 칸을 다시 그리지 않는다(색 창이 닫힌다).
@@ -151,11 +152,11 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   function receive(event) {
     const m = event.data; if (event.source !== frame.contentWindow || !m || m.channel !== channel) return;
     const known = typeof m.id === 'string' && /^(\d+|[gn][\w-]+)$/.test(m.id);
-    if (m.type === 'hello') clearTimeout(waking); else if (m.type === 'ready') { clearTimeout(waking); status.hidden = true; stretch(m.long); deck = m.deck; colors = m.palette || []; tell('view', { k: scale }); paint(); } else if (m.type === 'palette') { stretch(m.long); colors = m.palette || []; if (!info) paint(); } else if (m.type === 'deck') { deck = m.deck; paint(); } else if (m.type === 'selected') { info = m.info; paint(); } else if (m.type === 'focus') { if (panel.contains(document.activeElement)) document.activeElement.blur(); } else if (m.type === 'typing') { shell.classList.toggle('typing', !!m.on); } else if (m.type === 'reset') show(); else if (m.type === 'change' && known) patch(m.id, m.meta, m.css, {}, { merge: m.merge ? `${m.id}:${m.merge}` : '' }); else if (m.type === 'text' && known) {
-      // 스크립트가 글자를 쪼개 놓은 글은 쪼갠 조각을 저장하지 않는다(다음에 열 때 두 번 쪼개진다). 글과 줄바꿈만 남긴다.
-      const plainOnly = /^\d+$/.test(m.id) && !source.untouched(m.id, m.before) && edits.find((e) => e.id === m.id)?.html !== m.before;
-      patch(m.id, m.meta, {}, { html: plainOnly ? escape(m.plain.trim()).replace(/\n+/g, '<br>') : m.html });
-    } else if (m.type === 'add' && m.edit && /^n/.test(m.edit.id)) commit([...edits, m.edit], { select: m.edit.id }); else if (m.type === 'finished') { waiting.get(m.request)?.(); waiting.delete(m.request); } else if (m.type === 'need-image') swapInput.click(); else if (m.type === 'need-text') { const area = panel.querySelector('textarea'); area?.focus(); area?.select(); } else if (m.type === 'save') void keep(); else if (m.type === 'key') { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') void keep(); else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); }
+    if (m.type === 'hello') clearTimeout(waking); else if (m.type === 'ready') { clearTimeout(waking); status.hidden = true; stretch(m.long); deck = m.deck; colors = m.palette || []; tell('view', { k: scale }); paint(); } else if (m.type === 'palette') { stretch(m.long); colors = m.palette || []; if (!info) paint(); } else if (m.type === 'deck') { deck = m.deck; paint(); } else if (m.type === 'selected') { info = m.info; paint(); } else if (m.type === 'focus') { if (panel.contains(document.activeElement)) document.activeElement.blur(); } else if (m.type === 'typing') { shell.classList.toggle('typing', !!m.on); paint(); } else if (m.type === 'reset') show(); else if (m.type === 'change' && known) patch(m.id, m.meta, m.css, {}, { merge: m.merge ? `${m.id}:${m.merge}` : '' }); else if (m.type === 'text' && known) {
+      // 안쪽에서 따로 고친 글은 이 글에 함께 들어 있다. 두 번 적지 않게 뺀다.
+      const inside = new Set(Array.isArray(m.inside) ? m.inside : []), base = edits.map((e) => { if (!inside.has(e.id)) return e; const { html, text, ...rest } = e; return rest; });
+      patch(m.id, m.meta, {}, { html: String(m.html), split: m.split === true }, {}, base);
+    } else if (m.type === 'add' && m.edit && /^n/.test(m.edit.id)) commit([...grounded(m.also), m.edit], { select: m.edit.id }); else if (m.type === 'finished') { waiting.get(m.request)?.(); waiting.delete(m.request); } else if (m.type === 'need-image') swapInput.click(); else if (m.type === 'need-text') { const area = panel.querySelector('textarea'); area?.focus(); area?.select(); } else if (m.type === 'save') void keep(); else if (m.type === 'key') { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') void keep(); else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); }
   }
   function keys(e) {
     if (closed) return; const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), field = e.target.closest?.('input:not([type=color]),textarea,select');

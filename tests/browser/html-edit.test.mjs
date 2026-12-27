@@ -22,7 +22,7 @@ import {startMinican} from '/app/app.js';import {setStorageName,listDesigns} fro
 setStorageName('html-edit');try{for(const k of ['onbatang-tour-seen-v1:home','onbatang-tour-seen-v1:editor','onbatang-tour-seen-v1:news-0.45'])localStorage.setItem(k,'1');}catch{}
 window.records=listDesigns;await startMinican({storage:'html-edit'});window.ready=true;</script>`;
 
-async function setup(t, viewport = {width: 1440, height: 860}) {
+async function setup(t, source = deck, viewport = {width: 1440, height: 860}) {
   const server = createServer(async (req, res) => {
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
@@ -43,7 +43,7 @@ async function setup(t, viewport = {width: 1440, height: 860}) {
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(`http://127.0.0.1:${server.address().port}/fixture.html`);
   await page.waitForFunction(() => window.ready);
-  await page.locator('[data-html-edit-input]').setInputFiles({name: '시험 발표.html', mimeType: 'text/html', buffer: Buffer.from(deck)});
+  await page.locator('[data-html-edit-input]').setInputFiles({name: '시험 발표.html', mimeType: 'text/html', buffer: Buffer.from(source)});
   await page.locator('.cv-hx').waitFor();
   await page.locator('.cv-hx-wait').waitFor({state: 'hidden'});
   const doc = page.frames().find(f => f !== page.mainFrame());
@@ -126,4 +126,73 @@ test('지우기 · 복제 · 실행 취소와 눌러 보기', options, async t =
   assert.equal(await doc.evaluate(() => window.clicks), 1);
   page.once('dialog', d => d.accept()); await page.getByRole('button', {name: '나가기'}).click(); await page.locator('.cv-hx').waitFor({state: 'detached'});
   assert.equal((await stored(page)).length, 0, '저장하지 않고 나가면 내 그림에 남지 않는다');
+});
+
+// 아래 시험이 쓰는 것들: 글 고치기, 저장본을 혼자 열기, 끌기
+const retype = async (page, at, selector, text, spot = 0.5) => { const r = await at(selector); await page.mouse.dblclick(r.x + r.w * spot, r.y + r.h / 2); await page.keyboard.type(text); await page.keyboard.press('Escape'); await page.waitForTimeout(80); };
+const save = async page => { await page.getByRole('button', {name: '저장', exact: true}).click(); await page.waitForTimeout(400); return (await stored(page))[0]; };
+const drag = async (page, from, by) => { await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(from[0] + by[0] / 2, from[1] + by[1] / 2, {steps: 3}); await page.mouse.move(from[0] + by[0], from[1] + by[1], {steps: 3}); await page.mouse.up(); await page.waitForTimeout(120); };
+const words = (frame, selector) => frame.locator(selector).evaluate(n => n.innerText);
+const base = body => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:0;font-size:48px}h1,h2,p{margin:0}</style></head><body>${body}</body></html>`;
+
+test('한 요소를 장마다 다시 쓰는 발표: 고친 글과 자리가 다른 장에 번지지 않고, 스크립트가 쥔 조각이 떨어지지 않는다', options, async t => {
+  // 글 조각(텍스트 노드)과 <b> 를 쥐고 있다가 글자만 바꾸고, 둘째 장에서는 <b> 를 떼어 낸다
+  const reuse = base(`<h1 id="t" style="position:absolute;left:100px;top:80px"></h1><script>const h=document.getElementById('t'),a=document.createTextNode(''),b=document.createElement('b');h.append(a,b);let at=0;
+const draw=()=>{a.nodeValue=['첫째 제목 ','둘째 제목','셋째 제목'][at];if(at===0){b.textContent='하나';h.append(b)}else if(b.parentNode)h.removeChild(b);dispatchEvent(new Event('onbatang:change'))};
+window.onbatangPresentation={getState:()=>({index:at,total:3}),go:i=>{at=i;draw()}};draw();</script>`);
+  const {page, doc, at, errors, context} = await setup(t, reuse), first = await doc.locator('#t').boundingBox();
+  await retype(page, at, '#t', '내가 고친 제목');
+  const r = await at('#t'); await drag(page, [r.x + 40, r.y + r.h / 2], [120, 90]); const moved = await at('#t');
+  assert.ok(moved.x > r.x + 80 && moved.y > r.y + 60);
+  const check = async (frame, go) => {
+    await go(1); assert.equal(await words(frame, '#t'), '둘째 제목'); const second = await frame.locator('#t').evaluate(n => n.getBoundingClientRect().left); assert.equal(second, 100, '자리도 둘째 장에는 번지지 않는다');
+    await go(2); assert.equal(await words(frame, '#t'), '셋째 제목'); await go(0); assert.equal(await words(frame, '#t'), '내가 고친 제목'); assert.ok(await frame.locator('#t').evaluate(n => n.getBoundingClientRect().left) > 200);
+  };
+  const step = frame => async i => { await frame.evaluate(n => window.onbatangPresentation.go(n), i); await page.waitForTimeout(80); };
+  await check(doc, step(doc));
+  const shown = await alone(context, await save(page)), broken = []; shown.on('pageerror', e => broken.push(String(e)));
+  assert.equal(await words(shown, '#t'), '내가 고친 제목'); await check(shown, step(shown));
+  assert.deepEqual([errors, broken], [[], []]); assert.ok(first);
+});
+
+test('복제한 카드 안의 글과 모양을 고치고, 저장한 파일에서도 차례와 글이 같다', options, async t => {
+  const cards = base(`<div id="g" style="display:flex;gap:20px;padding:60px">${['하나', '둘', '셋'].map((v, i) => `<div class="c" id="c${i}" style="flex:1;padding:30px;background:#def"><h2>카드 ${v}</h2><p>설명 ${v}</p></div>`).join('')}</div>`);
+  const {page, doc, at, press, context, errors} = await setup(t, cards);
+  const box = await at('#c1'); await page.mouse.click(box.x + 6, box.y + 6); await page.waitForTimeout(60); await page.keyboard.press('Control+d'); await page.waitForTimeout(150);
+  await retype(page, at, '#g > :nth-child(4) h2', '새 카드', 0.2); assert.equal(await words(doc, '#g > :nth-child(4) h2'), '새 카드');
+  await page.locator('.cv-hx-panel input[aria-label="크기"]').fill('70'); await page.keyboard.press('Tab'); await page.waitForTimeout(100);
+  // 가로로 늘어서는 칸도 옆 손잡이를 따라온다
+  await press('#c0 p'); const one = await at('#c0'); await page.mouse.click(one.x + 6, one.y + 6); await page.waitForTimeout(60);
+  await drag(page, [one.x + one.w, one.y + one.h / 2], [60, 0]); assert.ok(Math.abs((await at('#c0')).w - one.w - 60) < 3, `${(await at('#c0')).w - one.w}`);
+  const shown = await alone(context, await save(page));
+  assert.deepEqual(await shown.locator('#g h2').allInnerTexts(), ['카드 하나', '카드 둘', '카드 셋', '새 카드']);
+  assert.equal(await shown.locator('#g > :nth-child(4) h2').evaluate(n => getComputedStyle(n).fontSize), '70px'); assert.deepEqual(errors, []);
+});
+
+test('줄을 나눈 글, 겹친 목록, 스크립트가 채운 제목, 여러 줄 벡터 글이 저장한 뒤에도 그대로다', options, async t => {
+  const mixed = base(`<p id="p" style="color:rgb(200,0,0)">빨간 문단</p><ul><li id="a">큰 항목<ul id="u"><li id="b">작은 항목</li></ul></li></ul><h2 id="s"></h2>
+<svg id="v" width="900" height="400"><text id="x" x="40" y="60"><tspan x="40" dy="0">첫 줄</tspan><tspan x="40" dy="60">둘째 줄</tspan></text><rect id="q" x="500" y="100" width="200" height="100" fill="#39f"/></svg><script>document.getElementById('s').textContent='스크립트 제목'</script>`);
+  const {page, doc, at, press, context, errors} = await setup(t, mixed);
+  const p = await at('#p'); await page.mouse.dblclick(p.x + 40, p.y + p.h / 2); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.keyboard.type('다음 줄'); await page.keyboard.press('Escape');
+  await press('#b'); const li = await at('#a'); await page.keyboard.press('Escape'); await page.mouse.dblclick(li.x + 30, li.y + 14); await page.keyboard.press('Control+Home'); await page.keyboard.type('더 '); await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+  await retype(page, at, '#s', '고친 제목', 0.05);
+  // 벡터 도형은 돌려도 가운데가 제자리다
+  await press('#q'); const q = await at('#q'); await page.locator('.cv-hx-panel input[aria-label="돌리기"]').fill('30'); await page.keyboard.press('Tab'); await page.waitForTimeout(150);
+  const w = await at('#q'); assert.ok(Math.abs(q.x + q.w / 2 - w.x - w.w / 2) < 2 && Math.abs(q.y + q.h / 2 - w.y - w.h / 2) < 2, JSON.stringify([q, w])); assert.ok(w.h > q.h * 1.3);
+  await press('#x tspan'); await page.getByRole('button', {name: '바깥 칸 고르기'}).click(); await page.waitForTimeout(80); await page.locator('.cv-hx-panel textarea').fill('첫 줄\n바꾼 줄'); await page.waitForTimeout(120);
+  const shown = await alone(context, await save(page));
+  for (const f of [doc, shown]) {
+    assert.equal(await words(f, '#p'), '빨간 문단\n다음 줄'); assert.equal(await f.locator('#u #b').innerText(), '작은 항목'); assert.match(await words(f, '#a'), /^더 큰 항목/);
+    assert.equal(await words(f, '#s'), '고친 제목'); assert.deepEqual(await f.locator('#x tspan').allTextContents(), ['첫 줄', '바꾼 줄']);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('1초마다 다시 그리는 장에서도 고른 것이 남고, 치던 글이 끊기지 않는다', options, async t => {
+  const ticking = base(`<div id="stage"></div><script>let n=0;const draw=()=>{n++;document.getElementById('stage').innerHTML='<h1 id="t">시작까지</h1><p>'+(300-n)+'초 남음</p>'};draw();setInterval(draw,200)</script>`);
+  const {page, doc, at, press, errors} = await setup(t, ticking);
+  await press('#t'); await page.waitForTimeout(700); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '글', '다시 그려도 고른 것이 남는다');
+  const r = await at('#t'); await page.mouse.dblclick(r.x + 60, r.y + r.h / 2); await page.keyboard.type('우리 반 발표까지', {delay: 80}); assert.equal(await words(doc, '#t'), '우리 반 발표까지'); await page.keyboard.press('Escape');
+  await page.waitForTimeout(700); assert.equal(await words(doc, '#t'), '우리 반 발표까지'); assert.match(await words(doc, '#stage p'), /초 남음/);
+  const a = await words(doc, '#stage p'); await page.waitForTimeout(500); assert.notEqual(await words(doc, '#stage p'), a, '고치고 나면 시계가 다시 간다'); assert.deepEqual(errors, []);
 });
