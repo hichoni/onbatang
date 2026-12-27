@@ -102,25 +102,25 @@ vec2 map(vec3 p){ vec2 d=vec2(p.z,1.); vec2 q=p.xy; float w=water(q);
  for(int i=0;i<11;i++){ float k=float(i),r=h21(vec2(k,3.)); vec2 o=i<5?vec2(-.55+k*.86,1.86+.1*sin(k*3.)):i<8?vec2(-1.22+.06*sin(k*5.),1.05-(k-5.)*.62):vec2(.1+(k-8.)*.95,-1.02+.05*sin(k*4.)); if(i>2&&i<5)continue; float z=.62+.1*r,R=.13+.07*r,L=length(q-o),A=atan(q.y-o.y,q.x-o.x); LAY(z) d=U(d,vec2(sheet((L-R*(1.+.075*sin(A*7.+k)))*.9,p.z-z,.02,.05),10.)); LAY(z+.13) d=U(d,vec2(sheet((L-R*.58*(1.+.08*sin(A*6.+k*2.)))*.9,p.z-z-.13,.02,.04),9.)); }
  return d; }${END(colors([[122, 172, 160], [238, 219, 184], [214, 214, 168], [243, 142, 84], [226, 222, 182], [238, 168, 116], [253, 247, 234], [170, 184, 118], [110, 142, 84], [44, 92, 66]]))}`;
 
-// ---------- 느티나무 네 철: 네 칸을 그대로 네 장으로 잘라 쓴다 ----------
+// ---------- 느티나무 네 철: 네 칸(너비의 1/4씩)을 그대로 네 장으로 잘라 쓴다. 왼쪽 종이가 오른쪽 종이를 조금 덮어 칸 사이에는 얇은 그림자만 진다 ----------
 const seasons = `${LIB}
 float tree(vec2 p){ float d=seg(p,vec2(0,-1.5),vec2(0,-.55),.1,.075); d=min(d,seg(p,vec2(0,-.6),vec2(-.34,.12),.065,.04)); d=min(d,seg(p,vec2(0,-.6),vec2(.32,.2),.065,.04)); d=min(d,seg(p,vec2(0,-.62),vec2(-.02,.45),.055,.03)); return d; }
 float twig(vec2 p){ float d=1e3; d=min(d,seg(p,vec2(-.34,.12),vec2(-.7,.42),.036,.012)); d=min(d,seg(p,vec2(-.34,.12),vec2(-.36,.74),.036,.012)); d=min(d,seg(p,vec2(.32,.2),vec2(.68,.55),.036,.012)); d=min(d,seg(p,vec2(.32,.2),vec2(.3,.84),.036,.012)); d=min(d,seg(p,vec2(-.02,.45),vec2(-.12,1.02),.03,.012)); d=min(d,seg(p,vec2(-.02,.45),vec2(.12,.98),.026,.012)); d=min(d,seg(p,vec2(-.2,-.18),vec2(-.66,.02),.036,.012)); d=min(d,seg(p,vec2(.18,-.14),vec2(.68,.12),.036,.012)); d=min(d,seg(p,vec2(-.5,.25),vec2(-.56,.6),.022,.01)); d=min(d,seg(p,vec2(.5,.37),vec2(.52,.78),.022,.01)); return d; }
 float crown(vec2 p,float g,float s){ p.y-=.36; float w=.04*sin(p.x*11.+s)*sin(p.y*12.+s*2.)+.012*sin(p.x*31.+s)*sin(p.y*29.); float d=length(p-vec2(-.33,-.06))-.42; d=min(d,length(p-vec2(.33,-.02))-.43); d=min(d,length(p-vec2(-.12,.34))-.4); d=min(d,length(p-vec2(.2,.32))-.38); d=min(d,length(p-vec2(0,-.02))-.4); return (d+g+w)*.85; }
 float bits(vec2 p,float s,float L,float keep){ float d=1e3; for(int i=0;i<13;i++){ float k=float(i),r=h21(vec2(k,s)),r2=h21(vec2(k,s+3.)); if(r2>keep)continue; vec2 o=vec2(-.72+1.44*fract(k*.618+s*.1),.02+.95*r); o.y=min(o.y,1.12-abs(o.x)*.62); float l=L*(.8+.5*r2); d=min(d,leaf((p-o)*rot(r*6.),l,l*.42)); } return d; }
-vec2 map(vec3 p){ vec2 d=vec2(p.z,0.); float W=2.,i=clamp(floor(p.x/W+2.),0.,3.),x=p.x-(i-1.5)*W; vec2 q=vec2(x,p.y); float s=i;
- LAY(.14) d=U(d,vec2(sheet(max(abs(x)-.965,abs(q.y)-2.6),p.z-.14,.024,0.),1.+s));
- float cl=abs(x)-.965;
- vec2 su=s<.5?vec2(-.5,.85):s<1.5?vec2(.6,1.):s<2.5?vec2(.56,.98):vec2(-.45,-.35); LAY(.34) d=U(d,vec2(sheet(max(length(q-su)-(s>2.5?.46:.3),cl),p.z-.34,.02,.02),5.));
- LAY(.52) d=U(d,vec2(sheet(max((q.y+.92-.12*wav(p.x,s,1.7))*.85,cl),p.z-.52,.022,.04),6.+s));
- LAY(1.36) d=U(d,vec2(sheet(max((q.y+1.1-.06*wav(p.x,s+2.,1.9))*.88,cl),p.z-1.36,.022,.04),10.+s));
- vec2 t=(q-vec2(0,-.1))/.95;
+vec2 map(vec3 p){ vec2 d=vec2(p.z,0.); float W=2.,px=p.x/(1.-p.z/40.),i=clamp(floor(px/W+2.),0.,3.),x=px-(i-1.5)*W; vec2 q=vec2(x,p.y); float s=i,up=(3.-s)*.045;
+ float cl=max(s<.5?-9.:-x-1.,s>2.5?-9.:x-1.); // 칸의 경계는 카메라에서 본 줄에 맞춰 층마다 어긋나 보이지 않는다
+ LAY(.14+up) d=U(d,vec2(sheet(max(cl,abs(q.y)-2.6),p.z-.14-up,.024,0.),1.+s));
+ vec2 su=s<.5?vec2(-.48,.76):s<1.5?vec2(.5,.77):s<2.5?vec2(.48,.76):vec2(-.34,-.26); LAY(.38) d=U(d,vec2(sheet(max(length(q-su)-(s>2.5?.44:.29),cl),p.z-.38,.02,.02),5.));
+ LAY(.52+up) d=U(d,vec2(sheet(max((q.y+.69-.12*wav(px,s,1.7))*.85,cl),p.z-.52-up,.022,.04),6.+s));
+ LAY(1.36+up) d=U(d,vec2(sheet(max((q.y+.83-.06*wav(px,s+2.,1.9))*.88,cl),p.z-1.36-up,.022,.04),10.+s));
+ vec2 t=(q-vec2(0,-.03))/.88;
  if(s>.5&&s<2.5){ LAY(.96) d=U(d,vec2(sheet(crown(t,0.,s*2.),p.z-.96,.022,.06),14.+s)); }
  LAY(1.12) d=U(d,vec2(sheet(tree(t),p.z-1.12,.022,.02),18.));
  if(s<.5||s>2.5)LAY(1.12) d=U(d,vec2(sheet(twig(t),p.z-1.12,.022,.01),18.));
  if(s<.5){ LAY(1.26) d=U(d,vec2(sheet(bits(t,1.,.17,1.),p.z-1.26,.014,.05),14.)); LAY(1.36) d=U(d,vec2(sheet(bits(t*vec2(-1,1),2.,.15,1.),p.z-1.4,.014,.05),19.)); LAY(.98) d=U(d,vec2(sheet(bits(t*vec2(-1,1),6.,.16,1.),p.z-.98,.014,.05),10.)); }
  if(s>.5&&s<2.5){ LAY(1.32) d=U(d,vec2(sheet(min(crown((t-vec2(-.2,.12))*1.75,0.,s+4.),crown((t-vec2(.34,.3))*2.1,0.,s+7.))*.5,p.z-1.32,.022,.06),19.+s)); LAY(1.52) d=U(d,vec2(sheet(min(crown((t-vec2(-.3,.32))*3.3,0.,s+1.),crown((t-vec2(.3,.14))*3.6,0.,s+2.))*.3,p.z-1.52,.02,.05),21.+s)); }
- if(s>1.5&&s<2.5){ vec2 g=q; g.y+=1.12; LAY(1.26) d=U(d,vec2(sheet(max(bits(g,5.,.1,.8),cl),p.z-1.26,.014,.05),21.)); }
+ if(s>1.5&&s<2.5){ vec2 g=q; g.y+=.85; LAY(1.26) d=U(d,vec2(sheet(max(bits(g,5.,.1,.8),cl),p.z-1.26,.014,.05),21.)); }
  if(s>2.5){ float b=1e3; for(int k=0;k<3;k++){ vec2 v=(t-(k==0?vec2(-.58,.69):k==1?vec2(.13,1.07):vec2(.55,.87))); if(k==1)v.x=-v.x; b=min(b,min(length(v*vec2(.8,1.))-.078,length(v-vec2(.075,.075))-.056)); b=min(b,min(leaf((v-vec2(-.15,-.045))*rot(1.2),.11,.026),leaf((v-vec2(.145,.075))*rot(1.7),.035,.015))); } LAY(1.3) d=U(d,vec2(sheet(b,p.z-1.3,.02,.02),24.)); }
  if(p.z<1.9)d.x=min(d.x,max(W*.5-abs(x),0.)+.035); return d; }${END(colors([[226, 229, 192], [170, 187, 126], [247, 214, 172], [232, 224, 206], [243, 142, 84], [186, 201, 138], [96, 134, 80], [214, 170, 108], [204, 200, 178], [138, 164, 88], [48, 96, 68], [206, 164, 92], [176, 178, 156], [150, 178, 82], [52, 104, 70], [206, 104, 52], [0, 0, 0], [62, 52, 42], [196, 208, 120], [84, 134, 80], [232, 142, 74], [122, 160, 92], [246, 182, 110], [58, 74, 64]]))}`;
 
@@ -169,7 +169,7 @@ export default {
   'paper-valley': { w: 1000, h: 1500, ...VIEW, cam: [-.8, 1.9, 13.2], at: [0, .38, 1], fov: 27, glsl: valley },
   'paper-tunnel': { w: 1600, h: 900, ...VIEW, cam: [.5, .5, 12.6], glsl: tunnel },
   'paper-map': { w: 1600, h: 900, ...VIEW, cam: [-.4, -1.6, 12.2], at: [0, 0, .4], apert: .03, focus: 11.8, glsl: plan },
-  'paper-seasons': { w: 1600, h: 900, ...VIEW, cam: [0, .8, 40], at: [0, 0, .5], fov: 6.62, apert: .05, focus: 38.8, far: 60, glsl: seasons },
+  'paper-seasons': { w: 1600, h: 900, ...VIEW, cam: [0, .8, 40], at: [0, 0, .5], fov: 6.439, apert: .05, focus: 38.8, far: 60, glsl: seasons },
   'paper-bird': { w: 1300, h: 900, ...VIEW, cam: [-.4, .5, 12], at: [-.2, 0, .6], fov: 15, apert: .02, focus: 11.2, cut: true, glsl: bird },
   'paper-dusk': { w: 1600, h: 900, ...VIEW, glsl: dusk },
 };

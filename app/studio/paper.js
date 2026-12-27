@@ -82,7 +82,7 @@ function tree(a) {
   if (s.mode === 'even' && H >= 115) s.text('정문 앞 느티나무를 같은 자리에서 네 번 보았다', M, start - 8, 86, 3.4, { color: INK });
   TREE.forEach(([when, date, text, color], k) => {
     const x = tall ? (k % 2) * 50 : k * 25, y = start + (tall ? Math.floor(k / 2) * h : 0), base = y + h - (wide ? 1.4 : 2);
-    s.photo('paper-seasons', x, y, w, h, { at: [[0.133, 0.378, 0.627, 0.868][k], tall ? (k === 3 ? 0.56 : 0.6) : 0.5], zoom: Math.max(1, Math.min(1, (w / h) / (16 / 9)) / (wide ? 0.241 : 0.236)), alt: alt[k] });
+    s.photo('paper-seasons', x, y, w, h, { at: [0.125 + k * 0.25, tall ? 0.547 : 0.5], zoom: Math.max(1, Math.min(1, (w / h) / (16 / 9)) / 0.249), alt: alt[k] });
     if (tall) {
       title(s, when, x + pad - 0.2, base - 15.1, 20, 6.8, color, { fit: false });
       s.text(date, x + 22, base - 13.6, 24, 3.4, { bold: true, color, align: 'r' });
@@ -108,7 +108,7 @@ function bird(a) {
 
 function count(a) {
   const s = sheet(a), { H } = s, cut = s.pick(H, 27, 40);
-  if (s.mode === 'wide') s.photo('paper-seasons', 74, 0, 26, H, { at: [0.868, 0.44], zoom: 1.15, alt: '잎이 다 진 겨울 느티나무 가지에 앉은 새 세 마리' });
+  if (s.mode === 'wide') s.photo('paper-seasons', 74, 0, 26, H, { at: [0.875, 0.44], zoom: H < 60 ? 1.15 : 1, alt: '잎이 다 진 겨울 느티나무 가지에 앉은 새 세 마리' });
   else s.photo('paper-front', 0, H - cut, 100, cut, { at: [s.pick(0, 0.5, 0.3), 1], alt: '색종이로 만든 전나무 숲과 고사리', deco: 'cut' });
   const y = title(s, '겨울에 31마리', M - 0.3, s.pick(4, 5.4, 11), s.pick(64, 88), s.pick(11, 14.4, 15), INK, { lh: 1.1, fit: false });
   const foot = H - s.pick(4, cut - 1, cut), top = s.text('잎이 지자 새가 더 잘 보였다. 모두 더하면 83마리다.', M, y, s.pick(62, 86), s.pick(3, 3.4, 3.7), { color: INK }) + s.pick(2.4, 2.4, 6);

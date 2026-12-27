@@ -136,15 +136,17 @@ ${sun({ dir: [-.86, .52, .62], col: [2.7, 2.15, 1.6], wx: -9, z0: 3.6, z1: 7.6, 
 
 // 흘러내린 유약: 0 보다 크면 유약 안쪽(가장자리까지의 거리). top 위로는 모두 유약, 그 아래로 손가락처럼 내려온다
 const DRIP = `float drip(vec2 q,float top,float cell,float len){ float g=q.y-top-.06*sin(q.x*1.7+.6)-.03*sin(q.x*4.1); for(int o=-1;o<=1;o++){ float c=floor(q.x/cell)+float(o),h=h21(vec2(c,3.)),x=(c+.5+(h21(vec2(c,8.))-.5)*.4)*cell,l=len*(.12+.88*h*h),w=cell*(.17+.16*h21(vec2(c,5.))); vec2 a=vec2(q.x-x,q.y-(top-l)); a.y=min(a.y,0.); w*=1.+.18*smoothstep(.5*l,0.,abs(q.y-top+l)); g=smax(g,w-length(a),cell*.42); } return g; }`;
+// 가까이에서 보는 유약: 덩어리의 한가운데(세로줄)에서도 높이가 꺾이지 않게 거리를 둥글게 바꾼다
+const DRIP_ROUND = DRIP.replace('w-length(a)', 'sqrt(w*w*1.8)-sqrt(dot(a,a)+w*w*.8)');
 // 아주 가까이에서 본 그릇: 붉은 흙 위로 크림색 유약이 흘러내리다 멈춘 자리
 const GLAZE = `${LIB}${SKINS}
-${DRIP}
+${DRIP_ROUND}
 vec2 pot(vec3 p){ float a=atan(p.x,p.z); return vec2(a*4.,p.y); }
 vec2 map(vec3 p){ SEE vec3 c=p-vec3(0,0,-4.); float l=length(c*vec3(1.,.82,1.)); float base=l-4.; if(base>.3)return vec2(base-.12,1.);
- vec2 q=pot(c); float ring=.010*sin(q.y*26.+1.2*vn(vec2(q.x*.8,q.y*2.)))+.012*vn(vec2(q.x*1.3,q.y*9.))+.0035*vn(q*60.); float g=drip(q-vec2(1.15,0.),.62,.74,1.15); float gu=1.-clamp(g/.15,0.,1.),th=.085*sqrt(max(1.-gu*gu,0.))+.010*vn(q*3.);
- float cl=base-ring, gl=g>0.?base-th:1e3; return gl<cl?vec2(gl*.7,2.):vec2(cl*.7,1.); }
-M skin(float id,vec3 p,vec3 n){ vec3 c=p-vec3(0,0,-4.); vec2 q=pot(c); M m; if(id<1.5){ m=mk(srgb(138.,68.,46.)*(.82+.2*vn(vec2(q.x*1.5,q.y*14.))+.14*vn(q*48.)),.97); m.c=mix(m.c,srgb(92.,46.,32.),speck(q,.045,.22)*.6); m.c=mix(m.c,srgb(196.,120.,86.),speck(q+5.,.06,.12)*.3); }
- else { m=mk(srgb(242.,230.,206.)*(.94+.08*vn(q*2.)),.16); float g=drip(q-vec2(1.15,0.),.62,.74,1.15); m.c=mix(srgb(206.,150.,106.),m.c,smoothstep(.0,.10,g)); m.c=mix(m.c,srgb(116.,76.,46.),speck(q,.07,.38)*.7); m.c=mix(m.c,srgb(150.,110.,74.),speck(q+3.,.03,.2)*.5); m.coat=1.; } return m; }
+ vec2 q=pot(c); float ring=.010*sin(q.y*26.+1.2*vn(vec2(q.x*.8,q.y*2.)))+.012*vn(vec2(q.x*1.3,q.y*9.))+.0035*vn(q*60.); float g=drip(q,.62,.74,1.15); float th=.1*(sqrt(1.02-exp(-max(g,0.)*16.))-.1414)+.010*vn(q*3.);
+ float cl=base-ring, gl=g>0.?base-th:length(vec2(g,max(base,0.)))+.002; return gl<cl?vec2(gl*mix(.2,.55,smoothstep(.0,.06,abs(g))),2.):vec2(cl*.7,1.); }
+M skin(float id,vec3 p,vec3 n){ vec3 c=p-vec3(0,0,-4.); vec2 q=pot(c); M m; if(id<1.5){ m=mk(srgb(172.,82.,54.)*(.82+.2*vn(vec2(q.x*1.5,q.y*14.))+.14*vn(q*48.)),.97); m.c=mix(m.c,srgb(92.,46.,32.),speck(q,.045,.22)*.6); m.c=mix(m.c,srgb(196.,120.,86.),speck(q+5.,.06,.12)*.3); }
+ else { m=mk(srgb(242.,230.,206.)*(.94+.08*vn(q*2.)),.16); float g=drip(q,.62,.74,1.15); m.c=mix(srgb(206.,150.,106.),m.c,smoothstep(.0,.075,g)); m.c=mix(m.c,srgb(116.,76.,46.),speck(q,.07,.38)*.7); m.c=mix(m.c,srgb(150.,110.,74.),speck(q+3.,.03,.2)*.5); m.coat=1.; } return m; }
 vec3 sky(vec3 rd){ vec3 c=mix(srgb(190.,150.,124.),srgb(214.,210.,204.),clamp(rd.y*.6+.5,0.,1.))*.42; float wx=dot(rd,normalize(vec3(-.75,.62,.5))); vec3 u=normalize(cross(vec3(0,1,0),vec3(-.75,.62,.5))); float a=dot(rd,u),b=rd.y-.62; if(wx>.6&&abs(a)<.34&&abs(b)<.26&&abs(a)>.015&&abs(b)>.012)c+=vec3(1.,.94,.86)*4.2; return c; }
 ${sun({ dir: [-.8, .5, .42], col: [2.3, 1.8, 1.32], wx: -9, z0: -20, z1: 30, y0: -20, y1: 40, nz: 1, ny: 1, bar: 0, blur: .01 })}`;
 
@@ -247,5 +249,15 @@ Object.assign(scenes, {
   'still-jug': { w: 900, h: 1200, cam: [.12, 2.6, 13], at: [.12, 2.02, 0], fov: 19.4, apert: .03, focus: 12.6, exposure: .92, sat: .9, film: .6, spp: 480, quality: .82, step: .75, bounces: 6, cut: true, glsl: JUG },
   'still-dusk': { w: 1600, h: 900, cam: [0, 4.4, 12.5], at: [0, 1.05, 0], fov: 23, apert: .06, focus: 12.4, exposure: 1, film: .6, spp: 480, quality: .8, step: .75, bounces: 6, glsl: DUSK },
 });
+// 세로로 긴 장에 쓰는 그림: 가로 그림과 같은 카메라로 위쪽 벽을 더 그린다. 겹치는 자리는 가로 그림과 꼭 같다.
+// 자리는 가로 그림(1600×900)의 점으로 적는다: 왼쪽 끝 x0, 너비 w, 위로 up, 아래로 down 만큼 더. size 는 그림을 줄이는 배수
+const taller = (from, { x0 = 0, w = 1600, up, down = 0, size = 1, ...more }) => { const s = scenes[from], h = 900 + up + down, mid = 900 + 2 * down;
+  return { ...s, w: Math.round(w * size), h: Math.round(h * size), spp: 900, fov: (Math.atan(Math.tan((s.fov * Math.PI) / 360) * (mid / 900)) * 360) / Math.PI, ...more, glsl: `${more.glsl || s.glsl}
+vec2 whole(){ return R; }
+#define R (whole().y/${f(h)}*vec2(${f(1600 - 2 * x0)},${f(mid)}))` }; };
+scenes['still-tall-cover'] = taller('still-cover', { x0: 416, w: 1144, up: 514, spp: 600 });
+scenes['still-tall-dusk'] = taller('still-dusk', { x0: 500, w: 1100, up: 396 });
+// 창문 빛은 제목에 닿지 않게 조금 낮추고, 계단 앞면은 아래 끝에서 장의 바탕색(#45422A)으로 풀린다
+scenes['still-tall-stairs'] = taller('still-stairs', { up: 706, down: 64, size: 0.75, glsl: STAIRS.replace('vec2(12.0,11.3)', 'vec2(12.0,10.95)'), post: 'vec4 post(vec4 c,vec2 px){ return vec4(mix(vec3(69.,66.,42.)/255.,c.rgb,smoothstep(0.,R.y*64./1670.,px.y)),c.a); }' });
 scenes['still-branch'] = { ...scenes['still-cover'], cut: true };
 export default scenes;

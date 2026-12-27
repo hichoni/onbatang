@@ -52,20 +52,20 @@ M mat(float id,vec3 p,vec3 n){ if(id<.5){ M m=mk(srgb(30.,20.,19.),.36); m.coat=
  M m=mk(srgb(255.,200.,158.),.9); float r=length(p.xz); float g=exp(-r*r*3.6)*(.72+.28*cos(p.y*1.3)); m.emit=mix(srgb(255.,74.,10.),srgb(255.,150.,84.),g)*g*5.; return m; }
 vec3 sky(vec3 rd){ vec3 c=srgb(60.,24.,16.)*.06; c+=srgb(255.,104.,40.)*10.*soft(rd,vec3(.75,.35,-.75),.36,.2); c+=srgb(255.,130.,70.)*7.*soft(rd,vec3(-.95,.25,-.35),.3,.2); c+=srgb(255.,150.,96.)*5.*soft(rd,vec3(-.1,1.,-.45),.35,.25); return c; }` };
 
-// 책장: [두께, 높이, 깊이, 기울기, 색(0 검정, 1 짙은 밤색, 2 주황)]
+// 책장: [두께, 높이, 깊이, 기울기, 색(0 검정, 1 짙은 밤색, 2 주황)]. 기운 책은 왼쪽 책에 기댄다
 const SHELF = [[.5,2.2,.95,0,0],[.34,2.75,1,0,1],[.62,2.45,.9,0,0],[.26,1.95,.8,0,0],[.44,2.95,1,0,0],[.7,2.6,1,0,1],[.3,2.15,.85,0,2],[.5,3.05,1,0,0],[.38,2.4,.9,0,0],
- [.28,2.0,.8,0,1],[.6,1.75,.95,0,0],[.34,2.25,.9,0,0],[.46,2.6,1,0,1],[.3,2.5,.9,.2,0],[.56,2.2,.95,0,0],[.36,2.85,1,0,0],[.5,2.35,.9,0,1],[.28,2.6,.85,0,0]];
+ [.28,2.0,.8,0,1],[.6,1.75,.95,0,0],[.34,2.25,.9,0,0],[.46,2.6,1,0,1],[.34,2.3,.95,.18,2],[.56,2.2,.95,0,0],[.36,2.85,1,0,0],[.5,2.35,.9,0,1],[.28,2.6,.85,0,0]];
 const shelf = (() => { let x = 0; const span = SHELF.reduce((n, b) => n + b[0] + .035 + (b[3] ? .5 : 0), 0), n = (v) => v.toFixed(3);
- const rows = SHELF.map(([w, h, d, lean, c]) => { const cx = x + w / 2 - span / 2 + (lean ? .08 : 0); x += w + .035 + (lean ? .5 : 0); return [[cx, d - 1, -lean, c === 0 ? 0 : c + 1], [w / 2, h / 2, d, 0]]; });
+ const rows = SHELF.map(([w, h, d, lean, c]) => { const cx = x - span / 2 + (lean ? h * Math.sin(lean) + w / 2 * Math.cos(lean) - .02 : w / 2); x += w + .035 + (lean ? .5 : 0); return [[cx, d - 1, -lean, c === 0 ? 0 : c + 1], [w / 2, h / 2, d, w / 2 * Math.sin(lean)]]; });
  const list = (k) => `const vec4 S${k}[${rows.length}]=vec4[${rows.length}](${rows.map((r) => `vec4(${r[k].map(n).join(',')})`).join(',')});`;
  return `${list(0)}\n${list(1)}\n#define NB ${rows.length}`; })();
 const skyline = { w: 1600, h: 640, cut: true, cam: [0, 4.6, 15], at: [0, 1.75, 0], fov: 13.6, spp: 260, bounces: 4, step: 1, exposure: 1, film: .7, quality: .82, glsl: `${BASE}
 ${shelf}
-vec3 put(vec3 p,int i){ vec3 q=p-vec3(S0[i].x,0.,S0[i].y); if(S0[i].z!=0.)q.xy*=rot(S0[i].z); q.y-=S1[i].y; return q; }
+vec3 put(vec3 p,int i){ vec3 q=p-vec3(S0[i].x,S1[i].w,S0[i].y); if(S0[i].z!=0.)q.xy*=rot(S0[i].z); q.y-=S1[i].y; return q; }
 /** 가로로 가까운 두 권만 제대로 재고 나머지는 가로 거리로 넘긴다(빠르게) */
 vec2 map(vec3 p){ float all=max(max(p.y-3.1,abs(p.z)-2.1),abs(p.x)-5.6); if(all>.25)return vec2(all,0.);
- int a=0,b=0; float da=1e5,db=1e5,dc=1e5; for(int i=0;i<NB;i++){ float k=abs(p.x-S0[i].x)-S1[i].x-abs(S0[i].z)*1.4; if(k<da){dc=db;db=da;b=a;da=k;a=i;}else if(k<db){dc=db;db=k;b=i;}else if(k<dc)dc=k; }
- vec2 x=book(put(p,a),S1[a].xyz),y=book(put(p,b),S1[b].xyz); x.y=x.y>.5?1.:S0[a].w; y.y=y.y>.5?1.:S0[b].w; vec2 d=U(x,y); return dc>.01?U(d,vec2(dc,0.)):d; }
+ int a=0,b=0; float da=1e5,db=1e5,dc=1e5; for(int i=0;i<NB;i++){ float k=abs(p.x-S0[i].x)-S1[i].x-abs(S0[i].z)*S1[i].y*2.; if(k<da){dc=db;db=da;b=a;da=k;a=i;}else if(k<db){dc=db;db=k;b=i;}else if(k<dc)dc=k; }
+ vec2 x=book(put(p,a),S1[a].xyz),y=book(put(p,b),S1[b].xyz); x.y=x.y>.5?1.:S0[a].w; y.y=y.y>.5?1.:S0[b].w; vec2 d=U(U(x,y),vec2(sdBox(p-vec3(0,-.5,.5),vec3(5.5,.5,1.7),.02),2.)); return dc>.01?U(d,vec2(dc,0.)):d; }
 M mat(float id,vec3 p,vec3 n){ if(id==1.){ float g=.6+.4*vn(vec2(p.x*160.,p.z*2.)); return mk(srgb(214.,180.,156.)*g,.95); }
  M m=mk(id<.5?srgb(26.,19.,19.):id<2.5?srgb(58.,24.,18.):srgb(255.,92.,22.),.4); m.coat=1.;
  if(n.z>.4&&(abs(p.y-.34)<.022||abs(p.y-.46)<.022||abs(p.y-1.52)<.02))m.c*=id==3.?.45:2.6; return m; }

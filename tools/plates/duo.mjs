@@ -58,7 +58,7 @@ vec2 map(vec3 p){ vec2 d=vec2(p.y,5.); d=U(d,vec2(p.z+4.5,6.)); p.xz*=rot(-.55);
  m=min(m,bar(q,vec3(.86,.07,-1.1),vec3(.78,1.72,-.75))); m=min(m,bar(q,vec3(.78,1.72,-.75),vec3(.78,3.5,-1.1))); m=min(m,bar(p,vec3(-.82,.75,.84),vec3(.82,.75,.84))); m=min(m,bar(q,vec3(.83,.75,.84),vec3(.83,.75,-.96)));
  d=U(d,vec2(m,2.)); vec3 s=p-vec3(0,1.86,-.02); s.y-=.05*s.x*s.x; d=U(d,vec2(sdBox(s,vec3(.96,.075,.92),.07),1.));
  s=p-vec3(0,3.12,-.93); s.yz*=rot(-.19); s.z-=.13*s.x*s.x; d=U(d,vec2(sdBox(s,vec3(.96,.46,.075),.07),1.)); return d; }
-M mat(float id,vec3 p,vec3 n){ M m=mk(${PALE},.9); if(id==1.)m.c=${RED}; if(id==5.)m.c=length((p.xz-vec2(.1,-.1))*vec2(1.,1.15))<2.75?${PALE}:vec3(.0,.9,.9); if(id==6.){ m.c=vec3(.0,.9,.9); } return m; }
+M mat(float id,vec3 p,vec3 n){ M m=mk(${PALE},.9); if(id==1.)m.c=${RED}; if(id==5.)m.c=length((p.xz-vec2(-.03,-.1))*vec2(1.,1.1))<1.8?${PALE}:vec3(.0,.9,.9); if(id==6.){ m.c=vec3(.0,.9,.9); } return m; }
 `;
 
 // 농구공과 골대 그물

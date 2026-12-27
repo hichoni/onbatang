@@ -15,6 +15,14 @@ const layer = (s, id, { y = 0, ph, x0 = 0, top = y, ...more }) => {
   s.photo(id, 0, top, 100, tall, { at: [x0 + ww / 2, (top - y) / ph + ch / 2], zoom: 100 / tall < own ? 1 / ch : 1 / ww, ...more });
 };
 
+// 세로로 긴 장에 쓰는 그림(위쪽 벽까지 그린 것)이 가로 그림(너비 1, 높이 1)의 어디부터 어디까지인지: 왼쪽 끝, 너비, 높이. 아래 끝은 같다(tools/plates/still.mjs 의 taller)
+const TALL = { 'still-tall-cover': [0.26, 0.715, 1414 / 900], 'still-tall-dusk': [0.3125, 0.6875, 1296 / 900] };
+/** 장 아래에 맞춰 높이 ph 로 놓은 가로 그림과 꼭 같은 자리에, 위쪽 벽까지 이어진 그림을 장 가득 깐다. */
+const tallLayer = (s, id, { ph, x0, alt }) => {
+  const [left, wide, high] = TALL[id], ww = 100 / (ph * 1.7778), ch = s.H / ph / high;
+  s.photo(id, 0, 0, 100, s.H, { at: [(x0 + ww / 2 - left) / wide, 1 - ch / 2], zoom: Math.max(1, Math.min(wide / ww, 1 / ch)), alt });
+};
+
 // 1. 표지: 감 가지가 제목 앞을 지나간다
 function cover(a) {
   const s = sheet(a), H = s.H, view = '아치 모양으로 파인 벽 앞에 놓인 달항아리와 감 가지, 책 위의 배, 창문 그림자', twig = '달항아리에 꽂은 감 가지';
@@ -31,7 +39,7 @@ function cover(a) {
   const small = s.pick(0, 3.2, 4.6), one = a > 0.9;
   const ph = s.pick(0, one ? 88 : a > 0.75 ? 80 : 92, 118), top = H - ph * s.pick(0, 0.91, 0.915), place = { y: H - ph, ph, x0: s.pick(0, one ? 0.29 : a > 0.75 ? 0.27 : 0.34, 0.4), top };
   const size = s.pick(0, one ? 20.6 : a > 0.75 ? 25 : 28, 30), tall = size * 1.04 * (one ? 1 : 2);
-  layer(s, 'still-cover', { ...place, alt: view });
+  tallLayer(s, 'still-tall-cover', { ...place, alt: view });
   s.text(one ? '느린 독서' : '느린\n독서', L1 - 1, top - tall + s.pick(0, one ? 3 : 4, 5), 92, size, { font: SERIF, color: INK, lh: 1.04 });
   layer(s, 'still-branch', { ...place, top: Math.max(0, place.y), deco: 'cut', alt: twig });
   const y = H - small * 2.84 - s.pick(0, 3, 6);
@@ -111,11 +119,13 @@ function books(a) {
 const STEPS = [['4:00', '차 한 잔\n마시고 앉기'], ['4:10', '번갈아 가며\n소리 내어 읽기'], ['4:50', '밑줄 그은 문장\n묻고 답하기'], ['5:20', '남은 질문을\n공책에 적기']];
 function steps(a) {
   const s = sheet(a), H = s.H, alt = '올리브색 계단 위에 차례로 놓인 찻잔, 책 세 권, 감 두 개, 붓을 꽂은 통', title = '한 번 모이면\n90분';
+  // 세로로 긴 장: 위쪽 벽까지 이어진 그림. y 는 가로 그림의 위 끝이 올 자리, end 는 여기까지만 보인다(그림의 아래 4 는 바탕색으로 풀린다)
+  const wall = (y, end) => { const up = 44.125, all = 104.375, top = Math.max(0, y - up); if (top) s.rect(-1, -1, 102, top + 2, '#524F31'); s.photo('still-tall-stairs', -0.4, top - 0.4, 100.8, end - top + (end < H ? 0.4 : 0.8), { at: [0.5, ((top + end) / 2 - y + up) / all], alt }); };
   if (a > 0.9) {
     // 발표 화면은 그림이 꼭 차고, A4 가로는 그림을 위에 붙여 아래로 계단이 이어지게, 정사각형은 아래에 붙인다
     const high = s.mode === 'wide' && H > 60, y = high ? 0 : H - 56.25, tops = [36.1, 29.9, 23.8, 17.7];
-    if (high) s.photo('still-stairs', 0, 56, 100, H - 55.4, { at: [0.5, 1], fy: true, alt: '아래로 이어지는 계단 앞면' }); else if (a < 1.7) s.rect(-1, -1, 102, y + 2, '#524F31');
-    s.photo('still-stairs', 0, y, 100, 56.25, { alt });
+    if (high) s.photo('still-stairs', 0, 56, 100, H - 55.4, { at: [0.5, 1], fy: true, alt: '아래로 이어지는 계단 앞면' });
+    if (s.mode === 'wide') s.photo('still-stairs', 0, y, 100, 56.25, { alt }); else wall(y, H);
     s.text(title, L1, s.pick(5, 6.5), 60, s.pick(7.4, 11), { font: SERIF, color: CREAM, lh: 1.2 });
     STEPS.forEach(([time, what], i) => {
       const x = [L1, L2, L3, L4 + 1.9][i], end = s.text(time, x, y + tops[i] + 2.2, 18, high ? 6.6 : 5.6, { font: SERIF, color: '#F3C98A', lh: 1.15 });
@@ -124,8 +134,7 @@ function steps(a) {
     return s.items;
   }
   const short = a > 0.75, top = s.pick(0, short ? 21 : 32, 44), tall = top + 56.25, size = s.pick(0, 3.8, 4.8), big = s.pick(0, 7.4, 9.6), low = s.pick(0, 4, 10), row = (H - tall - low - s.pick(0, 4, 7)) / 4;
-  s.rect(-1, -1, 102, top + 2, '#524F31');
-  s.photo('still-stairs', 0, top, 100, 56.25, { alt });
+  wall(top, tall + 4);
   s.text(short ? title.replace('\n', ' ') : title, L1, s.pick(0, 6, 12), 88, s.pick(0, short ? 9.6 : 10.6, 13), { font: SERIF, color: CREAM, lh: 1.2 });
   STEPS.forEach(([time, what], i) => {
     const y = tall + s.pick(0, 4, 7) + row * i;
@@ -194,7 +203,7 @@ function closing(a) {
     return s.items;
   }
   const ph = s.pick(0, a > 0.9 ? 82 : a > 0.75 ? 96 : 108, 124), small = s.pick(0, 3.4, 4.6);
-  layer(s, 'still-dusk', { y: H - ph, ph, x0: Math.min(1 - 100 / (ph * 1.7778), s.pick(0, 0.42, 0.47)), alt });
+  tallLayer(s, 'still-tall-dusk', { ph, x0: Math.min(1 - 100 / (ph * 1.7778), s.pick(0, 0.42, 0.47)), alt });
   s.text(title, L1 - 0.4, s.pick(0, 6, 13), 90, s.pick(0, a > 0.9 ? 12 : 13, 14), { font: SERIF, color: CREAM, lh: 1.2 });
   const y = s.pick(0, a > 0.9 ? 38 : 42, 54);
   s.text(how, L1, y, 44, small, { color: '#F3C98A', lh: 1.5 });

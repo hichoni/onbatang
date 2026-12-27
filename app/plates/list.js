@@ -17,7 +17,9 @@ export const PLATE_SIZES = Object.freeze({
   'glass-last': [1600, 900],
   'glass-night': [1600, 900],
   'glass-panes': [1600, 1000],
+  'glass-pipes': [1600, 1100],
   'glass-rings': [1200, 1050],
+  'glass-wall': [1600, 1000],
   'glow-book': [1100, 1100],
   'glow-cover': [1600, 900],
   'glow-dawn': [1600, 900],
@@ -51,4 +53,7 @@ export const PLATE_SIZES = Object.freeze({
   'still-jug': [900, 1200],
   'still-row': [1600, 640],
   'still-stairs': [1600, 900],
+  'still-tall-cover': [1144, 1414],
+  'still-tall-dusk': [1100, 1296],
+  'still-tall-stairs': [1200, 1253],
 });

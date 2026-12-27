@@ -18,8 +18,9 @@ function cover(a) {
   const sm = s.pick(3.2, even ? 3.2 : 3.8, 4.8), when = wide ? '2027년 10월 22일 금요일 오전 9시 30분, 새솔중학교' : even ? '2027년\n10월 22일 금요일\n오전 9시 30분\n새솔중학교' : '2027년 10월 22일 금요일\n오전 9시 30분, 새솔중학교';
   const low = H - s.pick(4, 6, 12) - sm * 1.4 * when.split('\n').length;
   // 확성기는 제목 끝을 살짝 가리고 장 밖으로 나간다. 긴 장에서는 제목과 날짜 사이에 들어가는 만큼 키운다.
-  const w = wide ? 64 : even ? 84 : Math.min(108, (low - end + (H < 130 ? 9 : 6)) / 0.79);
-  put(s, 'horn', wide ? 53.2 : even ? 30 : 100 - w * 0.92, wide ? -5.4 + extra * 0.7 : even ? 41 : end - 10, w);
+  // 4:5 는 그 사이가 낮아서 제목 아래 끝에 조금 걸치게 키우고 왼쪽으로 당긴다.
+  const near = !wide && !even && H < 130, w = wide ? 64 : even ? 84 : Math.min(108, (low - end + (near ? 16 : 6)) / 0.79);
+  put(s, 'horn', wide ? 53.2 : even ? 30 : 100 - w * (near ? 0.985 : 0.92), wide ? -5.4 + extra * 0.7 : even ? 41 : end - (near ? 18.6 : 10), w);
   s.text(when, m + 0.4, low, 90, sm, { color: INK, bold: true, lh: 1.4 });
   return s.items;
 }
@@ -63,9 +64,12 @@ function drum(a) {
 const ACTS = [['1:30', '풍물반', '길놀이와 사물놀이'], ['1:50', '합창반', '가을 노래 두 곡'], ['2:05', '댄스반', '세 모둠이 이어서'], ['2:20', '연극반', '짧은 연극 <빈 의자>'], ['2:45', '마술반', '카드와 밧줄'], ['3:00', '밴드부', '함께 부르는 세 곡']];
 function acts(a) {
   const s = sheet(a), { H } = s, m = 5, wide = s.mode === 'wide', roomy = H >= 115;
-  const head = s.pick(H, roomy ? 58 : 42, 74), pw = s.pick(36, 52, 58), x = wide ? 41 : m;
+  const head = s.pick(H, roomy ? 58 : 42, 74), pw = s.pick(36, roomy ? 52 : 48, 58), x = wide ? 41 : m;
+  // 조명 원이 잘리지 않게, 높은 장에서는 의자 그림을 아래에 붙이고 위는 같은 색으로 잇는다
+  const ph = Math.min(head, pw / 0.64);
   if (!wide) s.rect(-1, -1, 102, head + 1, TEAL);
-  fill(s, 'chair', wide ? 0 : 100 - pw, 0, pw, head, { at: [0.5, 0.62] });
+  else if (head - ph > 0.1) s.rect(-1, -1, pw + 1, head - ph + 1.2, TEAL);
+  fill(s, 'chair', wide ? 0 : 100 - pw, head - ph, pw, ph, { at: [0.5, 0.62] });
   const size = s.pick(9.4, roomy ? 11 : 9.6, 12.4);
   if (wide) {
     s.text('무대에 서는 여섯 팀', x, 5, 53, 6.6, big(TEAL, 1.1));

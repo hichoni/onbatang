@@ -14,6 +14,8 @@ M glass(vec3 absorb,float ior,float spread,float rough){ if(!parted){ parted=tru
 #define PALE srgb(232.,239.,250.)
 float band(float x,float a,float b,float e){ return smoothstep(a-e,a+e,x)*(1.-smoothstep(b-e,b+e,x)); }
 `;
+// 그림의 끝을 투명하게 풀어 장의 바탕과 잇는다. 값은 왼쪽 위가 0, 0 인 비율이고, 앞이 투명, 뒤가 또렷한 자리다.
+const fade = ({ top = [-1, -.5], bottom = [2, 1.5], left = [-1, -.5], first = '' }) => { const n = (v) => `(${v.toFixed(3)})`, s = ([a, b], v) => `smoothstep(0.,1.,clamp((${v}-${n(a)})/${n(b - a)},0.,1.))`; return `vec4 post(vec4 c,vec2 px){ vec2 u=vec2(px.x/R.x,1.-px.y/R.y); ${first} return vec4(c.rgb,c.a*${s(top, 'u.y')}*${s(bottom, 'u.y')}*${s(left, 'u.x')}); }`; };
 const lit = (glsl) => `${KIT}${glsl}`;
 
 // 표지: 둥근 기둥을 색색으로 세우고, 그 앞에 큰 물방울 유리를 띄운다. 왼쪽은 글 자리.
@@ -59,7 +61,7 @@ vec3 sky(vec3 rd){ vec3 c=vec3(.10,.13,.22); c+=vec3(.95,.97,1.)*4.*soft(rd,vec3
 `) };
 
 // 물컵 속에서 꺾여 보이는 연필
-const cup = { w: 1100, h: 1300, cam: [-.25, 2.3, 12.4], at: [-.25, 1.8, 0], fov: 25, apert: 0.07, focus: 12.3, exposure: 1.05, film: 0.75, bounces: 20, spp: 2000, quality: 0.89, step: 0.8, glsl: lit(`
+const cup = { w: 1100, h: 1300, cam: [-.25, 2.3, 12.4], at: [-.25, 1.8, 0], fov: 25, apert: 0.07, focus: 12.3, exposure: 1.05, film: 0.75, bounces: 20, spp: 2000, quality: 0.89, step: 0.8, post: fade({ left: [0, 0.17], bottom: [0.925, 0.8] }), glsl: lit(`
 float hexa(vec2 p,float r){ p=abs(p); return max(p.x*.866025+p.y*.5,p.y)-r; }
 vec3 pq(vec3 p){ vec3 q=p-vec3(-.62,1.75,-.38); q.xy*=rot(-.36); return q; }
 float pencil(vec3 p){ vec3 q=pq(p); float h=hexa(q.xz,.135)-.02; float c=(length(q.xz)-(2.5-q.y)*.27)*.965; return max(max(h,c),abs(q.y-.48)-1.98); }
@@ -110,7 +112,7 @@ vec3 sky(vec3 rd){ vec3 c=mix(vec3(.30,.34,.44),vec3(.55,.6,.68),rd.y*.5+.5); c+
 `) };
 
 // 마무리: 라벤더 벽 앞의 큰 유리구슬 하나
-const last = { w: 1600, h: 900, cam: [0, 0, 11], at: [0, 0, 0], fov: 30, apert: 0.05, focus: 9.6, exposure: 1.05, film: 0.75, bounces: 16, spp: 2000, quality: 0.90, glsl: lit(`
+const last = { w: 1600, h: 900, cam: [0, 0, 11], at: [0, 0, 0], fov: 30, apert: 0.05, focus: 9.6, exposure: 1.05, film: 0.75, bounces: 16, spp: 2000, quality: 0.90, post: fade({ top: [0, 0.3] }), glsl: lit(`
 vec2 map(vec3 p){ vec2 d=vec2(p.z+9.,0.); d=U(d,vec2(sdSphere(p-vec3(2.75,-.35,1.),1.95),1.)); d=U(d,vec2(sdSphere(p-vec3(-.45,-1.55,.9),.36),1.)); return d; }
 M mat(float id,vec3 p,vec3 n){ if(id==1.) return glass(vec3(.09,.04,.008),1.5,.014,.02);
  float y=(p.y+.1)*.66; vec3 c=LAV; c=mix(c,SKY,band(y,-1.75,-1.05,.01)); c=mix(c,COBALT,band(y,-9.,-1.75,.01)); return mk(c*.97,.9); }
@@ -118,5 +120,9 @@ vec3 sky(vec3 rd){ vec3 c=mix(vec3(.30,.34,.42),vec3(.52,.57,.64),rd.y*.5+.5); c
 `) };
 // 표지의 물방울만 오려 낸 그림(같은 자리에 겹쳐, 제목이 물방울 뒤로 들어가게 한다). 뒤의 기둥은 유리 속에서만 보인다.
 const bubble = { ...drop, cut: true, quality: 0.86, glsl: drop.glsl.replace('vec2 map(vec3 p){ vec2 d=vec2(p.z+3.2,0.);', 'vec2 map(vec3 p){ if(!parted) return front(p); vec2 d=vec2(p.z+3.2,0.);') };
+// 표지의 세로 모양에 까는 기둥만의 그림. 위아래 끝이 풀린다. 세로로는 색이 같으므로 위아래 이웃을 고르게 섞어 잡티를 없앤다. 물방울은 bubble 을 겹친다(카메라의 배율이 drop 과 같다).
+const pipes = { ...drop, h: 1100, fov: 36.27, bounces: 8, spp: 240, quality: 0.86, post: fade({ top: [0.08, 0.28], bottom: [1, 0.86], first: 'c.rgb=vec3(0); for(int i=-24;i<=24;i++) c.rgb+=img(px+vec2(0,i)).rgb/49.;' }), glsl: drop.glsl.replace('return U(d,front(p)); }', 'return d; }') };
+// 유리판의 세로 모양. 벽의 줄무늬가 제목 아래에서 풀린다.
+const wall = { ...panes, post: fade({ top: [0.01, 0.2], bottom: [0.93, 0.8] }) };
 
-export default { 'glass-drop': drop, 'glass-bubble': bubble, 'glass-panes': panes, 'glass-night': night, 'glass-cup': cup, 'glass-dew': dew, 'glass-beads': beads, 'glass-rings': rings, 'glass-last': last };
+export default { 'glass-drop': drop, 'glass-bubble': bubble, 'glass-pipes': pipes, 'glass-panes': panes, 'glass-wall': wall, 'glass-night': night, 'glass-cup': cup, 'glass-dew': dew, 'glass-beads': beads, 'glass-rings': rings, 'glass-last': last };

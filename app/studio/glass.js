@@ -11,10 +11,10 @@ const thin = (s, text, x, y, w, size, color = INK, more = {}) => s.text(text, x,
 function cover(a) {
   const s = sheet(a), { H } = s, alt = '색색의 기둥 앞에 떠 있는 큰 물방울 유리', front = '제목 앞에 떠 있는 물방울 유리';
   const ask = '물컵 속 연필은\n왜 꺾여 보일까', who = '과학탐구실험 발표\n윤슬고등학교 1학년 4반 3모둠\n2027년 11월 24일 수요일';
-  const both = (y, h, at, zoom, title) => { s.photo('glass-drop', 0, y, 100, h, { at, zoom, alt }); title(); s.photo('glass-bubble', 0, y, 100, h, { at, zoom, alt: front, deco: 'cut' }); };
+  const both = (y, h, at, back, title) => { back(); title(); s.photo('glass-bubble', 0, y, 100, h, { at, alt: front, deco: 'cut' }); };
   if (s.mode === 'wide') {
     const flat = H < 62;
-    both(0, H, [0.5, 0.5], 1, () => thin(s, '꺾이는\n빛', L1 - 1.2, flat ? 0.6 : 4, 62, flat ? 19 : 18.6, INK, { lh: 1.06 }));
+    both(0, H, [0.5, 0.5], () => s.photo('glass-drop', 0, 0, 100, H, { alt }), () => thin(s, '꺾이는\n빛', L1 - 1.2, flat ? 0.6 : 4, 62, flat ? 19 : 18.6, INK, { lh: 1.06 }));
     s.text(ask, L2, flat ? 23.8 : 28, 20, 2.8, { bold: true, color: INK, lh: 1.4 });
     s.text('과학탐구실험 발표 2027년 11월 24일\n윤슬고등학교 1학년 4반 3모둠', L1, H - 4.4 - 2.6 * 2.85, 46, 2.6, { color: INK, lh: 1.45 });
     return s.items;
@@ -22,7 +22,9 @@ function cover(a) {
   // 세로로 긴 장: 그림 왼쪽의 빈 벽이 바탕색과 이어져서, 둘째 줄 '빛'이 기둥 옆에 선다
   const one = H < 110, tall = s.mode === 'tall', size = s.pick(0, one ? 26 : 30, 30), y0 = s.pick(0, one ? 1.5 : 4, 11), small = s.pick(0, one ? 2.9 : 3.5, 4.5), foot = s.pick(0, 6, 12);
   const top = y0 + size * 1.06, askY = H - foot - small * (tall ? 6.9 : 6.7), h = one ? H - top + 0.4 : askY - s.pick(0, 3, 5) - top, part = 100 / (h * (16 / 9)), left = Math.min(1 - part, one ? 0.1 : s.pick(0, 0.15, 0.21));
-  both(top, h, [left + part / 2, 0.5], 1, () => thin(s, '꺾이는\n빛', L1 - 1.4, y0, 96, size, INK, { lh: 1.06 }));
+  // 뒤의 기둥은 위아래 끝이 풀린 그림을 따로 깐다(배율은 물방울과 같고 세로로 더 길다). 정사각형에서는 아래가 장 밖으로 나간다
+  const at = [left + part / 2, 0.5], long = h * (1100 / 900), end = one ? H + h * 0.17 : top + h + 2;
+  both(top, h, at, () => s.photo('glass-pipes', 0, end - long, 100, long, { at, alt }), () => thin(s, '꺾이는\n빛', L1 - 1.4, y0, 96, size, INK, { lh: 1.06 }));
   if (one) s.text(ask, L1, H - foot - small * 8.4, 40, small * 1.12, { bold: true, color: INK, lh: 1.4 });
   else s.text(ask.replace('\n', ' '), L1, askY, 88, small * 1.3, { bold: true, color: INK, lh: 1.36 });
   s.text(who, L1, H - foot - small * 4.35, one ? 41 : 88, small, { color: INK, lh: 1.45 });
@@ -67,22 +69,22 @@ function cup(a) {
   const s = sheet(a), { H } = s, alt = '물이 담긴 컵 속에서 꺾여 보이는 파란 연필', wide = s.mode === 'wide', own = 1100 / 1300;
   const say = '물에서 나오는 빛의 방향이 바뀌어\n연필이 어긋난 자리에 있는 듯 보입니다.';
   if (wide) {
-    const flat = H < 62, w = 100 - L3 + 1, scale = Math.max(H, w / own), x0 = 0.5 - w / 2 / (scale * own), line = (WATER - 0.5) * scale + H / 2;
-    s.photo('glass-cup', 100 - w, 0, w, H, { alt });
+    const flat = H < 62, scale = Math.max(H, (100 - L3 + 1) / own), full = scale * own, w = (full + 100 - L3 + 1) / 2, line = (WATER - 0.5) * scale + H / 2;
+    s.photo('glass-cup', 100 - w, 0, w, H, { at: [0, 0.5], alt });      // 왼쪽 끝이 바탕으로 풀린 그림이라 왼쪽은 자르지 않는다
     thin(s, '연필은 곧은데\n꺾여 보입니다', L1 - 0.4, 5, 46, 7, INK, { lh: 1.18 });
-    s.rule(L1, line, 100 - w + (0.338 - x0) * scale * own - L1, COBALT, 0.2);
+    s.rule(L1, line, 100 - w + 0.338 * full - L1, COBALT, 0.2);
     const row = (y, name, speed) => { s.text(name, L1, y + 1.05, 12, 3, { bold: true, color: COBALT }); thin(s, speed, L1 + 9, y + 0.3, 36, 4.4, INK, { lh: 1.2 }); };
     row(line - 7, '공기', '초속 30만 km'); row(line + 1, '물', '초속 22만 5천 km');
     s.text(say, L1, H - 5 - 2.7 * 2.9, 45, 2.7, { color: INK, lh: 1.45 });
     return s.items;
   }
-  const one = H < 110, tall = s.mode === 'tall', w = one ? 62 : 100 - L2 - 1, ph = tall ? 106 : one ? 56 : H * (H < 130 ? 0.56 : 0.6), scale = Math.max(ph, w / own), at = one ? 0.465 : 0.5, y0 = Math.min(1 - ph / scale, Math.max(0, at - ph / scale / 2)), xs = Math.min(1 - w / (scale * own), Math.max(0, 0.53 - w / (scale * own) / 2));
+  const one = H < 110, tall = s.mode === 'tall', w0 = one ? 62 : 100 - L2 - 1, ph = tall ? 106 : one ? 62 : H * (H < 130 ? 0.56 : 0.6), scale = Math.max(ph, w0 / own), full = scale * own, at = one ? 0.506 : 0.5, y0 = Math.min(1 - ph / scale, Math.max(0, at - ph / scale / 2)), w = w0 + Math.min(full - w0, Math.max(0, 0.53 * full - w0 / 2));
   const line = (WATER - y0) * scale, b = s.pick(0, one ? 3.2 : 3.6, 4.4), v = s.pick(0, 4.4, 5);
-  s.photo('glass-cup', 100 - w, 0, w, ph, { at: [0.53, at], alt });
-  s.rule(L1, line, 100 - w + (0.338 - xs) * scale * own - L1, COBALT, 0.2);
+  s.photo('glass-cup', 100 - w, 0, w, ph, { at: [0, at], alt });
+  s.rule(L1, line, 100 - w + 0.338 * full - L1, COBALT, 0.2);
   s.text('공기', L1, line - 2 - v * 2.4 - b * 1.4, 20, b, { bold: true, color: COBALT }); thin(s, '초속\n30만 km', L1, line - 1.6 - v * 2.4, 22, v, INK, { lh: 1.2 });
-  s.text('물', L1, line + 1.6, 20, b, { bold: true, color: COBALT }); thin(s, '초속\n22만\n5천 km', L1, line + 1.8 + b * 1.4, 22, v, INK, { lh: 1.2 });
-  thin(s, '연필은 곧은데\n꺾여 보입니다', L1 - 0.4, ph + s.pick(0, one ? 6 : 5, 7), 89, s.pick(0, one ? 9.2 : 12.4, 13), INK, { lh: 1.16 });
+  s.text('물', L1, line + 1.6, 20, b, { bold: true, color: COBALT }); thin(s, '초속\n22만 5천 km', L1, line + 1.8 + b * 1.4, 30, v, INK, { lh: 1.2 });
+  thin(s, '연필은 곧은데\n꺾여 보입니다', L1 - 0.4, ph + s.pick(0, one ? 0 : 5, 7), 89, s.pick(0, one ? 9.2 : 12.4, 13), INK, { lh: 1.16 });
   s.text(say, L1, H - s.pick(0, one ? 5 : 6, 13) - b * 2.9, 88, b, { color: INK, lh: 1.45 });
   return s.items;
 }
@@ -168,7 +170,9 @@ function speed(a) {
     return s.items;
   }
   const one = H < 110, tall = s.mode === 'tall', py = s.pick(0, one ? 16 : 33, 45), ph = s.pick(0, one ? 50 : H < 130 ? 53 : 58, 74), foot = s.pick(0, one ? 3.4 : 6, 11), top = py + ph + s.pick(0, 0, 2), row = (H - foot - top) / 4, n = Math.min(row * 0.76, s.pick(0, 10.5, 11.4)), b = s.pick(0, one ? 3.4 : 4.2, 5);
-  s.photo('glass-panes', 0, py, 100, ph, { at: [s.pick(0, 0.5, 0.63), one ? 0.44 : 0.5], alt });
+  // 줄무늬가 그림의 위 끝까지 다 풀리도록, 유리판의 자리와 크기는 두고 그림의 맨 위부터 보인다
+  const view = tall ? ph : 62.5, skip = one ? 0.04 * view : tall ? 0 : (view - ph) / 2;
+  s.photo('glass-wall', 0, py - skip, 100, ph + skip, { at: [s.pick(0, 0.5, 0.63), 0], alt });
   thin(s, one ? title.replace('\n', ' ') : title, L1 - 0.3, s.pick(0, one ? 4.6 : 6, 12), 88, s.pick(0, one ? 8.4 : 11, 13), INK, { lh: 1.16 });
   SPEED.forEach(([what, far], i) => {
     const y = top + row * i;
