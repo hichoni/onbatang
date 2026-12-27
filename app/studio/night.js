@@ -45,10 +45,10 @@ function orbitThree(a) {
   const at = (r, deg) => [cx - r * Math.cos(deg * Math.PI / 180), cy - r * Math.sin(deg * Math.PI / 180)];
   const name = by(5.2, 6, 6.8, 8), note = by(3, 3.1, 3.3, 4), left = by(79, 79, 76.5, 70);
   const label = (x, y, title, text, color, w) => { const e = s.text(title, x, y, w, name, { bold: true, color, lh: 1.15 }); s.text(text, x, e + 0.4, w, note, { color, lh: 1.35 }); };
-  const [vx, vy] = at(R[0], by(20, 23, 28, 46)), vd = by(4.4, 5, 6, 7); s.dot(vx, vy, vd, PINK);
+  const [vx, vy] = at(R[0], by(20, 23, 28, 50)), vd = by(4.4, 5, 6, 7); s.dot(vx, vy, vd, PINK);
   label(vx + vd, vy - name * 0.55, '직녀성', '약 25광년', NIGHT_SKY, by(17, 20, 24, 30));
-  const [sx, sy] = at(R[1], by(47, 48, 52, 54)); saturn(s, sx, sy, by(4.2, 4.8, 4.6, 8), LILAC, PINK, { line: by(0.8, 0.9, 1, 1.4), wide: 2 });
-  label(s.pick(left, left, sx + 18), sy - name * 0.8, '토성', '약 13억 km', LILAC, by(16, 16, 18, 24));
+  const [sx, sy] = at(R[1], by(47, 48, 52, 51)); saturn(s, sx, sy, by(4.2, 4.8, 4.6, 8), LILAC, PINK, { line: by(0.8, 0.9, 1, 1.4), wide: 2 });
+  label(s.pick(left, left, sx + 18), sy - name * 0.8, '토성', '약 12억 km', LILAC, by(16, 16, 18, 24));
   const [ox, oy] = at(R[2], by(53, 56, 58, 62)), od = by(6.4, 7, 9, 13); s.dot(ox, oy, od, PEACH);
   label(left, oy + od * 0.86, '달', '약 38만 km', LILAC, by(16, 16, 18, 24));
   const y = s.text('먼 별에서\n가까운\n달까지', m, s.pick(6, 7, 10), s.pick(38, 80), by(8.6, 11, 15, 15), { bold: true, color: NIGHT_SKY, lh: 1.1 });
@@ -140,8 +140,8 @@ function orbitFist(a) {
   s.text('달 세 개', x2 - 12, land + (H - land) * 0.56 - tag * 0.65, 24, tag, { bold: true, color: LILAC, align: 'c' });
   const y = s.text('주먹으로\n높이 재기', m, s.pick(6, 7, 10), s.pick(46, 86), s.pick(H < 60 ? 8.8 : 10, roomy ? 16 : 13, 19), { bold: true, color: NIGHT_SKY, lh: 1.1 });
   const size = s.pick(3, 3.6, 5), wayY = y + s.pick(1.2, 2, 4);
-  const e = s.text(s.pick('1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요', '1. 팔을 쭉 뻗고\n주먹을 쥐어요\n2. 눈높이부터\n별까지 쌓아요\n3. 주먹 하나가\n약 10도예요', '1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요'), m, wayY, s.pick(46, 36, 86), size, { color: NIGHT_SKY, lh: 1.5 });
-  s.text(s.pick('지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?', '지금 재 봐요.\n칠판 위 끝은\n주먹 몇 개인가요?', '지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?'), m, s.pick(H - 5.4 - 3.3 * 2.8, e + (roomy ? 4 : 1), e + 3), s.pick(40, 36, 86), s.pick(3.3, 3.8, 5.4), { bold: true, color: NIGHT_SKY, lh: 1.4 });
+  const e = s.text(s.pick('1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요', '1. 주먹을 쭉 뻗어요\n2. 눈높이부터 쌓아요\n3. 하나가 약 10도예요', '1. 팔을 쭉 뻗고 주먹을 쥐어요\n2. 눈높이부터 별까지 쌓아요\n3. 주먹 하나가 약 10도예요'), m, wayY, s.pick(46, 36, 86), size, { color: NIGHT_SKY, lh: 1.5 });
+  s.text(s.pick('지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?', '지금 재 봐요.\n칠판 위 끝은\n주먹 몇 개인가요?', '지금 재 봐요. 칠판 위 끝은\n주먹 몇 개 높이인가요?'), m, s.pick(H - 5.4 - 3.3 * 2.8, e + 4, e + 3), s.pick(40, 36, 86), s.pick(3.3, 3.8, 5.4), { bold: true, color: NIGHT_SKY, lh: 1.4 });
   return s.items;
 }
 
@@ -195,7 +195,8 @@ function duskCover(a) {
   return s.items;
 }
 
-const DAY = [['9시', '학교 앞에서\n버스 출발', 0.3], ['12시', '바닷가에서\n칼국수', 0.86], ['2시', '모둠끼리\n모래성 쌓기', 1], ['4시', '방파제 따라\n걷기', 0.62], ['5시 50분', '언덕에 앉아\n노을 보기', 0]];
+// 셋째 값은 해의 높이(10월 중순. 한낮인 12시가 가장 높다)
+const DAY = [['9시', '학교 앞에서\n버스 출발', 0.6], ['12시', '바닷가에서\n칼국수', 1], ['2시', '모둠끼리\n모래성 쌓기', 0.86], ['4시', '방파제 따라\n걷기', 0.44], ['5시 50분', '언덕에 앉아\n노을 보기', 0]];
 const DAY_SKY = [CREAM, mix(CREAM, APRICOT, 0.8), APRICOT, CORAL, PLUM];
 function duskDay(a) {
   const s = sheet(a), { H } = s, m = 7, n = 15, title = (w, size) => s.text('해를 따라간 하루', m, s.pick(6, 7, 11), w, size, { font: SERIF, bold: true, color: INDIGO, lh: 1.14 });
@@ -233,7 +234,7 @@ function duskPhotos(a) {
   const y = s.text(s.mode === 'even' && H < 115 ? '다시 보는 세 장면' : '다시 보는\n세 장면', m, s.pick(6, 7, 10), s.pick(34, 86), s.pick(8, 13, 17), { font: SERIF, bold: true, color: INDIGO, lh: 1.12 });
   if (s.mode === 'wide') {
     // 가운데 사진은 위로, 오른쪽 사진은 옆으로 장 밖까지 이어진다
-    photo(m, 27, 32, land - 27, WARM, INDIGO); photo(42, -1, 22, 32, DEEP, CREAM); photo(67, 12, 34, land - 12, PLUM, CREAM);
+    photo(m, 27, 32, land - 26.8, WARM, INDIGO); photo(42, -1, 22, 32, DEEP, CREAM); photo(67, 12, 34, land - 11.8, PLUM, CREAM);
     cap('무너진 모래성', m, land + 1.6, 32); cap('버스 안 노래', 42, 32, 22, INDIGO); cap('노을 앞 우리 반 24명', 67, land + 1.6, 32.6);
   } else {
     const top = y + s.pick(4, 4, 6), space = land - top - s.pick(8, 8, 11), half = top + space * 0.56, next = half + s.pick(8, 8, 11);
@@ -265,7 +266,7 @@ function duskLetter(a) {
 function duskCastle(a) {
   const s = sheet(a), { H } = s, m = 7, roomy = H >= 115, sea = s.pick(H < 60 ? 24 : H * 0.44, H * 0.49, 86), row = (H - sea - s.pick(2.2, 5, 9)) / 5, deep = (k) => glow([PLUM, INDIGO], k);
   // 해와 모래밭, 그 위의 모래성
-  const u = s.pick(1, roomy ? 1.35 : 1.15, 1.8), cx = s.pick(77, roomy ? 76 : 74, 70), foot = sea - 1.2 * u;
+  const u = s.pick(1, roomy ? 1.35 : 1.15, 1.8), cx = s.pick(77, roomy ? 78 : 74, 70), foot = sea - 1.2 * u;
   s.dot(cx + 9 * u, foot - 13 * u, 15 * u, CREAM);
   s.shape('circle', cx - 46 * u, foot - 1.4 * u, 100 * u, 12 * u, mix(APRICOT, CREAM, 0.55));
   const SAND = mix(CORAL, PLUM, 0.22), block = (x, w, h, color = CORAL) => s.rect(cx + x * u, foot - h * u, w * u, h * u, color), roof = (x, h, w) => s.shape('tri', cx + x * u, foot - (h + w * 0.8) * u, w * u, w * 0.82 * u, PLUM);
@@ -276,7 +277,7 @@ function duskCastle(a) {
   // 물결: 줄마다 바다가 한 칸씩 깊어진다
   for (let i = 0; i < 7; i++) s.shape('circle', -5 + i * 16, sea - s.pick(1.3, 1.8, 2.4), 18, s.pick(5, 7, 9), PLUM);
   for (let i = 0; i < 5; i++) { const y = sea + row * i + (i ? s.pick(1, 1.6, 2) : 0.8); s.rect(-1, y, 102, H - y + 1, deep(i / 4)); }
-  s.text('밀물 앞에서\n버틴 시간', m, s.pick(4.8, 7, 11), s.pick(50, 86), s.pick(H < 60 ? 7.6 : 9, roomy ? 14 : 12, 16), { font: SERIF, bold: true, color: INDIGO, lh: 1.14 });
+  s.text('밀물 앞에서\n버틴 시간', m, s.pick(4.8, 7, 11), s.pick(50, 86), s.pick(H < 60 ? 7.6 : 9, roomy ? 12.8 : 12, 16), { font: SERIF, bold: true, color: INDIGO, lh: 1.14 });
   const lines = [['모둠', '모래성 이름', '버틴 시간'], ['4모둠', '거북 마을', '8분'], ['1모둠', '고래 등대', '12분'], ['3모둠', '세 겹 성', '25분'], ['2모둠', '문어 탑', '31분']], looks = {}, size = s.pick(H < 60 ? 3.1 : 3.6, 4.2, 5.2);
   lines.forEach((line, r) => line.forEach((_, c) => { looks[`${r}:${c}`] = { ...NO_LINE, ...(r ? { bold: true } : { z: 0.88 }), ...(r === 4 ? { color: APRICOT, z: 1.12 } : {}), ...(c === 2 ? { align: 'r' } : {}) }; }));
   s.table(lines, m - size * 0.5, sea + s.pick(1, 1.6, 2), 86 + size, row * 5, { cols: [24, 40, 28], size, font: SERIF, color: CREAM, lc: PLUM, align: 'l', line: 0.2, looks });
@@ -308,7 +309,7 @@ function duskVote(a) {
   const thin = s.pick(3, 5), band = s.pick(0.8, 1.7, 2.4), low = land - band * thin;
   for (let i = 0; i < thin; i++) { const y = low + band * i; s.rect(-1, y, 102, H - y + 1, glow([mix(INDIGO, PLUM, 0.5), PLUM, CORAL], i / (thin - 1))); }
   s.rect(-1, land, 102, H - land + 1, mix(INDIGO, '#000000', 0.35));
-  s.pick([[58, 3], [63, 9]], [[90, 8], [72, 5], [80, 21]], [[88, 10], [68, 6], [90, 44]]).forEach(([x, y]) => s.shape('spark', x, y, s.pick(2.4, 3.4, 4.4), s.pick(2.4, 3.4, 4.4), CREAM));
+  s.pick([[60.5, 3.4], [65.5, 8.4]], [[90, 8], [72, 5], [80, 21]], [[88, 10], [68, 6], [90, 44]]).forEach(([x, y]) => s.shape('spark', x, y, s.pick(2.4, 3.4, 4.4), s.pick(2.4, 3.4, 4.4), CREAM));
   const size = s.pick(3, 3.6, 4.8), o = { font: SERIF, bold: true, color: CREAM, lh: 1.14 };
   const y = s.text(s.pick('가장 오래 남은 장면', '가장 오래\n남은 장면'), m, s.pick(4, 7, 11), s.pick(56, 86), s.pick(6.4, roomy ? 14 : 12, 17), o);
   if (s.mode === 'wide') s.text('돌아오는 버스에서\n24명이 한 표씩', 63, 3.6, 30, size, { ...o, color: APRICOT, align: 'r', lh: 1.35 });
@@ -349,6 +350,6 @@ export const NIGHT = [
   ]),
   ...family('dusk', '해 질 녘', '졸업 여행이나 추억을 돌아보며 이야기할 때', [
     ['cover', '표지', INDIGO, duskCover], ['day', '하루 일정', CREAM, duskDay], ['castle', '모둠 기록 표', APRICOT, duskCastle], ['minutes', '큰 숫자', PLUM, duskMinutes],
-    ['photos', '사진 세 장', CREAM, duskPhotos], ['vote', '막대 차트', INDIGO, duskVote], ['card', '엽서 쓰기 활동', CORAL, duskCard], ['letter', '편지 마무리', INDIGO, duskLetter],
+    ['photos', '사진 세 장', CREAM, duskPhotos], ['vote', '막대 차트', INDIGO, duskVote], ['card', '엽서 쓰기 활동', mix(CORAL, APRICOT, 0.12), duskCard], ['letter', '편지 마무리', INDIGO, duskLetter],
   ]),
 ];

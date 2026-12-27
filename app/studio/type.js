@@ -23,7 +23,7 @@ function posterCover(a) {
     // 첫 줄 오른쪽 빈자리에 날짜가 들어가서 제목을 줄마다 한 상자로 나눈다(상자끼리 겹치면 고르기 어렵다).
     const size = Math.min(22.4, H * 0.41), line = size * 1.105, top = (H - line * 2) / 2 + 0.2, cut = top + line;
     slab(s, 53, cut, 60, cut / COS + 17, 4, K);
-    s.rect(0, cut + 0.4, 100, H - cut, Y);
+    s.rect(-1, cut + 0.4, 102, H - cut, Y);
     s.text('5.19', 63.5, top + size * 0.02, 34, 15, { bold: true, color: W, lh: 1 });
     s.text(note, 64, top + size * 0.02 + 15.6, 32, 2.9, { color: W, bold: true, lh: 1.25 });
     s.text('수업', 5, top, 46, size, { bold: true, color: K, lh: 1.105, fit: false });
@@ -32,7 +32,7 @@ function posterCover(a) {
   }
   const size = 23.4, top = H - size * 2.12 - s.pick(0, 4, 9), cut = top - 0.4, small = s.pick(0, a > 0.9 ? 3.8 : 4.4, 5.4), y = s.pick(0, a > 0.9 ? 5 : 9);
   slab(s, 6, cut, 110, cut / COS + 42, 10, K);
-  s.rect(0, cut, 100, H - cut, Y);
+  s.rect(-1, cut, 102, H - cut, Y);
   // 긴 장에서는 날짜를 두 줄로 쌓아 검정 색면을 채운다
   if (s.mode === 'tall') s.text('5.\n19', 30, 9, 64.5, 30, { bold: true, color: W, lh: 0.9, align: 'r', fit: false });
   else s.text('5.19', 30, y, 64.5, a > 0.9 ? 25 : 29, { bold: true, color: W, lh: 1, align: 'r' });
@@ -60,7 +60,7 @@ function posterOrder(a) {
     const big = s.pick(4.6, roomy ? 6 : 5.6, 6.8), small = s.pick(2.8, roomy ? 3.4 : 3.2, 4.2), hour = roomy ? small * 1.5 : 0, tall = hour + big * 1.2 + small * 1.35, ty = y + (row - tall) / 2 + 0.4 + hour, end = roomy ? 95 : 78;
     if (roomy) s.text(`${n}교시, ${time}`, tx, ty - hour, end - tx, small, { bold: true, color: K, lh: 1.35 });
     s.text(what, tx, ty, end - tx, big, { bold: true, color: K, lh: 1.2 });
-    s.text(where, tx, ty + big * 1.2, end - tx, small, { color: K, lh: 1.35 });
+    s.text(where, tx, ty + big * 1.2, end + (roomy ? 0 : 3) - tx, small, { color: K, lh: 1.35 });
     if (!roomy) {
       s.text(time, 78, ty, 16.5, big, { bold: true, color: K, lh: 1.2, align: 'r' });
       s.text(`${n}교시`, 80, ty + big * 1.2, 14.5, small, { color: K, lh: 1.35, align: 'r' });
@@ -80,12 +80,12 @@ function posterAsk(a) {
   // 말한 시간을 재어 만드는 원그래프: 흰 조각은 선생님, 노란 조각은 아이들
   const s = sheet(a), H = s.H, ours = '선생님이\n말한 시간과', theirs = '아이들이\n말한 시간을\n재어 보세요.';
   if (s.mode === 'wide') {
-    const size = Math.min(15.4, H * 0.27), top = (H - size * 3 * 1.08) / 2, cx = H > 62 ? 103.5 : 101, cy = H / 2, r = 34;
+    const size = Math.min(15.4, H * 0.27), top = (H - size * 3 * 1.08) / 2, cx = 103.5, cy = H / 2, r = 34;
     wedge(s, cx, cy, r, W, true, false);
     wedge(s, cx, cy, r, Y, true, true);
     s.text('오늘 누가\n가장 많이\n말했나요?', 5, top, 70, size, { bold: true, color: Y, lh: 1.08, fit: false });
-    s.text(ours, 77, cy - 3 - 3.3 * 2.7, 20, 3.3, { bold: true, color: K, lh: 1.35 });
-    s.text(theirs, 77, cy + 3, 20, 3.3, { bold: true, color: K, lh: 1.35 });
+    s.text(ours, 78, cy - 3 - 3.3 * 2.7, 20, 3.3, { bold: true, color: K, lh: 1.35 });
+    s.text(theirs, 78, cy + 3, 20, 3.3, { bold: true, color: K, lh: 1.35 });
     return s.items;
   }
   const square = a > 0.9, long = H > 135, top = s.pick(0, square ? 4.8 : 6, 11), size = s.pick(0, square ? 19 : 20.6, 20.8);
@@ -109,7 +109,7 @@ function posterBridge(a) {
     s.text('5교시 과학 시간에 이어서 할 시험입니다.', 5, 16, 66, 2.9, { color: K });
     s.chart(2.4, 21.4, 60.6, H - 23.4, BRIDGE);
     s.text(note, edge(H - 40) + 2, H - 39, 21, 2.9, { bold: true, color: K, lh: 1.3 });
-    s.text('53', 63, H - 28, 33.4, 23, { bold: true, color: K, lh: 1, align: 'r', fit: false });
+    s.text('53', 63, H - 26.6, 33.4, 20.6, { bold: true, color: K, lh: 1, align: 'r', fit: false });
     return s.items;
   }
   // 색면을 먼저 깔고 위쪽을 흰 종이로 덮어, 아래 띠에만 남긴다
@@ -137,7 +137,7 @@ function posterOne(a) {
   if (wide) {
     const low = H - 4.6;
     s.text(name, 5, low - 9 * 2.16 + 0.8, 64, 9, { bold: true, color: K, lh: 1.08 });
-    s.text(ask, 68, low - 18.2, 27, 2.8, { color: K });
+    s.text(ask, 68, low - 18.4, 30, 3, { color: K });
     s.text(when, 68, low - 14, 29, 3.4, { bold: true, color: K, lh: 1.4 });
     return s.items;
   }
@@ -182,7 +182,7 @@ function posterMeet(a) {
       const size = [10, 12.4, 15.4][i], y = base - size * 1.06;
       s.text(min, edge(i, y + size * 0.16), y, 37, size, { bold: true, color: ink[i], lh: 1.06, fit: false });
       const ty = base + 1.4, next = s.text(what, edge(i, ty), ty, i === 2 ? 40 : 21, [3.5, 3.8, 5][i], { bold: true, color: ink[i], lh: 1.3 });
-      s.text(how, edge(i, next + 0.6), next + 0.6, i === 2 ? 40 : 21, [2.7, 2.7, 3.2][i], { color: ink[i], lh: 1.4 });
+      s.text(how, edge(i, next + 0.6), next + 0.6, i === 2 ? 40 : 21, [3, 3, 3.3][i], { color: ink[i], lh: 1.4 });
     });
     return s.items;
   }
@@ -191,7 +191,7 @@ function posterMeet(a) {
   let y = head;
   MEET.forEach(([min, what, how], i) => {
     const h = room * [0.26, 0.32, 0.42][i], n = Math.min(h * 0.62, [14, 17.6, 20.4][i]), t = s.pick(0, [4.4, 5, 5.6][i], [5.2, 5.6, 5.8][i]), b = s.pick(0, [3.3, 3.4, 3.6][i], 4.2), tall = t * 1.3 + b * 2.8;
-    if (i) s.rect(0, y, 100, H - y, i === 1 ? Y : W);
+    if (i) s.rect(-1, y, 102, H - y, i === 1 ? Y : W);
     s.text(min, 5, y + (h - n) / 2 - n * 0.02, 48, n, { bold: true, color: ink[i], lh: 1, fit: false });
     const next = s.text(what, 53, y + (h - tall) / 2, 44, t, { bold: true, color: ink[i], lh: 1.3 });
     s.text(how, 53, next, 44, b, { color: ink[i], lh: 1.4 });
@@ -247,7 +247,7 @@ function newsFront(a) {
   hair(s, x, y0, w, INK, 0.35);
   const size = s.pick(14, 19.4, 19), y1 = y0 + 1;
   const end = s.text('거북이\n돌아왔다', x - 0.6, y1, w + 3, size, { font: SERIF, bold: true, color: INK, lh: 1.08, fit: false });
-  const news = [['사흘 만에 찾았다', '사라졌던 보리는\n책꽂이 뒤에 있었다.'], ['다친 곳은 없다', '상추 두 장을 먹고\n물속에서 푹 쉬었다.'], ['당번을 늘린다', '이제 둘씩 짝지어\n아침저녁 돌본다.']];
+  const news = [['사흘 만에 찾았다', '사라졌던 보리는\n그림책 뒤에 있었다.'], ['다친 곳은 없다', '상추 두 장을 먹고\n물속에서 푹 쉬었다.'], ['당번을 늘린다', '이제 둘씩 짝지어\n아침저녁 돌본다.']];
   if (s.mode === 'wide') {
     // 셋째 단과 사진의 왼쪽을 맞춘다
     const foot = 14.6, body = 2.8, px = 59.4, low = H - foot - 2.6, third = px - x;
@@ -303,7 +303,7 @@ function newsCount(a) {
   hair(s, right, y0, tail, INK, 0.35);
   if (s.mode === 'wide') {
     const y = s.text('시간 만의 만남', x, n + 37, 31, 4.6, { font: SERIF, bold: true, color: INK, lh: 1.3 });
-    s.text(body, x, y + 0.4, 34, 2.7, { font: SERIF, color: INK, lh: 1.42 });
+    s.text(body, x, y + 0.4, 33.4, 2.9, { font: SERIF, color: INK, lh: 1.42 });
     s.text(where, right, y0 + 2, tail, 4.8, { font: SERIF, bold: true, color: INK, lh: 1.3 });
     s.chart(right - 1.6, y0 + 9.4, tail + 3.6, H - y0 - 11.6, chart);
     return s.items;
@@ -332,9 +332,9 @@ const mast = (s, left, right, x, w, color) => {
 };
 
 // 보리가 지나간 길: 교실 그림 위의 요일이 옆 표의 요일과 짝이다.
-const DAYS = [['화', '창가 수조가 비었다'], ['수', '화분 흙에 발자국'], ['목', '사물함 앞에 물방울'], ['금', '책꽂이 뒤에서 발견']];
+const DAYS = [['화', '창가 수조가 비었다'], ['수', '화분 흙에 발자국'], ['목', '사물함 앞에 물방울'], ['금', '책꽂이에서 발견']];
 function newsWay(a) {
-  const s = sheet(a), H = s.H, wide = s.mode === 'wide', x = s.pick(5, 6), y0 = mast(s, '사흘의 기록', '7월 6일부터 9일까지', x, 100 - x * 2, INK);
+  const s = sheet(a), H = s.H, wide = s.mode === 'wide', x = s.pick(5, 6), y0 = mast(s, '날마다 남은 흔적', '7월 6일부터 9일까지', x, 100 - x * 2, INK);
   const size = s.pick(7.6, 11.4), lx = wide ? 60 : x, lw = 100 - x - lx;
   const end = s.text(wide ? '보리가\n지나간 길' : '보리가 지나간 길', lx - 0.4, y0 + s.pick(1.8, 1.6, 4), lw + 2, size, { font: SERIF, bold: true, color: INK, lh: 1.16 });
   const body = s.pick(2.9, 3.7, 4.8), two = !wide && H < 115, listH = wide ? H - end - 4.6 : s.pick(0, two ? 17 : 35, 54), ly = wide ? end + 1.4 : H - listH - s.pick(0, 4, 9);
@@ -352,14 +352,14 @@ function newsWay(a) {
   for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) s.rect(X(0.32 + c * 0.2), Yy(0.23 + r * 0.2), mw * 0.16, mh * 0.13, P);
   s.rect(mx, Yy(0.12), mw * 0.15, mh * 0.17, T);
   mark('수조', 0.075, 0.205, W);
-  s.dot(X(0.06), Yy(0.66), 5 * u, T);
+  s.dot(X(0.055), Yy(0.66), 5 * u, T);
   mark('화분', 0.1, 0.82);
   s.rect(X(0.24), Yy(0.86), mw * 0.42, mh * 0.14, INK);
   mark('사물함', 0.45, 0.93, W);
   s.rect(X(0.86), Yy(0.34), mw * 0.14, mh * 0.42, INK);
   s.text('책\n꽂\n이', X(0.93) - 5, Yy(0.55) - tag * 1.8, 10, tag, { font: SERIF, bold: true, color: W, align: 'c', lh: 1.2 });
   // 발자국은 요일 사이에만 찍는다
-  const stops = [[0.215, 0.2], [0.17, 0.66], [0.47, 0.765], [0.785, 0.55]];
+  const stops = [[0.235, 0.2], [0.195, 0.66], [0.47, 0.765], [0.785, 0.55]];
   stops.slice(1).forEach(([bu, bv], i) => {
     const [au, av] = stops[i], dx = mw * (bu - au), dy = mh * (bv - av), far = Math.hypot(dx, dy), pad = 3 * u;
     for (let k = 1; k <= 3; k++) { const t = (pad + ((far - pad * 2) * k) / 4) / far; s.dot(X(au) + dx * t, Yy(av) + dy * t, Math.max(2, 1.4 * u), T); }

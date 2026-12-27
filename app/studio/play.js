@@ -18,13 +18,13 @@ function stageCover(a) {
   const s = sheet(a), H = s.H, tall = s.mode === 'tall';
   const floor = H - s.pick(12, 17, 22), wide = s.pick(84, 96, 104), pool = s.pick(13, 17, 22);
   curtain(s, 0, 0, 100, floor, s.pick(11, 8, 6), null);
-  s.rect(0, floor, 100, H - floor, WINE);
+  s.rect(-0.5, floor, 101, H - floor, WINE);
   // 빛줄기 둘: 넓고 옅은 것 위에 좁고 밝은 것
   s.shape('tri', 50 - wide / 2, -8, wide, floor + 8 + pool * 0.3, GOLD, { op: 19 });
   s.shape('tri', 50 - wide * 0.3, -8, wide * 0.6, floor + 8 + pool * 0.3, GOLD, { op: 16 });
   const top = s.pick(6, 9, 12);
   s.text('5학년 3반 학급 연극 발표회', 10, top, 80, s.pick(3.4, 4.6, 5.4), { bold: true, color: BLUSH, align: 'c' });
-  if (tall) s.text('별\n주\n부\n전', 25, 26, 50, 36, { font: BRUSH, color: BLUSH, align: 'c', lh: 0.96, max: floor - 34 });
+  if (tall) s.text('별\n주\n부\n전', 25, 26, 50, 36, { font: BRUSH, color: BLUSH, align: 'c', lh: 0.96, max: Math.min(floor - 34, 115) });
   else {
     const size = Math.min(30, H * 0.47);   // 붓 글꼴은 글자 폭이 크기의 3분의 2쯤이라 30 이어도 장 안에 든다
     // 정사각형과 세로 장에서는 제목 아래 무대에 두 사람이 선다
@@ -41,12 +41,12 @@ const CAST = [
   ['토끼', '이서윤', '말솜씨가 좋다', 'pp:amazed', GOLD, 17.6],
   ['자라', '박도현', '맡은 일은 해낸다', 'pp:hoodie', TEAL, 17.6],
   ['용왕', '김하준', '토끼 간을 찾는다', 'pp:arms-crossed', CRIMSON, 23],
-  ['문어 대신', '정유나', '참견을 잘한다', 'pp:idea', GOLD, 20],
+  ['문어 장군', '정유나', '참견을 잘한다', 'pp:idea', GOLD, 20],
 ];
 function stageCast(a) {
   const s = sheet(a), H = s.H, wide = s.mode === 'wide', roomy = H > 115;
   const y = s.text('등장인물', 7, s.pick(4, roomy ? 7 : 4, 9), 86, s.pick(Math.min(16, H * 0.222), roomy ? 22 : 15, 28), { font: BRUSH, color: CRIMSON, lh: 1.1, fit: false });
-  const cols = wide ? 4 : 2, rows = 4 / cols, head = wide ? 0 : y + 1, rowH = (H - head) / rows, shelf = s.pick(16.6, 14.2, 18.6), cell = 100 / cols;
+  const cols = wide ? 4 : 2, rows = 4 / cols, head = wide ? 0 : y + 1, rowH = (H - head) / rows, shelf = s.pick(16.6, 15.4, 18.6), cell = 100 / cols;
   // 넓은 장에서는 이름표의 왼쪽 선(7 부터 22.5 간격) 위에 사람을 세운다
   const mid = (c) => (wide ? 16.4 + 22.5 * c : cell * (c + 0.5));
   for (let r = 0; r < rows; r++) {
@@ -55,7 +55,7 @@ function stageCast(a) {
     const widths = line.map(([, , , , , w]) => (wide ? w * Math.min(1.1, H / 56.25) : Math.min(cell * 0.86, (rowH - shelf - 1) / 1.2)));
     line.forEach(([, , , , color], c) => s.dot(mid(c), edge - widths[c] * 0.45, widths[c] * s.pick(1.03, 1.14), color));
     line.forEach(([, , , art], c) => s.art(art, mid(c) - widths[c] / 2, edge + 0.6 - widths[c] * 1.2024, widths[c]));
-    s.rect(0, edge, 100, shelf + 0.4, WINE);
+    s.rect(-0.5, edge, 101, shelf + 0.4, WINE);
     line.forEach(([role, actor, what], c) => {
       const left = wide ? 7 + 22.5 * c : cell * c + (c ? 5 : 7), size = s.pick(4.8, 6, 7.4);
       const b = s.text(role, left, edge + s.pick(1.2, 1.4, 1.8), s.pick(21, 26), size, { font: BRUSH, color: GOLD, lh: 1.15, fit: false });
@@ -130,7 +130,7 @@ function stageScene(a) {
   s.shape('tri', rx + rw / 2 - rw * 0.8, -10, rw * 1.6, floor + 10, GOLD, { op: 26 });
   s.art('pp:arms-crossed', kx, floor + 0.8 - kw * 1.2024, kw);
   s.art('pp:amazed', rx, floor + 0.8 - rw * 1.2024, rw, null, { fx: true });
-  s.rect(0, floor, 100, H - floor + 0.4, WINE);
+  s.rect(-0.5, floor, 101, H - floor + 0.4, WINE);
   if (wide) {
     s.text('2막, 용궁', 7, 3, 30, 6, { font: BRUSH, color: GOLD, lh: 1.15 });
     s.text('토끼야,\n네 간을 내놓아라', 7, 10.4, 34, 3.3, { bold: true, color: BLUSH, lh: 1.35 });
@@ -144,7 +144,7 @@ function stageScene(a) {
     const size = Math.min(bw * 0.2, bh * 0.3);
     s.text('간은 숲속에\n두고 왔지요!', bx + 2, by + bh * 0.45 - size * 1.12, bw - 4, size, { font: BRUSH, color: CRIMSON, align: 'c', lh: 1.12 });
   }
-  const ask = s.pick(3.8, 4.6, 5.6);
+  const ask = s.pick(3.8, 4.3, 5.6);
   s.text(s.pick('용왕은 이 말을 믿을까요? 여러분이라면 어떻게 할까요?', '용왕은 이 말을 믿을까요?\n여러분이라면 어떻게 할까요?'), 7, floor + (H - floor) / 2 - ask * s.pick(0.65, 1.3), 86, ask, { bold: true, color: GOLD, align: 'c' });
   return s.items;
 }
@@ -157,11 +157,11 @@ function stagePractice(a) {
   for (let i = 0; i < n; i++) s.shape('circle', sw * i, -drop, sw, drop * 2, CRIMSON);
   const lamp = s.pick(4, 5.6, 9), lamps = s.pick(8, 6, 4);
   for (let i = 0; i < lamps; i++) s.dot(100 / lamps * (i + 0.5), floor, lamp, GOLD);
-  s.rect(0, floor, 100, H - floor + 0.4, WINE);
+  s.rect(-0.5, floor, 101, H - floor + 0.4, WINE);
   const data = { kind: 'bar', labels: ['1주', '2주', '3주', '4주', '5주'], series: [{ name: '틀린 대사', values: [42, 30, 19, 8, 3] }], unit: '번', palette: 'warm', color: WINE };
   const note = '금요일마다 처음부터\n끝까지 맞춰 보면서\n틀린 대사를 셌어요';
   if (wide) {
-    s.text('틀린\n대사가\n줄었어요', 7, drop + 2.4 + (H - 56.25) * 0.4, 32, 8.4, { font: BRUSH, color: CRIMSON, lh: 1.08, fit: false });
+    s.text('틀린\n대사가\n줄었어요', 7, drop + 2 + (H - 56.25) * 0.4, 32, 7.9, { font: BRUSH, color: CRIMSON, lh: 1.08, fit: false });
     s.text(note, 7, floor - lamp / 2 - 13.4, 30, 2.8, { bold: true, color: WINE, lh: 1.4 });
     s.chart(35, drop + 3, 61, floor - lamp / 2 - drop - 4, data);
     return s.items;
@@ -232,7 +232,7 @@ function pixelCover(a) {
   const size = s.pick(14, roomy ? 22 : 17, 23);
   const y = s.text('분수 성을\n되찾아라', 7, s.pick(10, roomy ? 16 : 5, 22), 90, size, { font: HEAVY, color: LEMON, lh: 1.05, fit: false });
   const cw = wide ? 36 : Math.min(74, (ground - hill - y - (s.mode === 'tall' ? 12 : 2)) / 0.917), cx = 97 - cw;
-  s.rect(0, ground, 100, H - ground + 0.6, MINT);
+  s.rect(-0.5, ground, 101, H - ground + 0.6, MINT);
   s.rect(cx - u * 4, ground - hill * 0.5, 104 - cx + u * 4, hill, MINT);
   s.rect(cx - u, ground - hill, 104 - cx + u, hill, MINT);
   s.art('px:castle', cx, ground - hill - cw * 22 / 24, cw, CORAL);
@@ -248,9 +248,9 @@ function pixelCover(a) {
 }
 
 const STEPS = [
-  ['1', '분모가 같은\n덧셈과 뺄셈', 'px:flag', CORAL, DEEP],
+  ['1', '분모가 같은\n분수 계산', 'px:flag', CORAL, DEEP],
   ['2', '통분해서\n크기 비교하기', 'px:key', LEMON, DEEP],
-  ['3', '분모가 다른\n덧셈', 'px:sword', WHITE, DEEP],
+  ['3', '분모가 다른\n분수 덧셈', 'px:sword', WHITE, DEEP],
   ['4', '세 분수를\n이어서 계산', 'px:castle', DEEP, MINT],
 ];
 function pixelMap(a) {
@@ -258,7 +258,7 @@ function pixelMap(a) {
   if (s.mode === 'wide') {
     s.text('네 단계를\n올라가요', 7, 3.2, 50, 10.2, { font: HEAVY, color: DEEP, lh: 1.05, fit: false });
     STEPS.forEach(([no, name, art, bg, ink], i) => {
-      const x = 25 * i, h = 20 + (H * 0.63 - 20) / 3 * i, y = H - h, left = x + (i ? 3 : 7);
+      const x = 25 * i, h = 21 + (H * 0.63 - 21) / 3 * i, y = H - h, left = x + (i ? 3 : 7);
       s.rect(x, y, 25.2, h, bg);
       s.text(no, left, y + 1.5, 12, 9, { font: HEAVY, color: ink, lh: 1 });
       s.text(name, left, y + 10.6, 25 - (i ? 5 : 8), 3, { bold: true, color: ink, lh: 1.3 });
@@ -285,7 +285,7 @@ function fraction(s, up, down, x, y, w, size, color) {
 }
 function pixelQuiz(a) {
   const s = sheet(a), H = s.H, wide = s.mode === 'wide', tall = s.mode === 'tall', roomy = H > 115;
-  const size = s.pick(11.6, roomy ? 17.6 : 15.5, 22), top = s.pick(10, roomy ? 22 + (H - 125) * 0.4 : 17, 22), fw = size * 0.86, box = s.pick(17.6, roomy ? 46 : 40, 60), by = H - box;
+  const size = s.pick(11.6, roomy ? 17.6 : 15.5, 22), top = s.pick(10 + (H - 56.25) * 0.25, roomy ? 22 + (H - 125) * 0.4 : 17, 22), fw = size * 0.86, box = s.pick(17.6, roomy ? 46 : 40, 60), by = H - box;
   s.text('두 분수를 더하면 얼마일까요?', 7, s.pick(4.2, 6, 10), s.pick(52, 86), s.pick(4, 5.4, 6), { bold: true, color: DEEP });
   fraction(s, '2', '3', 7, top, fw, size, DEEP);
   s.text('+', 7 + fw, top + size * 0.7, size * 0.8, size, { font: HEAVY, color: DEEP, align: 'c', lh: 1 });
@@ -298,7 +298,7 @@ function pixelQuiz(a) {
   const bar = hy + s.pick(4, 4.6, 5.8), thick = s.pick(2.6, 3, 4);
   s.rect(hx, bar, hw, thick, DEEP);
   for (let i = 0; i < 6; i++) s.rect(hx + 0.6 + i * (hw - 1.2) / 10, bar + 0.6, (hw - 1.2) / 10 - 0.5, thick - 1.2, CORAL);
-  s.rect(0, by, 100, box, DEEP);
+  s.rect(-0.5, by, 101, box, DEEP);
   const cols = wide ? 4 : 2, rows = 4 / cols, cw = (86 - 2.4 * (cols - 1)) / cols, pad = s.pick(2.8, 4.4, 6.4), ch = (box - pad * 2 - 2.4 * (rows - 1)) / rows;
   [['3', '7'], ['11', '12'], ['5', '6'], ['3', '12']].forEach(([up, down], i) => {
     const x = 7 + (cw + 2.4) * (i % cols), y = by + pad + (ch + 2.4) * Math.floor(i / cols), ns = s.pick(3.4, 4.6, 5.6), ts = ch * s.pick(0.36, 0.39), bar = ts * 1.3;
@@ -319,7 +319,7 @@ function pixelRules(a) {
   const size = s.pick(9.6, roomy ? 15 : 12.6, 19), text = s.pick(3.2, roomy ? 4.6 : 4, 5.2), icon = text * 1.75;
   const top = s.pick(5, roomy ? 8 : 6, 11), y = s.text('모둠마다\n하트 세 개', 7, top, 90, size, { font: HEAVY, color: DEEP, lh: 1.08, fit: false });
   const gap = wide ? (H - y - 7) / 4 : s.pick(0, roomy ? 9.4 : 7.6, 11), from = y + s.pick(2.4, 3.4, 6);
-  const q = s.pick(Math.min(4.5, H * 0.074), Math.min(7.4, (H - from - gap * 4) / 9)), hx = s.pick(56, 100 - 13 * q + 5, 100 - 13 * q + 6), hy = s.pick((H - q * 11) / 2, H - q * 9);
+  const q = s.pick(Math.min(4.5, H * 0.074), Math.min(7.4, (H - from - gap * 4 - 1.6) / 9)), hx = s.pick(56, 100 - 13 * q + 5, 100 - 13 * q + 6), hy = s.pick((H - q * 11) / 2, H - q * 9);
   pixelHeart(s, hx, hy, q, CORAL);
   s.rect(hx + q * 2, hy + q * 2, q, q * 2, WHITE); s.rect(hx + q * 3, hy + q * 2, q, q, WHITE);
   const big = Math.min(30, q * 5.4);
@@ -347,7 +347,7 @@ function pixelHint(a) {
   });
   const k = s.pick(9, roomy ? 14 : 12, 20), say = s.pick(3.6, 4.4, 5.6), ky = H - foot + (foot - k) / 2 - s.pick(0.6, 1, 2);
   s.art('px:key', 7, ky, k, DEEP);
-  s.text(s.pick('분모를 10으로 맞추고 색칠한 칸을 세어요.\n더 큰 수를 찾으면 2단계 열쇠를 얻어요.', '분모를 10으로 맞추고\n색칠한 칸을 세어 봐요'), 7 + k + 3, ky + k / 2 - say * 1.35, 90 - k - 7, say, { bold: true, color: DEEP, lh: 1.35 });
+  s.text(s.pick('분모를 10으로 맞추고 색칠한 칸을 세어요.\n더 큰 분수를 찾으면 2단계 열쇠를 얻어요.', '분모를 10으로 맞추고\n색칠한 칸을 세어 봐요'), 7 + k + 3, ky + k / 2 - say * 1.35, 90 - k - 7, say, { bold: true, color: DEEP, lh: 1.35 });
   return s.items;
 }
 
@@ -382,7 +382,7 @@ function pixelChart(a) {
   const ground = H - s.pick(9, roomy ? 24 : 20, 34);
   const y = s.text(s.pick('4단계에서 가장 많이 틀렸어요', '4단계에서 가장\n많이 틀렸어요'), 7, s.pick(3.4, roomy ? 8 : 5, 11), 90, s.pick(6.8, roomy ? 13 : 11.6, 13.6), { font: HEAVY, color: DEEP, lh: 1.08, fit: false });
   s.chart(4, y + s.pick(1, 2, 4), 92, ground - y - s.pick(2, 4, 8), { kind: 'hbar', labels: ['1단계', '2단계', '3단계', '4단계'], series: [{ name: '틀린 비율', values: [0, 13, 8, 33] }], unit: '%', palette: 'warm', color: DEEP });
-  s.rect(0, ground, 100, H - ground + 0.4, DEEP);
+  s.rect(-0.5, ground, 101, H - ground + 0.4, DEEP);
   const m = s.pick(7, roomy ? 14 : 12, 18), say = s.pick(3.1, roomy ? 4.4 : 3.6, 5.2);
   s.art('px:human-arms-up', s.pick(86, 94 - m), ground + (H - ground - m) / 2, m, LEMON);
   s.text(s.pick('40번 가운데 6번 틀렸어요. 통분한 분자를 다시 살펴봐요.', '40번 가운데 6번 틀렸어요.\n통분할 때 분자도 곱했는지\n다시 살펴봐요.'), 7, ground + (H - ground) / 2 - say * 1.4 * s.pick(0.5, 1.5), s.pick(78, 84 - m), say, { bold: true, color: WHITE, lh: 1.4 });

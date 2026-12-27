@@ -46,8 +46,8 @@ function basic() {
   s.table(Array.from({ length: 10 }, () => Array(16).fill('')), M, y, 120, { cols: Array(16).fill(1), row: 7.5, lc: '#b9d3d2' });
   s.table([['기호', '뜻'], ['', '학교'], ['', '우리 집'], ['', '신호등'], ['', ''], ['', '']], 144, y, 48, { cols: [1, 1.2], rows: [8, 9, 9, 9, 9, 9], pt: 10.5, hr: true, hbg: tint, lc });
   // 방위표: 선이 없는 표와 양쪽 화살표 두 개
-  s.table([['', '북', ''], ['서', '', '동'], ['', '남', '']], 156.5, y + 55, 23, { cols: [1, 1.3, 1], rows: [5.5, 9, 5.5], pt: 9.5, line: 0, looks: { '0:1': { bold: true, color: ink } } });
-  for (const rot of [0, 90]) put(s, 'both', 163, y + 63, 10, 4, ink, { rot });
+  s.table([['', '북', ''], ['서', '', '동'], ['', '남', '']], 156.5, y + 54.5, 23, { cols: [1, 1.3, 1], rows: [7, 8, 7], pt: 9.5, line: 0, looks: { '0:1': { bold: true, color: ink } } });
+  for (const rot of [0, 90]) put(s, 'both', 163, y + 63.5, 10, 4, ink, { rot });
   y = ask(4, '지도에 방위와 기호가 없다면 어떤 점이 불편할지 두 문장으로 쓰세요.', y + 82);
   lines(s, 4, M, y - 3, WIDE, 11, lc);
   return s.items;
@@ -68,7 +68,7 @@ function reading() {
   ring(s, 'rect', M, y, 84, 75, lc, 0.5, { r: 8 });
   lines(s, 7, 110, y - 2, 82, 11, lc);
   y = s.text('나의 생각과 느낌', M, y + 81, 84, 12.5, { bold: true, color: ink });
-  lines(s, 4, M, y - 1.5, WIDE, 11, lc);
+  lines(s, 4, M, y, WIDE, 11, lc);
   y += 48;
   ring(s, 'bubble', M - 2, y, 116, 37, ink, 0.6);
   s.text('주인공에게 한마디', M + 6, y + 3, 60, 10.5, { bold: true, color: ink });
@@ -88,11 +88,11 @@ function science() {
   s.text('물이 있을 때와 없을 때를 비교해 관찰해요.', M + 3, 35.5, 130, 11, { color: '#2d4a29' });
   who(s, M, 53, WIDE, tint, lc, { more: [['모둠', '', 16, 21]] });
   const step = { bold: true, color: ink, bgc: '#cfe6c4', z: 1.08 };
-  let y = s.table([['예상', '나는 물을 (준, 주지 않은) 컵의 강낭콩이 싹 틀 것이라고 생각한다.\n왜냐하면'], ['준비물', '강낭콩 10개, 투명 컵 2개, 탈지면, 물, 스포이트, 이름표']], M, 68, WIDE, { cols: [27, 147], rows: [27, 11], pt: 11, lc, align: 'l', looks: { '0:0': { ...step, align: 'c' }, '1:0': { ...step, align: 'c' }, '0:1': { valign: 'top' } } });
+  let y = s.table([['예상', '나는 물을 (준, 주지 않은) 컵의 강낭콩에서 싹이 틀 것이라고 생각한다.\n왜냐하면'], ['준비물', '강낭콩 10개, 투명 컵 2개, 탈지면, 물, 스포이트, 이름표']], M, 68, WIDE, { cols: [27, 147], rows: [27, 11], pt: 11, lc, align: 'l', looks: { '0:0': { ...step, align: 'c' }, '1:0': { ...step, align: 'c' }, '0:1': { valign: 'top' } } });
   y = s.table([['방법', '① 컵 두 개에 탈지면을 깔고 강낭콩을 5개씩 올린다.\n② 한 컵에만 탈지면이 촉촉하게 젖을 만큼 물을 준다.\n③ 두 컵을 같은 자리에 두고 일주일 동안 관찰한다.', '', ''], ['', '다르게 할 것', '물', ''], ['', '같게 할 것', '온도, 빛, 강낭콩의 수, 컵의 크기', '']], M, y + 4, WIDE, { cols: [27, 33, 80, 34], rows: [25, 9, 9], pt: 11, lc, align: 'l', looks: { '0:0': { ...step, align: 'c', rs: 3 }, '0:1': { cs: 3 }, '1:1': { bold: true, bgc: tint, align: 'c' }, '2:1': { bold: true, bgc: tint, align: 'c' }, '1:2': { cs: 2 }, '2:2': { cs: 2 } } });
   const days = ['4월 7일(수)', '4월 9일(금)', '4월 12일(월)', '4월 14일(수)'];
-  y = s.table([['결과', '날짜', ...days], ['', '물을 준 컵', '', '', '', ''], ['', '싹 튼 수', ...days.map(() => '개')], ['', '물을 주지\n않은 컵', '', '', '', ''], ['', '싹 튼 수', ...days.map(() => '개')]], M, y + 4, WIDE, { cols: [27, 27, 30, 30, 30, 30], rows: [9, 26, 9, 26, 9], pt: 10.5, lc, looks: { '0:0': { ...step, rs: 5 }, ...each(1, 5, (c) => [[`0:${c}`, { bold: true, bgc: tint }]]), ...each(1, 4, (r) => [[`${r}:1`, { bold: r % 2 === 1, bgc: r % 2 ? '#ffffff' : '#f4f9f1' }]]), ...each(2, 5, (c) => [[`2:${c}`, { align: 'r', bgc: '#f4f9f1' }], [`4:${c}`, { align: 'r', bgc: '#f4f9f1' }]]) } });
-  s.table([['알게 된 점', '강낭콩이 싹 트려면'], ['더 궁금한 점', '']], M, y + 4, WIDE, { cols: [27, 147], rows: [25, 16], pt: 11, lc, align: 'l', valign: 'top', looks: { '0:0': { ...step, align: 'c', valign: 'middle' }, '1:0': { ...step, align: 'c', valign: 'middle' } } });
+  y = s.table([['결과', '날짜', ...days], ['', '물을 준 컵', '', '', '', ''], ['', '싹이 튼 수', ...days.map(() => '개')], ['', '물을 주지\n않은 컵', '', '', '', ''], ['', '싹이 튼 수', ...days.map(() => '개')]], M, y + 4, WIDE, { cols: [27, 27, 30, 30, 30, 30], rows: [9, 26, 9, 26, 9], pt: 10.5, lc, looks: { '0:0': { ...step, rs: 5 }, ...each(1, 5, (c) => [[`0:${c}`, { bold: true, bgc: tint }]]), ...each(1, 4, (r) => [[`${r}:1`, { bold: r % 2 === 1, bgc: r % 2 ? '#ffffff' : '#f4f9f1' }]]), ...each(2, 5, (c) => [[`2:${c}`, { align: 'r', bgc: '#f4f9f1' }], [`4:${c}`, { align: 'r', bgc: '#f4f9f1' }]]) } });
+  s.table([['알게 된 점', '강낭콩에서 싹이 트려면'], ['더 궁금한 점', '']], M, y + 4, WIDE, { cols: [27, 147], rows: [25, 16], pt: 11, lc, align: 'l', valign: 'top', looks: { '0:0': { ...step, align: 'c', valign: 'middle' }, '1:0': { ...step, align: 'c', valign: 'middle' } } });
   return s.items;
 }
 
@@ -102,7 +102,7 @@ function math() {
   title(s, '곱셈과 나눗셈', M, 16, 110, 36, ink);
   s.text('3학년 2학기 수학  풀이를 쓰고 답을 적어요.', M, 33, 110, 11, { color: SOFT });
   const tiles = [['×', '#1f3f8f'], ['÷', '#c4472b'], ['+', '#19764f'], ['=', '#7a4a00']];
-  tiles.forEach(([mark, color], i) => { put(s, 'rect', 130.6 + i * 15.4, i % 2 ? 23 : 18, 13.4, 13.4, color, { r: 24 }); s.text(mark, 130.6 + i * 15.4, (i % 2 ? 23 : 18) + 1.6, 13.4, 22, { align: 'c', bold: true, color: '#ffffff', lh: 1.3 }); });
+  tiles.forEach(([mark, color], i) => { put(s, 'rect', 127.9 + i * 16.3, i % 2 ? 22 : 17, 15.2, 15.2, color, { r: 24 }); s.text(mark, 127.9 + i * 16.3, (i % 2 ? 22 : 17) + 2.5, 15.2, 22, { align: 'c', bold: true, color: '#ffffff', lh: 1.3 }); });
   who(s, M, 44, WIDE, tint, lc, { more: [['맞은 수', '/ 8', 18, 19]] });
   const asks = ['1.  24 × 13 =', '2.  36 × 25 =', '3.  84 ÷ 4 =', '4.  75 ÷ 6 =          …', '5.  빈칸에 알맞은 수를 쓰세요.\n     (          ) × 7 = 91', '6.  사과 96개를 한 상자에 8개씩\n     담으면 모두 몇 상자일까요?', '7.  연필 한 묶음은 12자루입니다.\n     15묶음은 모두 몇 자루일까요?', '8.  색종이 130장을 9명이 똑같이 나누면\n     한 명이 몇 장씩 갖고 몇 장이 남을까요?'];
   const units = ['', '', '', '', '', '상자', '자루', ''], rows = [], looks = {};
@@ -124,25 +124,25 @@ function mindmap() {
   title(s, '생각 그물로 떠올리기', 18, 12, 120, 30, ink, { font: ROUND });
   s.text('가운데 낱말에서 떠오르는 것을 갈래마다 쓰거나 그려요.', 18, 26, 120, 11, { color: SOFT });
   who(s, 149, 15, 130, '#ece7f7', '#9b8cc4', { h: 11 });
-  const cx = 148.5, cy = 103, W = 74, H = 42;
-  const parts = [['보이는 것', 18, 47, '#2f7d3b'], ['들리는 것', 111.5, 36, '#b3541e'], ['냄새와 맛', 205, 47, '#b02a5b'], ['하고 싶은 놀이', 18, 118, '#1c6a9c'], ['입는 옷', 111.5, 129, '#7a4fb5'], ['내 마음', 205, 118, '#8a6a00']];
+  const cx = 148.5, cy = 101, W = 74, H = 42;
+  const parts = [['보이는 것', 18, 45, '#2f7d3b'], ['들리는 것', 111.5, 34, '#b3541e'], ['냄새와 맛', 205, 45, '#b02a5b'], ['하고 싶은 놀이', 18, 116, '#1c6a9c'], ['입는 옷', 111.5, 127, '#7a4fb5'], ['내 마음', 205, 116, '#8a6a00']];
   for (const [, x, y, color] of parts) link(s, cx, cy, x + W / 2, y + H / 2, color, 1.3);
   for (const [name, x, y, color] of parts) {
     put(s, 'circle', x, y, W, H, '#ffffff', { line: 0.8, lc: color });
     put(s, 'pill', x + W / 2 - 19, y - 3.5, 38, 9, color);
     s.text(name, x + W / 2 - 19, y - 2.4, 38, 12, { align: 'c', bold: true, color: '#ffffff', lh: 1.6 });
   }
-  put(s, 'sun', 46, 96, 17, 17, '#f0b429'); put(s, 'sprout', 234, 96, 16, 16, '#4c9a3f');
+  put(s, 'sun', 46.5, 93.5, 17, 17, '#f0b429'); put(s, 'sprout', 234, 93.5, 16, 16, '#4c9a3f');
   put(s, 'circle', cx - 27, cy - 16, 54, 32, '#ffe08a', { line: 1.1, lc: ink });
   s.text('학교의 봄', cx - 26, cy - 6, 52, 23, { align: 'c', bold: true, color: ink, lh: 1.45 });
-  s.table([['그물에서 고른 낱말 세 개', '', '', ''], ['낱말을 넣어 쓴 한 문장', '', '', '']], 18, 176, 261, { cols: [56, 68, 69, 68], rows: [8.5, 10], pt: 10.5, lc: '#9b8cc4', looks: { '0:0': { bold: true, bgc: '#ece7f7' }, '1:0': { bold: true, bgc: '#ece7f7' }, '1:1': { cs: 3 } } });
+  s.table([['그물에서 고른 낱말 세 개', '', '', ''], ['낱말을 넣어 쓴 한 문장', '', '', '']], 18, 173.5, 261, { cols: [56, 68, 69, 68], rows: [10, 11], pt: 10.5, lc: '#9b8cc4', looks: { '0:0': { bold: true, bgc: '#ece7f7' }, '1:0': { bold: true, bgc: '#ece7f7' }, '1:1': { cs: 3 } } });
   return s.items;
 }
 
 // 6. 모둠 토의: 말풍선 머리와 차례 이름표
 function discuss() {
   const s = sheet(), ink = '#8a3b0c', tint = '#fdebdc', lc = '#c4936f';
-  put(s, 'bubble', M - 3, 12, 142, 37, tint); put(s, 'person2', 158, 25, 19, 19, '#e07b2e'); put(s, 'person', 175, 21, 19, 23, '#2f7f86');
+  put(s, 'bubble', M - 3, 12, 142, 37, tint, { fx: true }); put(s, 'person2', 158, 25, 19, 19, '#e07b2e'); put(s, 'person', 175, 21, 19, 23, '#2f7f86');
   s.text('모둠 토의 활동지', M + 5, 16, 80, 10.5, { bold: true, color: ink });
   title(s, '운동장을 어떻게 나누어 쓸까?', M + 5, 22, 128, 30, ink);
   who(s, M, 52, WIDE, tint, lc, { more: [['모둠', '', 16, 21]] });
@@ -182,7 +182,7 @@ function korean() {
   s.table([['다시 써 볼 낱말', '', '맞은 문장', '/ 5']], M, y + 5, WIDE, { cols: [34, 84, 28, 28], row: 11, pt: 11, lc, looks: { '0:0': { bold: true, bgc: tint }, '0:2': { bold: true, bgc: tint } } });
   put(s, 'highlight', M, y + 22.5, 36, 8, '#f6cfd4');
   s.text('문장 짓기', M + 3, y + 23, 40, 13, { bold: true, color: ink });
-  s.text('위에서 고른 낱말로 짧은 문장을 지어요.', M + 42, y + 23.8, 130, 11, { color: SOFT });
+  s.text('위에서 낱말 하나를 골라 짧은 문장을 지어요.', M + 42, y + 23.8, 130, 11, { color: SOFT });
   lines(s, 1, M, y + 32, WIDE, 11, lc);
   return s.items;
 }
@@ -190,7 +190,7 @@ function korean() {
 // 8. 배움 돌아보기: 해가 뜬 머리와 마음 날씨, 3단계 자기 평가
 function reflect() {
   const s = sheet(), ink = '#23395d', tint = '#fff3cf', lc = '#8c98ab';
-  put(s, 'hill', 96, 21, 114, 24, '#cfe3d2'); put(s, 'sun', 160, 7, 24, 24, '#f2b21b'); put(s, 'cloud', 131, 12, 22, 12, '#c9d9ea');
+  put(s, 'sun', 142, 6.4, 26, 26, '#f2b21b'); put(s, 'hill', 96, 21, 115, 24, '#cfe3d2'); put(s, 'cloud', 177, 9, 22, 12, '#c9d9ea');
   s.text('스스로 평가하기', M, 12, 80, 11, { bold: true, color: '#8a5a00' });
   title(s, '오늘의 배움 돌아보기', M, 18.5, 110, 32, ink);
   s.bar(0, 44.6, 210, 1, ink);
@@ -199,7 +199,7 @@ function reflect() {
   y = s.table([['오늘 배운 것을 한 문장으로 쓰면', ''], ['', '']], M, y + 6, WIDE, { cols: [1, 1], rows: [9, 18], pt: 11.5, lc: ink, line: 0.24, looks: { '0:0': { cs: 2, bold: true, align: 'l', bgc: ink, color: '#ffffff' }, '1:0': { cs: 2 } } });
   s.text('나는 어디까지 왔을까요?', M, y + 7, 90, 13, { bold: true, color: ink });
   s.text('알맞은 칸의 ○를 색칠해요.', 112, y + 8, 80, 10.5, { align: 'r', color: SOFT });
-  y = s.table([['살펴볼 점', '잘할 수 있어요', '할 수 있어요', '더 연습할래요'], ...['배운 내용을 친구에게 설명할 수 있다.', '모르는 것을 스스로 묻고 찾아보았다.', '친구의 의견을 귀 기울여 들었다.', '맡은 일을 끝까지 해냈다.'].map((v) => [v, '○', '○', '○'])], M, y + 15, WIDE, { cols: [81, 31, 31, 31], rows: [10, 12, 12, 12, 12], pt: 11, hr: true, hbg: tint, lc, looks: each(1, 4, (r) => [[`${r}:0`, { align: 'l' }], ...[1, 2, 3].map((c) => [`${r}:${c}`, { z: 1.7 }])]) });
+  y = s.table([['살펴볼 점', '아주 잘했어요', '잘했어요', '더 연습할래요'], ...['배운 내용을 친구에게 설명해 보았다.', '모르는 것을 스스로 묻고 찾아보았다.', '친구의 의견을 귀 기울여 들었다.', '맡은 일을 끝까지 해냈다.'].map((v) => [v, '○', '○', '○'])], M, y + 15, WIDE, { cols: [81, 31, 31, 31], rows: [10, 12, 12, 12, 12], pt: 11, hr: true, hbg: tint, lc, looks: each(1, 4, (r) => [[`${r}:0`, { align: 'l' }], ...[1, 2, 3].map((c) => [`${r}:${c}`, { z: 1.7 }])]) });
   const top = y + 7;
   s.table([['새로 알게 된 것'], [''], ['아직 궁금한 것'], ['']], M, top, 108, { cols: [1], rows: [9, 25, 9, 25], pt: 11, lc, align: 'l', looks: { '0:0': { bold: true, bgc: tint }, '2:0': { bold: true, bgc: tint } } });
   s.table([['오늘 내 마음의 날씨', '', ''], ['', '', ''], ['○ 맑음', '○ 흐림', '○ 비'], ['그 까닭은', '', '']], 132, top, 60, { cols: [1, 1, 1], rows: [9, 19, 9, 31], pt: 10.5, lc, looks: { '0:0': { cs: 3, bold: true, bgc: tint }, '3:0': { cs: 3, align: 'l', valign: 'top' }, '1:1': { bl: 0 }, '1:2': { bl: 0 }, '2:0': { bt: 0 }, '2:1': { bl: 0, bt: 0 }, '2:2': { bl: 0, bt: 0 } } });

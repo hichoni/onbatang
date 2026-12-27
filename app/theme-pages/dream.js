@@ -18,7 +18,7 @@ const dreamAsk = (s, t) => {
   hills(s, s.pick(17, 20, 26));
   const SHOTS = [['#60a5fa', 'fe:artist-palette', '그림 그릴 때', -7], ['#3f9e4d', 'fe:dog-face', '강아지와 놀 때', 4], ['#ff8a3d', 'fe:hammer-and-wrench', '무언가 고칠 때', 8]];
   const top = end + body * 2.9 + s.pick(2, 4, 6), room = H - top;
-  const [w, spots] = s.mode === 'wide' ? [21, [[51, H - 15.5], [69.5, H * 0.54], [87.5, H * 0.41]]]
+  const [w, spots] = s.mode === 'wide' ? [20, [[54.5, H - 14.5], [71.5, H * 0.54], [88, H * 0.41]]]
     : H < 115 ? [28, [[19, top + 20], [50, top + 25], [81, top + 17]]]
       : [Math.min(42, room * 0.42), [[27, top + room * 0.24], [73, top + room * 0.32], [s.pick(0, 40, 36), top + room * 0.68]]];
   SHOTS.forEach(([color, art, cap, rot], i) => photo(s, ...spots[i], w, color, art, cap, rot));
@@ -53,7 +53,7 @@ const ABOUT = [['좋아하는 것', '강아지와 산책하기'], ['잘하는 �
 const dreamMe = (s, t) => {
   const { H } = s, wide = s.mode === 'wide', k = s.pick(3.6, H < 115 ? 4 : 4.3, 5), tag = s.pick(3, 3.6, 4.3);
   const end = title(s, t, '나는 이런 사람이에요', { x: 8, w: 84, y: s.pick(5, 8.5, 15), align: 'c' });
-  const foot = s.pick(10.2, 17, 25), mid = end + (H - foot - end) / 2, d = wide ? Math.min(34, (H - foot - end - 4) / 1.12) : s.pick(0, H < 115 ? 28 : 42, 54);
+  const foot = s.pick(10.2, 17, 25), mid = end + (H - foot - end) / 2, d = wide ? Math.min(29.5, (H - foot - end - 4) / 1.12) : s.pick(0, H < 115 ? 24 : 42, 54);
   // 가운데의 나, 둘레의 네 가지
   s.dot(50, mid, d, t.soft);
   s.ring(50, mid, d * 1.12, '#9fd8bd', 0.5);
@@ -67,9 +67,9 @@ const dreamMe = (s, t) => {
     s.text(name, x, y + tag * 0.22, bw, tag, { bold: true, color: INK, align: 'c' });
     s.text(what, x, y + tag * 1.75 + 1, bw, k, { color: INK, align: 'c', lh: 1.35 });
   });
-  const h = s.pick(7, 9.5, 12), fy = H - foot + s.pick(0, 0, 2), fw = s.pick(62, 84), fx = s.pick(28, 8);
+  const h = s.pick(7, 9.5, 12), fy = H - foot + s.pick(0, 0, 2), fw = s.pick(51, 84), fx = s.pick(24.5, 8), fs = s.pick(3.1, 4.2, 4.6);
   s.shape('pill', fx, fy, fw, h, LEAF);
-  s.text('그래서 내 꿈은 동물을 돌보는 수의사', fx + 3, fy + h / 2 - s.pick(3.3, 4.2, 4.6) * 0.65, fw - 6, s.pick(3.3, 4.2, 4.6), { bold: true, color: WHITE, align: 'c' });
+  s.text('그래서 내 꿈은 동물을 돌보는 수의사', fx + 1.5, fy + h / 2 - fs * 0.65, fw - 3, fs, { bold: true, color: WHITE, align: 'c' });
 };
 
 const JOBS = [['일하는 곳', '하는 일'], ['동물병원', '아픈 동물을 치료해요'], ['동물원', '동물의 건강을 살펴요'], ['농장', '가축의 병을 막아요'], ['검역 기관', '수입 동물을 검사해요']];
@@ -94,7 +94,7 @@ const dreamJob = (s, t) => {
 
 const ROAD = [['초등학교', '동물 책을 읽고\n관찰 기록 쓰기'], ['중고등학교', '생명과학 공부와\n봉사 활동'], ['수의과대학', '6년 동안 동물의\n몸과 병 배우기'], ['국가시험', '합격하면 면허를\n받고 수의사로']];
 const dreamRoad = (s, t) => {
-  const { H } = s, wide = s.mode === 'wide', TONE = ['#d3efc4', '#a9dc9b', '#4f9f55', '#23714a'];
+  const { H } = s, wide = s.mode === 'wide', TONE = ['#d3efc4', '#a9dc9b', '#2f7d42', '#17593a'];
   // 왼쪽에서 오른쪽으로 한 단씩 높아지는 언덕 계단
   if (wide) {
     title(s, t, '수의사가 되기까지\n네 계단을 올라요', { w: 48 });
@@ -119,16 +119,16 @@ const dreamRoad = (s, t) => {
     const tall = a * 1.3 + b * 1.35 * (oneLine ? 1 : 2), n = s.text(ROAD[i][0], x + d + 8, y + (row - tall) / 2, 50, a, { bold: true, color: ink });
     s.text(oneLine ? what1(ROAD[i][1]) : ROAD[i][1], x + d + 8, n, 92 - x - d - 8, b, { color: ink, lh: 1.35 });
   });
-  s.shape('person', s.pick(0, 58, 46), top - p * 0.98, p, p, '#ff8a3d');
-  s.shape('flag', s.pick(0, 58, 46) + p * 0.9, top - p * 0.98, p, p, '#ffb300');
+  s.shape('person', s.pick(0, 65, 46), top - p * 0.98, p, p, '#ff8a3d');
+  s.shape('flag', s.pick(0, 65, 46) + p * 0.9, top - p * 0.98, p, p, '#ffb300');
 };
 const what1 = (text) => text.replace('\n', ' ');
 
 const CARD = [['내 꿈을 적어요', '하는 일과 일하는 곳'], ['한마디를 지어요', '어떤 마음으로 일할지'], ['명함을 바꿔요', '친구 세 명과 서로 소개']];
 const dreamCard = (s, t) => {
-  const { H } = s, wide = s.mode === 'wide', pale = '#d9f0e1';
-  const end = title(s, t, '10년 뒤 내 명함을\n만들어 봐요', { color: WHITE, second: SUN, bar: '#8fd3b4' });
-  const w = s.pick(47, H < 115 ? 52 : H < 130 ? 70 : 80, 80), h = w * 0.56, x = wide ? 8 : (98 - w) / 2, y = wide ? end + (H - end - h) / 2 + 0.4 : end + s.pick(0, H < 115 ? 4 : 6, 12), u = w / 47;
+  const { H } = s, wide = s.mode === 'wide', pale = '#e8f7ee';
+  const end = title(s, t, '20년 뒤 내 명함을\n만들어 봐요', { color: WHITE, second: SUN, bar: '#8fd3b4' });
+  const w = s.pick(47, H < 115 ? 47 : H < 130 ? 70 : 80, 80), h = w * 0.56, x = wide ? 8 : (98 - w) / 2, y = wide ? end + (H - end - h) / 2 + 0.4 : end + s.pick(0, H < 115 ? 3.4 : 6, 12), u = w / 47;
   // 겹쳐 둔 명함 두 장: 앞의 것이 보기
   s.tile(x + 1.6 * u, y + 0.4 * u, w, h, SUN, 1.6 * u, { rot: 3 });
   s.tile(x, y, w, h, WHITE, 1.6 * u);
@@ -139,8 +139,9 @@ const dreamCard = (s, t) => {
   s.rule(x + 20 * u, q + 0.9 * u, 23 * u, '#cfe0da', 0.25 * u);
   s.text('겁먹은 마음까지\n살피는 의사가 될게요', x + 20 * u, q + 2.2 * u, 26 * u, 2.7 * u, { color: INK, lh: 1.45 });
   s.art('fe:paw-prints', x + 5.5 * u, y + 19.2 * u, 5.4 * u);
-  const sx = s.pick(63, 30, 28), a = s.pick(3.7, H < 115 ? 3.7 : 4.8, 5.6), b = s.pick(2.9, H < 115 ? 3.1 : 3.8, 4.5), d = s.pick(5.6, H < 115 ? 7 : 8.4, 10);
-  const y0 = wide ? y + 0.6 : y + h + s.pick(0, H < 115 ? 4 : 8, 16), step = wide ? h / 3 : Math.min((H - y0 - 2) / 3, d + 12);
+  const sx = s.pick(63, 30, 28), a = s.pick(3.7, H < 115 ? 3.6 : 4.8, 5.6), b = s.pick(2.9, H < 115 ? 3 : 3.8, 4.5), d = s.pick(5.6, H < 115 ? 7 : 8.4, 10);
+  // 가로 화면에서는 제목 옆 빈자리까지 올려, 세 줄 사이를 넉넉히 띄운다
+  const y0 = wide ? y - 7 : y + h + s.pick(0, H < 115 ? 3.6 : 8, 16), step = wide ? (h + 8.4) / 3 : Math.min((H - y0 - 2) / 3, d + 12);
   CARD.forEach(([what, more], i) => {
     const yy = y0 + step * i;
     num(s, i + 1, sx, yy + (a * 1.3 + b * 1.35 - d) / 2, d, SUN, INK);
@@ -175,6 +176,7 @@ const NAVY = '#2a3aa8', LILAC = '#939df2', PALE = '#e3e6fc', EDGE = '#c9cef9';
 const TALE = ['병든 용왕에게 토끼 간이\n약이라는 말이 들려요.', '자라가 뭍으로 올라와\n토끼를 용궁에 데려가요.', '토끼는 간을 두고 왔다며\n무사히 뭍으로 돌아와요.'];
 const bookOpen = (s, t) => {
   const { H } = s, wide = s.mode === 'wide', k = s.pick(3, H < 115 ? 3.7 : 4.2, 4.9);
+  s.items.splice(0, s.items.length, ...s.items.filter((it) => it.shape !== 'spark')); // 책 모서리에 가려지는 반짝임은 뺀다
   // 화면을 가득 채운 펼친 책. 세로로 긴 장에서는 위아래로 펼친다.
   const m = s.pick(4.5, 5), y = s.pick(5, 7, 14), bh = H - y * 2;
   s.tile(m, y + 1.4, 100 - m * 2, bh, NAVY, 2);
@@ -228,13 +230,13 @@ const bookPlot = (s, t) => {
   const note = '우리 반 24명이 장면마다\n0점에서 10점까지 매긴\n점수의 평균이에요.';
   if (wide) s.text(note.replace(/\n/g, ' '), 6.8, end + 1, 84, k, { color: INK });
   else s.text(note.replace('마다\n', '마다 '), 8, end + 2.4, 84, k, { color: INK, lh: 1.4 });
-  const top = wide ? end + 6 : end + 2.4 + k * 2.8 + 4, foot = s.pick(-4, H < 115 ? 6 : 26, 40);
+  const top = wide ? end + 6 : end + 2.4 + k * 2.8 + 4, foot = s.pick(-4, H < 115 ? 6 : 34, 64);
   s.tile(s.pick(5, 5), top, 90, H - top - foot, WHITE, 3, { line: 0.3, lc: EDGE });
-  s.chart(7, top + 1.2, 86, H - top - Math.max(foot, 0.6) - 1.8, { kind: 'line', unit: '점', palette: 'basic', color: INK, labels: ['초대받음', '용궁 도착', '간 이야기', '꾀를 냄', '뭍에 도착'], series: [{ name: '조마조마한 정도', values: [2.8, 4.6, 9.3, 7.9, 1.5] }] });
+  s.chart(7, top + 1.2, 86, H - top - Math.max(foot, 0.6) - 1.8, { kind: 'line', unit: '점', palette: 'basic', color: INK, labels: ['초대받음', '용궁 도착', '간 이야기', '꾀를 냄', '뭍에 도착'], series: [{ name: '조마조마한 정도', values: [2.8, 4.6, 9.3, 5.8, 2.6] }] });
   if (!wide && H > 115) {
-    const a = s.pick(0, 15, 22);
-    s.art('fe:rabbit-face', 30, H - foot + s.pick(0, 5, 8), a);
-    s.text('간 이야기를 들은 순간이\n9.3점으로 가장 높아요.', 33 + a, H - foot + s.pick(0, 5, 8) + a / 2 - k * 1.4, 64 - a, k, { bold: true, color: t.accent, lh: 1.4 });
+    const a = s.pick(0, 17, 24);
+    s.art('fe:rabbit-face', 28, H - foot + s.pick(0, 7, 13), a);
+    s.text('간 이야기를 들은 순간이\n9.3점으로 가장 높아요.', 31 + a, H - foot + s.pick(0, 7, 13) + a / 2 - k * 1.4, 65 - a, k, { bold: true, color: t.accent, lh: 1.4 });
   }
 };
 
@@ -247,8 +249,8 @@ const bookAsk = (s, t) => {
   const end = title(s, t, text, { x: s.pick(8, 9), y, w: 86, size, color: WHITE, second: WHITE, bar: false });
   s.text('토끼의 마음이 되어\n짝과 1분씩 이야기해 봐요.', s.pick(26, 9), Math.max(end + s.pick(3, 4.5, 8), s.mode === 'wide' ? H - 15 : 0), 62, s.pick(3.4, 4.4, 5.2), { color: '#dfe3ff', lh: 1.45 });
   const r = s.pick(17, 27, 40);
-  s.dot(100 - r * 0.72, H - r * 0.62, r * 1.35, '#3d4be0');
-  s.art('fe:rabbit-face', 100 - r * 1.18, H - r * 1.1, r * 0.96);
+  s.dot(100 - r * 0.6, H - r * 0.62, r * 1.35, '#3d4be0');
+  s.art('fe:rabbit-face', 100 - r * 1.08, H - r * 1.1, r * 0.96);
   s.shape('thought', s.pick(100 - r * 1.36, 66, 70), H - r * s.pick(1.95, 1.94, 1.98), r * s.pick(0.72, 0.7, 0.62), r * s.pick(0.6, 0.58, 0.52), WHITE, { fx: s.mode === 'even' });
 };
 
@@ -269,7 +271,7 @@ const bookTwo = (s, t) => {
     s.text(no[0], cut + 3.5, H - 3.8 - k * 2.9, 32, k, { color: INK, lh: 1.45 });
     return;
   }
-  const cut = top + (H - top) * 0.56;
+  const cut = top + (H - top) * (H < 115 ? 0.53 : 0.56);
   s.rect(-1, top, 102, cut - top, A); s.rect(-1, cut, 102, H - cut + 1, B);
   const part = (y, h, name, n, color, ink, lines) => {
     const per = H < 115 ? 15 : 9, c = Math.min(84 / per, (h - sub * 1.3 - k * 1.45 * 2 - 5) / Math.ceil(n / per)), tall = sub * 1.3 + 1.5 + c * Math.ceil(n / per) + 1 + k * 2.9, y0 = y + (h - tall) / 2;
@@ -368,13 +370,13 @@ const artWork = (s, t) => {
   const end = title(s, t, '비 온 뒤\n운동장', { size: s.pick(0, 10.4, 12), w: 56 });
   const top = end + s.pick(0, 6, 12), h = Math.min(84 * 0.8, H - top - s.pick(0, H < 115 ? 21 : 34, 50));
   framed(s, 8, top, 84, h, 4);
-  const tx = H < 130 ? 28 : 8, n = s.text('도화지에 수채 물감과 색연필', tx, top + h + 3, 92 - tx, k, { bold: true, color: RUST });
-  s.text(H < 130 ? '소나기가 그친 뒤 운동장에\n남은 하늘을 그렸어요.' : '소나기가 그친 뒤 운동장에 남은\n하늘을 그렸어요.', tx, n + 0.6, 92 - tx, k, { color: INK, lh: 1.4 });
+  const tx = H < 150 ? 28 : 8, n = s.text('도화지에 수채 물감과 색연필', tx, top + h + 3, 92 - tx, k, { bold: true, color: RUST });
+  s.text(H < 150 ? '소나기가 그친 뒤 운동장에\n남은 하늘을 그렸어요.' : '소나기가 그친 뒤 운동장에 남은\n하늘을 그렸어요.', tx, n + 0.6, 92 - tx, k, { color: INK, lh: 1.4 });
 };
 
 const MOODS = [['파랑', '비가 갠 하늘처럼\n맑고 차분해요', '#2f55d4', WHITE], ['빨강', '멀리서도\n눈길을 끌어요', '#cf3338', WHITE], ['초록', '쉬는 시간처럼\n마음이 편해요', '#1f7a50', WHITE], ['노랑', '햇볕이 닿은 듯\n반갑고 따뜻해요', '#ffc93c', INK]];
 const artMood = (s, t) => {
-  const { H } = s, wide = s.mode === 'wide', name = s.pick(5, 7, 8.4), k = s.pick(3, H < 115 ? 3.6 : 4, 4.8);
+  const { H } = s, wide = s.mode === 'wide', name = s.pick(5, 7, 8.4), k = s.pick(2.9, H < 115 ? 3.6 : 4, 4.8);
   const end = title(s, t, '색마다 다른 마음이\n담겨 있어요');
   if (wide) {
     // 위에서 흘러내린 물감처럼 높이가 다른 색 띠
@@ -493,9 +495,9 @@ const artTry = (s, t) => {
   if (H > 115) paints(24, H - foot + s.pick(0, 3, 6), s.pick(0, 36, 48));
 };
 
-const TALK = [['무엇이 먼저 보였나요?', '빨간 우산부터 보였어요.'], ['어떤 느낌이 드나요?', '비 냄새가 나는 것 같아요.'], ['무엇이 궁금한가요?', '우산 주인은 누구인가요?']];
+const TALK = [['무엇부터 보였나요?', '빨간 우산부터 보였어요.'], ['어떤 느낌이 드나요?', '비 냄새가 나는 듯해요.'], ['무엇이 궁금한가요?', '산 너머가 궁금해요.']];
 const artTalk = (s, t) => {
-  const { H } = s, wide = s.mode === 'wide', a = s.pick(3.2, H < 115 ? 4.2 : 4.8, 5.6), b = s.pick(2.8, H < 115 ? 3.6 : 4, 4.7);
+  const { H } = s, wide = s.mode === 'wide', a = s.pick(3.1, H < 115 ? 4.2 : 4.8, 5.6), b = s.pick(2.8, H < 115 ? 3.6 : 4, 4.7);
   const end = title(s, t, '친구 작품 앞에서는\n이렇게 말해요', { color: WHITE, second: SUN, bar: '#ff9c7a', w: s.pick(60, 62) });
   // 어두운 전시장 벽에 걸린 작은 작품 셋
   const small = (i, x, y, w, h) => {
@@ -507,7 +509,7 @@ const artTalk = (s, t) => {
   if (wide) {
     s.rect(-1, H - 16.2, 102, 18, '#121c4c');
     TALK.forEach(([ask, say], i) => {
-      const w = 26, h = [13.5, 18, 22][i], x = [8, 38, 68][i], base = H - 17.2;
+      const w = 26, h = [12, 15.5, 20][i], x = [8, 38, 68][i], base = H - 17.2;
       small(i, x, base - h, w, h);
       const n = s.text(ask, x - 1, base + 3.4, 29, a, { bold: true, color: WHITE });
       s.text(say, x - 1, n + 0.2, 29, b, { color: '#dfe3ff' });

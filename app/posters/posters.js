@@ -17,7 +17,7 @@ const festival = (s) => {
   const { H } = s, TOMATO = '#FF4B33', SUN = '#FFD62E', PINK = '#FF8CC6', MINT = '#2ED3B0', NIGHT = '#3B1690';
   // 뒷줄은 어긋나게 길게, 앞줄은 짧게. 뒤집은 세모를 겹쳐 색이 엇갈린다.
   [PINK, MINT, TOMATO, PINK, MINT].forEach((c, i) => s.shape('tri', i * 25 - 13, -2, 26, 56, c, { fy: true }));
-  [SUN, TOMATO, MINT, SUN].forEach((c, i) => s.shape('tri', i * 25 - 0.5, -2, 26, 38, c, { fy: true }));
+  [SUN, PINK, MINT, SUN].forEach((c, i) => s.shape('tri', i * 25 - 0.5, -2, 26, 38, c, { fy: true }));
   s.text('온바탕\n큰잔치', 3, 52, 94, 30, { font: POP, color: SUN, align: 'c', lh: 1.02 });
   s.rect(0, H - 25.5, 100, 25.5, SUN);
   s.text('10월 15일 금요일', 6, H - 23.4, 88, 9.6, { font: POP, color: NIGHT, align: 'c', lh: 1.15 });
@@ -35,7 +35,7 @@ const library = (s) => {
   s.rect(6, top + row * 2, 86, row, PLUM); s.rect(80, top + row * 2, 6, row, CREAM);
   s.rect(0, H - 22, 100, 22, CREAM);
   s.text('달 뜨면\n도서관에서\n책 읽자', 12, top, 87, 17, { font: SERIF, bold: true, color: CREAM, lh: row / 17 });
-  s.text('4월 23일 금요일 저녁 6시', 7, H - 19.4, 86, 7.6, { font: SERIF, bold: true, color: NIGHT, lh: 1.2 });
+  s.text('4월 23일 금요일 저녁 7시', 7, H - 19.4, 86, 7.6, { font: SERIF, bold: true, color: NIGHT, lh: 1.2 });
   s.text('읽고 싶은 책 한 권과 무릎 담요를 가져와요', 7, H - 9.4, 86, 4.2, { font: SERIF, bold: true, color: NIGHT });
 };
 
@@ -46,14 +46,14 @@ const science = (s) => {
   s.text(`${SCHOOL} 과학의 날 대회`, 6, 5.5, 88, 6, { font: HEAVY, color: BLUE, lh: 1.1 });
   s.text('물로켓\n날리기', 4, 13, 92, 30, { font: HEAVY, color: INK, lh: 1.0 });
   // 물줄기는 뒤로 갈수록 커지는 방울
-  const r = turned(s, 39, 99, 50);
+  const r = turned(s, 36.8, 101, 50);
   [[0, 38, 13], [-9, 43, 16], [8, 47, 15], [0, 50.5, 24]].forEach(([x, y, d]) => r('circle', x, y, d, d, WHITE));
   r('tri', -13, 22, 18, 24, INK); r('tri', 13, 22, 18, 24, INK);
   r('rect', 0, 3, 22, 58, BLUE, { r: 30 });
   r('tri', 0, -35, 22.6, 24, INK);
   r('rect', 0, -14, 22.4, 5, WHITE); r('circle', 0, 3, 13, 13, WHITE); r('circle', 0, 3, 7, 7, INK);
-  s.text('4월 21일\n수요일 3교시\n운동장', 59, 98, 39, 7, { font: HEAVY, color: INK, lh: 1.16 });
-  s.text('3학년부터 6학년까지\n두 명이 한 모둠\n4월 14일(수)까지 신청', 59, H - 18, 39, 3.6, { bold: true, color: INK, lh: 1.35 });
+  s.text('4월 21일\n수요일 3교시\n운동장', 60.5, 99, 37.5, 7, { font: HEAVY, color: INK, lh: 1.16 });
+  s.text('3학년부터 6학년까지\n두 명이 한 모둠\n4월 14일(수)까지 신청', 60.5, H - 18.4, 37.5, 3.6, { bold: true, color: INK, lh: 1.35 });
 };
 
 // ---------------------------------------------------------------- 학생회 선거: 후보 사진과 이름
@@ -69,7 +69,7 @@ const election = (s) => {
   s.text('기호', 15, 32.5, 26, 7, { bold: true, color: WHITE, align: 'c', lh: 1.1 });
   s.text('2', 15, 41.5, 26, 27, { bold: true, color: WHITE, align: 'c', lh: 1 });
   s.text('한바다', 3, low + 1, 94, 30, { bold: true, color: BLUE, align: 'c', lh: 1.04 });
-  s.text('쉬는 시간에 쓸 공을 반마다 하나씩\n한 달에 한 번은 학생이 고른 급식\n건의함에 넣은 글에는 꼭 답장', 8, low + 34, 86, 4.8, { bold: true, color: BLUE, lh: 1.32 });
+  s.text('쉬는 시간에 쓸 공을 반마다 하나씩\n한 달에 한 번은 학생이 고른 급식\n건의함에 넣은 글에는 꼭 답장', 8, low + 35, 86, 4.8, { bold: true, color: BLUE, lh: 1.27 });
   s.rect(0, H - 11, 100, 11, RED);
   s.text('투표는 3월 17일 수요일, 3층 다목적실', 6, H - 9, 88, 5.2, { bold: true, color: WHITE, align: 'c', lh: 1.25 });
 };
@@ -91,7 +91,7 @@ const lunch = (s) => {
   s.text('수요일은 다 먹는 날', 6, 6, 88, 9.6, { font: ROUND, color: BROWN, align: 'c', lh: 1.1 });
   s.dot(42, 68, 100, RIM); s.dot(42, 68, 81, PLATE);
   // 접시에 걸친 숟가락
-  const r = turned(s, 86, 74, 12);
+  const r = turned(s, 83.8, 74, 12);
   r('rect', 0, 24, 5.4, 74, GREEN, { r: 100 }); r('circle', 0, -24, 19, 30, GREEN);
   s.text('싹싹\n비웠다', 3, 37, 78, 28, { font: ROUND, color: BROWN, align: 'c', lh: 1.1 });
   s.text('먹을 만큼 받고\n받은 만큼 먹어요', 6, H - 19.5, 64, 7.4, { font: ROUND, color: BROWN, lh: 1.15 });
@@ -105,7 +105,7 @@ const friends = (s) => {
   [[25, 22], [43, 22]].forEach(([x, y]) => { s.dot(x, y, 11, WHITE); s.dot(x + 2.4, y, 5.6, INK); });
   [[73, 40], [90, 40]].forEach(([x, y]) => { s.dot(x, y, 10, WHITE); s.dot(x - 2.2, y, 5, INK); });
   s.dot(37, 38, 8, INK); s.dot(80, 53, 6, WHITE);
-  s.text('먼저\n안녕', 5, 67, 56, 28, { font: BRUSH, color: INK, lh: 1.02 });
+  s.text('먼저\n안녕', 5, 68.4, 56, 28, { font: BRUSH, color: INK, lh: 1.02 });
   s.text('친구 사랑 주간', 57, 80, 39, 6, { bold: true, color: BLUE, lh: 1.2 });
   s.text('월\n화\n수\n목\n금', 57, 89.5, 10, 4, { bold: true, color: '#B8322A', lh: 1.65 });
   s.text('이름 불러 인사하기\n같이 앉아 밥 먹기\n칭찬 쪽지 쓰기\n새 친구와 놀기\n고마운 일 말하기', 62.5, 89.5, 36, 4, { bold: true, color: INK, lh: 1.65 });
@@ -122,7 +122,7 @@ const sports = (s) => {
   r('quarter', off, -off, q, q, BLUE); r('quarter', off, off, q, q, BLUE, { fy: true }); r('rect', 15.6, 0, 31.2, 2, BLUE);
   r('quarter', -off, -off, q, q, RED, { fx: true }); r('quarter', -off, off, q, q, RED, { fx: true, fy: true }); r('rect', -15.6, 0, 31.2, 2, RED);
   s.ring(50, cy, 66.5, WHITE, 1);
-  s.text('온바탕\n운동회', 15, cy - 21.5, 70, 21.5, { font: HEAVY, color: WHITE, align: 'c', lh: 1.0 });
+  s.text('온바탕\n운동회', 15, cy - 20.6, 70, 21.5, { font: HEAVY, color: WHITE, align: 'c', lh: 1.0 });
   s.text('청군', 4, 3.6, 20, 9, { font: HEAVY, color: WHITE, lh: 1.1 });
   s.text('홍군', 76, 3.6, 20, 9, { font: HEAVY, color: WHITE, align: 'r', lh: 1.1 });
   s.text('5월 4일\n화요일', 4, H - 17.6, 22, 6.4, { font: HEAVY, color: WHITE, lh: 1.15 });
@@ -139,22 +139,22 @@ const club = (s) => {
   s.shape('dots', 66.8, 39.6, 29.4, 29.4, PINK);
   s.shape('bubble2', 67.5, 53, 28, 27, INK);
   s.text('나도\n할래', 70, 57, 23, 7.4, { bold: true, color: WHITE, align: 'c', lh: 1.1 });
-  s.text('같이\n그릴\n사람', 4, 5.8, 59, 26.4, { bold: true, color: INK, align: 'c', lh: 1.0 });
+  s.text('같이\n그릴\n사람', 4, 4.9, 59, 25.6, { bold: true, color: INK, align: 'c', lh: 1.0 });
   s.text('만화 동아리 모집', 4, 88.2, 92, 10.4, { bold: true, color: WHITE, lh: 1.15 });
-  s.text('3월 12일 금요일까지 신청\n매주 목요일 방과 후, 2층 미술실', 4, 100.2, 92, 4.6, { bold: true, color: WHITE, lh: 1.3 });
+  s.text('3월 12일 금요일까지 신청\n매주 목요일 방과 후, 4층 미술실', 4, 100.9, 92, 4.6, { bold: true, color: WHITE, lh: 1.3 });
   // 신청할 사람이 한 장씩 뜯어 간다
   s.rect(0, y0, 100, tab, INK);
   for (let i = 0; i < 8; i++) {
     const x = i * 12.5;
     s.rect(x + (i ? 0.25 : 0), y0 + 0.5, i % 7 ? 12 : 12.25, tab, WHITE);
-    s.text('만화\n동아리\n2층\n미술실', x + 0.6, y0 + 3.2, 11.3, 3.6, { bold: true, color: INK, align: 'c', lh: 1.4 });
+    s.text('만화\n동아리\n4층\n미술실', x + 0.6, y0 + 3.2, 11.3, 3.6, { bold: true, color: INK, align: 'c', lh: 1.4 });
   }
 };
 
 // ---------------------------------------------------------------- 작은 음악회(가로): 종이 끝까지 이어진 건반
 const concert = (s) => {
   const { H } = s, IVORY = '#FBF3E0', GOLD = '#E9B44C', INK = '#0A1F1B', top = 41.5;
-  s.text('작은 음악회', 3.6, 3, 94, 18.6, { font: SERIF, bold: true, color: IVORY, lh: 1.14, fit: false });
+  s.text('작은 음악회', 4.6, 3, 94, 18.6, { font: SERIF, bold: true, color: IVORY, lh: 1.14, fit: false });
   s.text('12월 17일 금요일 저녁 6시, 강당', 5, 24.6, 90, 6.4, { font: SERIF, bold: true, color: GOLD, lh: 1.2 });
   s.text(`${SCHOOL} 학생들의 리코더, 합창, 가야금, 피아노`, 5, 33.2, 90, 3.8, { font: SERIF, bold: true, color: IVORY });
   // 흰건반 하나가 눌려 있다

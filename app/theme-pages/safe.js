@@ -104,7 +104,7 @@ function netWords(s, t) {
 /** 개인 정보 표 */
 function netInfo(s, t) {
   const { H } = s, wide = s.mode === 'wide', x = left(s);
-  const end = head(s, t, s.pick('올리기 전에 멈출 정보 네 가지', '올리기 전에 멈출\n정보 네 가지'));
+  const end = head(s, t, s.pick('조심해서 다룰 정보 네 가지', '조심해서 다룰\n정보 네 가지'));
   const lines = wide
     ? [['정보', '조심할 까닭', '이렇게 해요'], ['이름과 학교', '누구인지 알 수 있어요', '별명을 써요'], ['주소와 전화번호', '낯선 연락이 와요', '올리지 않아요'], ['비밀번호', '남이 내 계정을 써요', '나만 알아요'], ['친구 사진', '사진의 주인은 친구예요', '먼저 물어봐요']]
     : [['정보', '조심할 까닭', '이렇게 해요'], ['이름과\n학교', '누구인지\n알 수 있어요', '별명을 써요'], ['주소와\n전화번호', '낯선 연락이\n와요', '올리지\n않아요'], ['비밀번호', '남이 내 계정을\n써요', '나만\n알아요'], ['친구 사진', '사진의 주인은\n친구예요', '먼저\n물어봐요']];
@@ -121,7 +121,7 @@ const NET_HELP = [['멈춰요', '바로 답장하지 않아요'], ['남겨요', 
 function netHelp(s, t) {
   const { H } = s, wide = s.mode === 'wide', x = left(s);
   const end = head(s, t, '속상한 글을 받으면', { size: s.pick(6.4, 9, 10) });
-  const d = s.pick(52, Math.min(H * 0.5, 66), 84), cx = s.pick(80, 77, 58), cy = s.pick(H * 0.56, H - d * 0.4, H - 40);
+  const d = s.pick(48, Math.min(H * 0.5, 66), 84), cx = s.pick(80, 77, 58), cy = s.pick(H * 0.6, H - d * 0.4, H - 40);
   put(s, 'circle', cx, cy, d, t.accent);
   const small = s.pick(3.3, 3.8, 4.8), big = s.pick(17, d * 0.33, 28), tx = cx - s.pick(1.5, d * 0.05, 0);
   label(s, '학교폭력 신고와 상담', tx, cy - big * 0.72, d * 0.72, small, { color: WHITE });
@@ -130,11 +130,11 @@ function netHelp(s, t) {
   const y0 = end + s.pick(1.6, 3.4, 9), y1 = s.pick(H - 9, Math.min(H - 33, y0 + 50), cy - d / 2 - 6), step = (y1 - y0) / 3, dot = s.pick(5.6, 7.4, 10);
   s.post(x + dot / 2 - 0.3, y0 + step / 2, step * 2, '#a9cbf7', 0.6);
   NET_HELP.forEach(([a, b], i) => {
-    const c = y0 + step * (i + 0.5), n = s.pick(4, 5, 6.2), m = s.pick(3, 3.6, 4.4), gap = n * 1.25 + m * 1.35;
+    const c = y0 + step * (i + 0.5), n = s.pick(4, 5, 6.2), m = s.pick(3, 3.6, 4.4), gap = n * 1.2 + m * s.pick(1.25, 1.35);
     s.dot(x + dot / 2, c, dot, t.accent);
     label(s, String(i + 1), x + dot / 2, c, 10, dot * 0.52, { color: WHITE });
-    const next = s.text(a, x + dot + 2.6, c - gap / 2, 40, n, { bold: true, color: INK, lh: 1.25 });
-    s.text(b, x + dot + 2.6, next, wide ? 44 : 70, m, { color: INK, lh: 1.35 });
+    const next = s.text(a, x + dot + 2.6, c - gap / 2, 40, n, { bold: true, color: INK, lh: 1.2 });
+    s.text(b, x + dot + 2.6, next, wide ? 44 : 70, m, { color: INK, lh: s.pick(1.25, 1.35) });
   });
 }
 
@@ -145,10 +145,10 @@ function netPromise(s, t) {
   const end = head(s, t, '우리 반\n인터넷 약속', { size: s.pick(8.4, 11.4, 13), color: WHITE, w: s.pick(40, 60) });
   const [px, py, pw, ph] = wide ? [47.6, 6, 42.6, H - 12] : [8, end + s.pick(0, 4, 9), 84, H - end - s.pick(0, 10, 32)];
   if (wide) put(s, 'shield', 31.6, H - 12.6, 15.4, '#7fb0ff');
-  const list = wide ? NET_PROMISE.map((text) => text.replace(/^(\S+ \S+) /, '$1\n')) : NET_PROMISE, foot = ph * s.pick(0.2, 0.24), step = (ph - foot) / 3, mark = s.pick(4.4, 6.4, 8), size = same(s, list, pw - mark - 7, s.pick(3.7, 4.6, 5));
+  const list = wide ? NET_PROMISE.map((text) => text.replace(/^(\S+ \S+) /, '$1\n')) : NET_PROMISE, foot = ph * s.pick(0.2, 0.24), step = (ph - foot) / 3, mark = s.pick(4.4, 6.4, 8), size = same(s, list, pw - mark - 7, s.pick(3.4, 4.6, 5));
   card(s, px, py, pw, ph, foot, t.bar, { low: true });
   list.forEach((text, i) => {
-    const cy = py + step * (i + 0.53);
+    const cy = py + s.pick(0.6, 0) + (step - s.pick(0.5, 0)) * (i + s.pick(0.5, 0.53));
     put(s, 'check', px + 3 + mark / 2, cy, mark, LEAF);
     mid(s, text, px + mark + 5.4, cy, pw - mark - 7, size, { bold: true, lh: 1.2 });
   });
@@ -164,13 +164,13 @@ const DAYS = ['월', '화', '수', '목', '금', '토', '일'], PHONE = '#1f2a44
 /** 큰 숫자: 하루 3시간 20분이 이레 모이면 거의 하루 */
 function detoxTime(s, t) {
   const { H } = s, wide = s.mode === 'wide', x = left(s), small = s.pick(3.4, 4, 4.8);
-  const pw = s.pick(18, 25, 38), px = s.pick(83, 78, 72), py = s.pick(H * 0.42, 32, 62);
+  const pw = s.pick(18, 25, 38), px = s.pick(83, 78, 77), py = s.pick(H * 0.42, 32, 62);
   put(s, 'circle', px, py, pw * 1.75, '#d5ebf7');
   put(s, 'phone', px, py, pw * 0.86, PHONE, { rot: 8 });
   put(s, 'pause', px + 0.4, py - pw * 0.1, pw * 0.46, CORAL, { rot: 8 });
-  const y = s.text(wide ? '우리 반 24명이 하루에 휴대폰을 본 시간' : '우리 반 24명이 하루에\n휴대폰을 본 시간', x, s.pick(H * 0.12, 10, 17), s.pick(63, 50, 80), small, { bold: true, color: INK, lh: 1.4 });
+  const y = s.text(wide ? '우리 반 24명의 하루 평균 휴대폰 시간' : '우리 반 24명의\n하루 평균 휴대폰 시간', x, s.pick(H * 0.12, 10, 17), s.pick(63, 50, 80), small, { bold: true, color: INK, lh: 1.4 });
   const big = s.pick(13.4, 17, 23);
-  const end = wide ? loud(s, '3시간 20분', x, y + 1.4, 66, big, { color: t.accent }) : loud(s, '3시간\n20분', x, y + 2, 60, big, { color: t.accent, lh: 1.1 });
+  const end = wide ? loud(s, '3시간 20분', x, y + 1.4, 66, big, { color: '#24803a' }) : loud(s, '3시간\n20분', x, y + 2, 60, big, { color: '#24803a', lh: 1.1 });
   // 24시간 띠에 이레 치를 이어 붙인다(하루 200분, 이레 1,400분 = 23시간 20분)
   const bw = s.pick(66, 84), bh = s.pick(6.8, 9, 11), unit = (bw * 200) / 1440;
   const next = s.text(wide ? '일주일을 모으면 23시간 20분, 거의 하루예요' : '일주일을 모으면 23시간 20분,\n거의 하루예요', x, wide ? end + H * 0.045 : Math.max(end + 5, H * s.pick(0, 0.6, 0.61)), bw, s.pick(3.6, 5, 5.6), { bold: true, color: INK, lh: 1.3 }), by = next + s.pick(1.6, 2.4, 4);
@@ -308,7 +308,7 @@ function detoxNight(s, t) {
 // 하루에 만나는 AI → 배우는 방법 → 우리 반 실험(사진 100장) → 사람과의 차이 → 틀린 답 → 질문 만들기 → 약속
 const ROBOT = '#3b82f6', TEAL = '#2ec4b6', AMBER = '#ffb300', VIOLET = '#6a48f0';
 
-const AI_DAY = [['아침 8시', '스피커에게\n날씨를 물어봐요', 'cloud', '#60a5fa'], ['낮 1시', '외국어 안내문을\n번역해요', 'chat', TEAL], ['낮 4시', '가장 빠른 길을\n찾아 줘요', 'pin', '#e8443a'], ['저녁 7시', '좋아할 영상을\n골라 줘요', 'laptop', '#1e3a8a']];
+const AI_DAY = [['아침 8시', '스피커에게\n날씨를 물어봐요', 'cloud', '#60a5fa'], ['오후 1시', '외국어 안내문을\n번역해요', 'chat', TEAL], ['오후 4시', '가장 빠른 길을\n찾아 줘요', 'pin', '#e8443a'], ['저녁 7시', '좋아할 영상을\n골라 줘요', 'laptop', '#1e3a8a']];
 /** 하루 시간표: 가로는 물결처럼 위아래로, 세로는 줄기를 따라 내려간다 */
 function aiDay(s, t) {
   const { H } = s;
@@ -323,8 +323,8 @@ function aiDay(s, t) {
       put(s, icon, cx, y + up * (reach * 0.56 + 0.6), w * Math.min(1, reach / 15.4), color);
       s.dot(cx, y, 2.6, WHITE, { line: 0.7, lc: t.accent });
       const h = 3.6 * 1.3 + 3.1 * 1.35 * 2, ty = up > 0 ? y - 2.6 - h : y + 2.6;
-      const next = s.text(time, cx - 11, ty, 22, 3.6, { bold: true, color: t.accent, align: 'c' });
-      s.text(text, cx - 11, next, 22, 3.1, { color: INK, align: 'c', lh: 1.35 });
+      const next = s.text(time, cx - 15, ty, 30, 3.6, { bold: true, color: t.accent, align: 'c' });
+      s.text(text, cx - 15, next, 30, 3.1, { color: INK, align: 'c', lh: 1.35 });
     });
     return;
   }
@@ -353,14 +353,14 @@ function aiLearn(s, t) {
   const robot = (cx, cy, w) => { s.dot(cx, cy, w * 1.55, t.soft); put(s, 'robot', cx, cy, w, ROBOT); put(s, 'rays', cx + w * 0.64, cy - w * 0.5, w * 0.24, SUN); };
   const answer = (cx, cy, w, size) => { put(s, 'bubble2', cx, cy, w, AMBER); label(s, '고양이\n같아요!', cx, cy - w * 0.055, w * 0.8, size, { lh: 1.2 }); };
   if (wide) {
-    const by = end + 1.6, low = by + 4.4 * 1.25 + 3.1 * 1.35 * 2 + 1.4, cy = (low + H - 2) / 2;
+    const by = end + 2.2, low = by + 4.4 * 1.25 + 3.1 * 1.35 * 2 + 1.4, cy = (low + H - 2) / 2;
     robot(50, cy, Math.min(15.5, (H - low - 2) * 0.645));
     photos(19, cy, 23);
     answer(81, cy + 0.6, 24, 4.1);
     put(s, 'arrow2', 34.4, cy, 6, t.accent); put(s, 'arrow2', 66, cy, 6, t.accent);
     AI_LEARN.forEach(([a, b], i) => {
-      const cx = [19, 50, 81][i], next = s.text(a, cx - 14, by, 28, 4.4, { bold: true, color: t.accent, align: 'c', lh: 1.25 });
-      s.text(b, cx - 14, next, 28, 3.1, { color: INK, align: 'c', lh: 1.35 });
+      const cx = [19, 50, 81][i], next = s.text(a, cx - 16, by, 32, 4.4, { bold: true, color: t.accent, align: 'c', lh: 1.25 });
+      s.text(b, cx - 16, next, 32, 3.1, { color: INK, align: 'c', lh: 1.35 });
     });
     return;
   }
@@ -440,7 +440,7 @@ function aiWrong(s, t) {
   mid(s, '세종대왕이 태어난 해', sx + sw * 0.1, sy + sh * 0.12 + bh / 2, sw * 0.84, size, { color: WHITE });
   put(s, 'robot', sx + sw * 0.13, sy + sh * 0.72, sw * 0.17, ROBOT);
   s.tile(sx + sw * 0.24, sy + sh * 0.56, sw * 0.55, bh, '#fde1de', bh * 0.3);
-  mid(s, '1443년입니다', sx + sw * 0.26, sy + sh * 0.56 + bh / 2, sw * 0.52, size, { bold: true });
+  mid(s, '1443년입니다', sx + sw * 0.27, sy + sh * 0.56 + bh / 2, sw * 0.52, size, { bold: true });
   put(s, 'badge', sx + sw * 0.88, sy + sh * 0.72, sw * 0.17, '#d92d20');
   s.art('tb:x', sx + sw * 0.88 - sw * 0.055, sy + sh * 0.72 - sw * 0.055, sw * 0.11, WHITE);
   const rx = s.pick(61.5, 27, 9), rw = s.pick(36, 66, 84), y0 = s.pick(end + 3, ly + lh + 2, ly + lh + 7), m = s.pick(3.2, 3.8, 4.8);

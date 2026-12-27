@@ -47,7 +47,7 @@ function jogakCover(a) {
     half(60, 10, 26, 'br', CHIJA, { op: 58 });
     patch(0, low, 34, 13, CHIJA); pair(34, low, 13, HONG, OK, true, 100, 55); patch(47, low, 27, 13, OK, { op: 60 });
     pair(74, low, 13, JAJU, JJOK, false, 100, 20); patch(87, low, 13, 13, CHIJA, { op: 70 });
-    s.text(title, 7, 3.4, 50, 11.8, { bold: true, color: MOSI, lh: 1.06 });
+    s.text(title, 7, 3.4 + (H - 56.25) * 0.5, 50, 11.8, { bold: true, color: MOSI, lh: 1.06 });
     s.text('2027년 10월 15일', 7, low + 4.4, 26, 3, { bold: true, color: JJOK });
     s.text(who, 50.5, low + 4.4, 22, 3, { bold: true, color: JJOK });
     return s.items;
@@ -212,11 +212,14 @@ function jogakBridge(a) {
   const s = sheet(a), { H } = s, { patch, pair, stitch } = cloth(s), flat = H < 112, wide = s.mode === 'wide';
   const number = s.pick(20.5, flat ? 22 : 29, 30), head = s.pick(30, flat ? 35 : 43.5, 55);
   // 돌이 놓일 길: 가로 장은 옆으로 한 번 휘고, 나머지는 옆으로 갔다가 되돌아온다
-  const [y0, y1] = s.pick([0, 0], [head + (flat ? 6 : 5), H - (flat ? 20 : 26)], [head + 14, H - 47]);
+  const [y0, y1] = s.pick([0, 0], [head + (flat ? 6 : 8), H - (flat ? 20 : 26)], [head + 14, H - 47]);
   const way = (t) => (wide ? [3.5 + 93 * t, H * 0.655 - Math.sin(t * Math.PI * 2) * 5.4 - t * 4] : [50 - Math.cos(t * Math.PI * 2) * 39, y0 + (y1 - y0) * t]);
-  const pts = Array.from({ length: 401 }, (_, i) => way(i / 400)), sum = [0];
-  pts.forEach((p, i) => { if (i) sum.push(sum[i - 1] + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])); });
-  const gap = sum[400] / 27, spot = (n) => pts[sum.findIndex((v) => v >= gap * n - 1e-6)] || pts[400];
+  // 굽은 곳에서도 이웃한 돌이 붙지 않게, 두 돌 사이의 곧은 거리가 모두 같은 간격을 찾는다
+  const pts = Array.from({ length: 2001 }, (_, i) => way(i / 2000));
+  const walk = (far) => { const at = [pts[0]]; for (const p of pts) { const q = at[at.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= far) at.push(p); } return at; };
+  let gap = 1, over = 20;
+  for (let i = 0; i < 24; i++) { const half = (gap + over) / 2; if (walk(half).length >= 28) gap = half; else over = half; }
+  const stones = walk(gap), spot = (n) => stones[n];
   if (wide) { patch(62, 0, 24, 19, JJOK); pair(86, 0, 14, CHIJA, HONG); patch(86, 14, 14, 5, JAJU); }
   else { const q = s.pick(0, flat ? 17 : 21, 24); pair(100 - q, 0, q, CHIJA, HONG); patch(100 - q, q, q, q * 0.6, JAJU); }
   for (let n = 0; n < 28; n++) {
@@ -291,7 +294,7 @@ function jogakMake(a) {
   const s = sheet(a), { H } = s, { pair, patch } = cloth(s), flat = H < 112;
   const quilt = (x, y, q) => { pair(x, y, q, CHIJA, HONG, false); pair(x + q, y, q, MOSI, OK, true); pair(x + q, y + q, q, HONG, CHIJA, false); pair(x, y + q, q, OK, MOSI, true); };
   const step = (i, x, y, q, size, w) => {
-    if (i === 0) pair(x, y, q, CHIJA, CHIJA, false); else if (i === 1) pair(x, y, q, CHIJA, HONG, false); else { const h = q / 2; [[0, 0, CHIJA], [h, 0, OK], [0, h, MOSI], [h, h, HONG]].forEach(([dx, dy, c]) => s.rect(x + dx + 0.3, y + dy + 0.3, h - 0.6, h - 0.6, c)); }
+    if (i === 0) pair(x, y, q, CHIJA, CHIJA, false); else if (i === 1) pair(x, y, q, CHIJA, HONG, false); else { const h = q / 2; quilt(x, y, h); }
     s.text(MAKE[i], x + q + s.pick(2.4, 3, 5), y + (q - size * 2.7) / 2, w, size, { bold: true, color: MOSI, lh: 1.35 });
   };
   const need = '색종이, 가위, 풀 / 15분';
@@ -299,7 +302,7 @@ function jogakMake(a) {
     const q = Math.min(H / 2, 28.125), x = 100 - q * 2, more = H - q * 2;   // A4 가로는 아래에 띠가 하나 더 생긴다
     quilt(x, 0, q);
     s.text('넷이 만드는\n조각보', 7, 4.6, x - 9, 6.8, { bold: true, color: MOSI, lh: 1.14 });
-    [0, 1, 2].forEach((i) => step(i, 6.6, 22.4 + more * 0.2 + i * (9.9 + more * 0.2), 8.2, 2.9, x - 19));
+    [0, 1, 2].forEach((i) => step(i, 6.6, 21.8 + more * 0.2 + i * (9.7 + more * 0.2), 8.2, 2.9, x - 19));
     if (more > 6) { patch(x, q * 2, q, more, JAJU); patch(x + q, q * 2, q, more, CHIJA); s.text('색종이, 가위, 풀', x + 3, q * 2 + more / 2 - 2.2, q - 5, 3.2, { bold: true, color: MOSI }); s.text('15분', x + q + 3, q * 2 + more / 2 - 2.2, q - 5, 3.2, { bold: true, color: JJOK }); }
     else s.text(need, 7, H - 4.8, x - 9, 2.6, { color: MOSI });
     return s.items;
@@ -431,15 +434,18 @@ const RISE = [
 function inkRise(a) {
   const s = sheet(a), { H } = s, flat = H < 112;
   const name = s.pick(4, 4.4, 5), size = s.pick(3, 3.7, 4.5), tall = name * 1.3 + size * 2.8 + 1.2;
-  const low = H - s.pick(6, 8, 15) - tall, step = s.pick(5.6 + (H - 56.25) * 0.2, flat ? 9.6 : 15.5, 22);
+  // 제목이 색이 바뀌는 선에 걸리지 않게, 가로 장은 첫 칸을 넓히고 나머지는 제목 아래에서 칸을 시작한다
+  const first = s.pick(35, 25), wide = (100 - first) / 3, from = (i) => (i ? first + wide * (i - 1) : 0), sky = s.pick(-1, flat ? 21 : 39, 47);
+  const low = H - s.pick(6, 8, 15) - tall, step = Math.min(s.pick(5.6 + (H - 56.25) * 0.2, flat ? 9.6 : 15.5, 22), s.mode === 'wide' ? 99 : (low - sky - s.pick(0, 25, 30)) / 3);
   RISE.forEach(([when, what, bg, ink, ball], i) => {
-    if (i) s.rect(i * 25, -1, i === 3 ? 26 : 25.1, H + 2, bg);
-    const d = s.pick([8, 9, 11, 14.4], [9, 11, 14, 19], [11, 13, 16, 21])[i], y = low - step * i, left = i ? i * 25 + s.pick(4, 2.6, 2.4) : 7;
-    s.dot(i ? i * 25 + 12.5 : 7 + d / 2 + 2, y - d / 2 - s.pick(1.6, 3, 5), d, ball);
-    const at = s.text(when, left, y, 25 - (left - i * 25) - 0.4, name, { font: SERIF, bold: true, color: ink });
-    s.text(what, left, at + 1, 25 - (left - i * 25) - 0.4, size, { font: SERIF, color: ink, lh: 1.4 });
+    const x = from(i), room = i ? wide : first;
+    if (i) s.rect(x, sky, i === 3 ? wide + 1 : wide + 0.1, H + 1 - sky, bg);
+    const d = s.pick([8, 9, 11, 14.4], [9, 11, 14, 19], [11, 13, 16, 21])[i], y = low - step * i, left = i ? x + s.pick(3.4, 2.6, 2.4) : 7;
+    s.dot(i ? x + wide / 2 : 7 + d / 2 + 2, y - d / 2 - s.pick(1.6, 3, 5), d, ball);
+    const at = s.text(when, left, y, room - (left - x) - 0.4, name, { font: SERIF, bold: true, color: ink });
+    s.text(what, left, at + 1, room - (left - x) - 0.4, size, { font: SERIF, color: ink, lh: 1.4 });
   });
-  s.text(s.pick('공이 달이\n되기까지', '공이 달이\n되기까지', '공이\n달이\n되기까지'), 7, s.pick(4.6, 7, 11), 42, s.pick(6.4, 10, 10.4), { font: SERIF, bold: true, color: INK, lh: 1.18 });
+  s.text(flat && s.mode !== 'wide' ? '공이 달이 되기까지' : '공이 달이\n되기까지', 7, s.pick(4.6, flat ? 6 : 7, 11), s.pick(27, 86), s.pick(6.4, flat ? 9.2 : 12, 13), { font: SERIF, bold: true, color: INK, lh: 1.18 });
   return s.items;
 }
 
@@ -470,7 +476,7 @@ function inkVoice(a) {
   const top = s.mode === 'wide' ? end : s.text('1은 속삭임, 5는 힘찬 소리', 7, end + 1, 88, small, { ...f, color: INK });
   if (s.mode === 'wide') s.text('1은 속삭임\n5는 힘찬\n소리', 7, low + 2, 13.4, small, { ...f, color: INK, lh: 1.5 });
   // 가로 장에서는 1연의 막대가 제목 아래에 들어올 만큼만 키운다
-  const full = s.pick(Math.min((low - end - 2.4) / 0.8, low - 5), low - top - s.pick(0, 4, 14)), mid = low - s.pick(1.6, 2, 6) - full / 2;
+  const full = s.pick(Math.min((low - end - 4) / 0.8, low - 5), low - top - s.pick(0, 4, 14)), mid = low - s.pick(1.6, 2, 6) - full / 2;
   // 소리 막대: 연마다 여섯 개
   const x0 = s.pick(21, 20, 20), group = (93 - x0) / 4, bar = group / 6;
   VOICE.forEach(([, n], k) => [0.5, 0.8, 1, 0.72, 0.9, 0.55].forEach((v, i) => {

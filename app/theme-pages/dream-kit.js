@@ -10,7 +10,7 @@ export const SUN = '#ffc93c';
  * o: x · y · w · size · color · second(둘째 줄 색) · bar(밑줄 색, false 면 없음) · align
  */
 export function title(s, t, text, o = {}) {
-  const { x = s.pick(6.8, 8), y = s.pick(6, 8.5, 15), w = s.pick(60, 84), size = s.pick(6.2, 8.8, 10), color = INK, second = t.accent, bar = t.bar, align = 'l' } = o;
+  const { x = s.pick(6.8, 8), y = s.pick(6, 8.5, 15), w = s.pick(60, 84), size = s.pick(6.2, 8.8, 10), color = INK, second = t.id === 'tdream' ? '#0f8a5f' : t.accent, bar = t.bar, align = 'l' } = o;
   const cut = text.indexOf('\n') + 1;
   const end = s.text(text, x, y, w, size, { color, align, font: TITLE_FONT, lh: 1.2, ...(cut && second !== color ? { runs: [{ s: cut, e: text.length, c: second }] } : {}) });
   if (!bar) return end;

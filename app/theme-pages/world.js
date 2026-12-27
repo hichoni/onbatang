@@ -44,8 +44,8 @@ function classSurvey(s, t) {
   s.tile(6, top, 88, tall, WHITE, 4);
   s.chart(7.5, top + 1.5, 84, tall - 3, data);
   const cy = (top + tall + H) / 2, d = s.pick(0, 21, 28);
-  put(s, 'heart', 24, cy, d, ROSE);
-  mid(s, '9명', 24, cy - d * 0.06, d * 0.8, d * 0.23, { bold: true, color: WHITE });
+  put(s, 'heart', 22, cy, d, ROSE);
+  mid(s, '9명', 22, cy - d * 0.06, d * 0.8, d * 0.23, { bold: true, color: WHITE });
   const size = s.pick(0, 4.2, 4.9);
   s.text('우리 반 24명 가운데 9명이\n도와줄 때를 골랐어요.', 39, cy - size * 1.4, 56, size, { color: INK, bold: true, lh: 1.4 });
 }
@@ -113,9 +113,9 @@ function classSorry(s, t) {
     put(s, 'person', 84, y - 5.8, 12, '#5b8def'); put(s, 'person2', 94, y - 5.8, 12, '#f2b33a');
     return;
   }
-  const end = head(s, t, '사과에도\n순서가 있어요', { size: s.pick(0, 10.4, 11.6) });
-  const top = end + s.pick(0, 5, 10), h = (H - top) / 3, name = s.pick(0, 4.6, 5.4), body = s.pick(0, 4, 4.8);
-  put(s, 'person', 74, end - 6, 18, '#5b8def'); put(s, 'person2', 88, end - 6, 18, '#f2b33a');
+  const end = head(s, t, '사과에도\n순서가 있어요', { size: s.pick(0, H < 115 ? 9.4 : 10.4, 11.6) });
+  const low = H < 115, top = end + s.pick(0, low ? 4 : 5, 10), h = (H - top) / 3, name = s.pick(0, low ? 4.3 : 4.6, 5.4), body = s.pick(0, low ? 3.6 : 4, 4.8), kid = s.pick(0, 18, 16);
+  put(s, 'person', s.pick(0, 74, 77), end - 6, kid, '#5b8def'); put(s, 'person2', s.pick(0, 88, 90), end - 6, kid, '#f2b33a');
   SORRY.forEach(([title, say, color], i) => {
     const x = 6 + i * 7, y = top + h * i, d = s.pick(0, 13, 16), tall = name * 1.3 + 0.8 + body * 2.8;
     s.rect(x, y, 101 - x, h + (i === 2 ? 1 : 0.2), color);
@@ -164,7 +164,7 @@ function classPromise(s, t) {
 }
 
 // ================================================================ 지구 지키기 (5학년 과학)
-const GREEN = '#128a3e', SKY = '#4dabf7', GRASS = '#93d37d', DEEP = '#0f6b35';
+const GREEN = '#0f8038', SKY = '#4dabf7', GRASS = '#93d37d', DEEP = '#0f6b35';
 
 // 큰 숫자: 얼마나 더워졌을까 (밤하늘에 뜬 지구)
 function earthHot(s) {
@@ -173,7 +173,7 @@ function earthHot(s) {
   // 글의 아래 끝을 먼저 재고, 그 아래로 지구가 떠오르게 한다(가로 화면은 오른쪽에)
   const x = s.pick(6.8, 8), title = wide ? '지구의 온도가\n이만큼 올랐어요' : '지구의 온도가 올랐어요', size = s.pick(5.6, 8, 9), big = s.pick(17, 27, 30), body = s.pick(3, 4, 4.8);
   const ty = s.pick(5.6, 8, 14) + title.split('\n').length * size * 1.16 + s.pick(0.4, 1, 4), by = ty + big * 1.08 + s.pick(1, 1, 3), sy = by + body * 2.84 + 1.4, low = sy + s.pick(2.6, 3, 3.5) * 1.3 + s.pick(0, 2, 8);
-  const d = wide ? Math.min(H * 1.02, 60) : Math.min(100, (H - low) / 0.66), cx = wide ? 81 : 50, cy = wide ? H * 0.56 : low + d * 0.66;
+  const d = wide ? Math.min(H * 1.02, 60) : Math.min(100, (H - low) / 0.66), cx = wide ? (H > 60 ? 87 : 83) : 50, cy = wide ? H * 0.56 : low + d * 0.66;
   s.dot(cx, cy, d * 1.32, '#f0624d', { op: 26 });
   s.dot(cx, cy, d * 1.15, '#ff9c5a', { op: 42 });
   put(s, 'earth', cx, cy, d, '#2f80ed');
@@ -194,13 +194,14 @@ function earthWhy(s, t) {
   drop(s, 'plant', 'ring');
   const swell = (H - ground) * 1.3 + 4;
   put(s, 'hill', 50, ground - 3 + swell / 2, 190, GRASS, { h: swell });
+  if (!wide) put(s, 'hill', 10, ground + 1 + swell / 2, 130, GRASS, { h: swell }); // 왼쪽 글이 언덕 가장자리에 걸리지 않게
   if (wide) put(s, 'plant', 5, H - 6, 21, '#3aa655', { rot: -14 });
   s.tile(s.pick(20, 5), air, s.pick(75, 90), bh, '#ffd98a', bh / 2, { op: 88 });
-  mid(s, '공기 속 온실가스', s.pick(41, 35), air + bh / 2, 40, s.pick(3, 3.7, 4.4), { bold: true });
+  mid(s, '공기 속 온실가스', s.pick(41, 35, 46), air + bh / 2, 40, s.pick(3, 3.7, 4.4), { bold: true });
   const cols = s.pick([27, 53, 79], [19, 50, 81]), mouth = air + bh, room = ground - mouth;
   // 햇빛은 층을 지나 내려오고, 열은 올라가다가 다시 돌아온다
-  const aw = wide ? 6.4 : Math.min(Math.max(9, room * 0.3), 13), arrow = (cx, from, to, color, rot) => { const L = Math.min(Math.abs(to - from), aw * 2.9); s.shape('arrow', cx - L / 2, (from + to) / 2 - aw / 2, L, aw, color, { rot }); };
-  arrow(cols[0], air - 1, ground + room * 0.04, '#f5a623', 90);
+  const aw = wide ? 6.4 : Math.min(Math.max(9, room * 0.3), 13), arrow = (cx, from, to, color, rot, high) => { const L = Math.min(Math.abs(to - from), aw * 2.9); s.shape('arrow', cx - L / 2, (high ? from + L / 2 : (from + to) / 2) - aw / 2, L, aw, color, { rot }); };
+  arrow(cols[0], air - 1, ground + room * 0.04, '#f5a623', 90, true);
   arrow(cols[1], mouth + room * 0.08, ground + room * 0.04, CORAL, -90);
   arrow(cols[2] - aw * 0.56, mouth + room * 0.08, ground - room * 0.12, CORAL, -90);
   arrow(cols[2] + aw * 0.56, mouth + room * 0.16, ground + room * 0.04, '#e8443a', 90);
@@ -236,7 +237,7 @@ function earthWaste(s, t) {
 }
 
 // 표: 헷갈리는 것 가려 버리기
-const SORTS = [['버릴 것', '버리는 곳', '버리기 전에'], ['투명 페트병', '투명 페트병 칸', '비우고 라벨을 떼요'], ['우유갑', '종이팩 칸', '헹구고 펼쳐 말려요'], ['택배 상자', '종이 칸', '테이프를 떼고 접어요'], ['영수증', '종량제 봉투', '재활용이 안 돼요']];
+const SORTS = [['버릴 것', '버리는 곳', '기억할 점'], ['투명 페트병', '투명 페트병 칸', '비우고 라벨을 떼요'], ['우유갑', '종이팩 칸', '헹구고 펼쳐 말려요'], ['택배 상자', '종이 칸', '테이프를 떼고 접어요'], ['영수증', '종량제 봉투', '재활용이 안 돼요']];
 function earthSort(s, t) {
   const { H } = s, wide = s.mode === 'wide';
   const end = head(s, t, wide ? '이건 어디에 버려야 할까요?' : '이건 어디에\n버려야 할까요?', { size: s.pick(6.6, 10, 11.4) });
@@ -285,7 +286,7 @@ function earthDay(s, t) {
 const TEAMS = [['1모둠', '이면지 모으기'], ['2모둠', '비닐 덜 쓰기'], ['3모둠', '물병 챙겨 오기'], ['4모둠', '분리배출 돕기']];
 function earthPlan(s, t) {
   const { H } = s, wide = s.mode === 'wide', x = s.pick(6.8, 8);
-  const end = head(s, t, '다음 주에는\n80개로 줄여요', { size: s.pick(7.4, 10.4, 11.8), hit: '80개' });
+  const end = head(s, t, '다음 주에는\n80개로 줄여요', { size: s.pick(7.4, 10.4, 11.8), hit: '80개', tone: GREEN });
   const bh = s.pick(6, 7.4, 9), top = end + s.pick(4, 4, 8), full = s.pick(38, 84), size = s.pick(3, 3.9, 4.6);
   [['이번 주', '110개', 1, '#c3d6bb', INK], ['다음 주', '80개', 80 / 110, GREEN, WHITE]].forEach(([when, many, part, color, ink], i) => {
     const y = top + i * (bh + s.pick(1.6, 1.8, 2.4));
@@ -315,7 +316,7 @@ function earthPlan(s, t) {
 const LEAVES = [['이면지 쓰기', 0, -9], ['손수건 쓰기', -12.6, 0], ['급식 다 먹기', 12.6, 0], ['가까운 곳은 걷기', 0, 9]];
 function earthTree(s, t) {
   const { H } = s, wide = s.mode === 'wide';
-  const end = head(s, t, wide ? '내가 지킬\n한 가지를\n골라요' : '내가 지킬\n한 가지를 골라요', { size: s.pick(8, 11, 12.2), hit: '한 가지' });
+  const end = head(s, t, wide ? '내가 지킬\n한 가지를\n골라요' : '내가 지킬\n한 가지를 골라요', { size: s.pick(8, 11, 12.2), hit: '한 가지', tone: GREEN });
   const low = s.text(wide ? '잎에 이름을 적고\n나무에 붙여요.' : '잎에 이름을 적고 나무에 붙여요.', s.pick(6.8, 8), end + s.pick(1.8, 2.2, 3.4), s.pick(34, 86), s.pick(3.2, 4.1, 5), { color: INK, lh: 1.4 });
   if (!wide) drop(s, 'ring');
   const g = stage(s, wide ? [40, 0, 60, H] : [2, low + 1, 96, H - low - 1], 62, 57, 0.5, 1);
@@ -337,11 +338,11 @@ const BLUE = '#1c64f2', RED = '#e8443a', CREAM = '#fff8ea', MEADOW = '#63b85f';
 const SPOTS = [['향교', 17, 13, RED], ['은행나무길', 43, 11, '#f5a524'], ['솔내천', 20, 33, BLUE], ['솔내장', 47, 31, '#8e4ec6']];
 function townMap(s, t) {
   const { H } = s, wide = s.mode === 'wide';
-  const end = head(s, t, wide ? '우리 고장 하면\n어디가\n떠오르나요?' : '우리 고장 하면\n어디가 떠오르나요?', { size: s.pick(7.4, 10.2, 11.6), hit: '우리 고장' });
+  const end = head(s, t, wide ? '우리 고장 하면\n어디가\n떠오르나요?' : '우리 고장 하면\n어디가 떠오르나요?', { size: s.pick(7, 10.2, 11.6), hit: '우리 고장' });
   drop(s, 'spark');
   const low = s.text(wide ? '솔내에 사는 우리가\n먼저 꼽은 네 곳이에요.' : '솔내에 사는 우리가 꼽은 네 곳이에요.', s.pick(6.8, 8), end + s.pick(1.8, 2.4, 3.4), s.pick(36, 86), s.pick(3.1, 4, 4.8), { color: INK, lh: 1.4 });
   if (wide) { put(s, 'person', 62, H - 5.4, 14, '#f08a3c'); put(s, 'person2', 77, H - 5.4, 14, '#d9739a'); } else drop(s, 'ring');
-  const g = stage(s, wide ? [44, 2, 55, H - 13] : [2, low + 2, 96, H - low - s.pick(0, 6, 20)], 64, 48, 0.5, 0.5);
+  const g = stage(s, wide ? [46, 2, 53, H - 13] : [2, low + 2, 96, H - low - s.pick(0, 6, 20)], 64, 48, 0.5, 0.5);
   g.put('map', 32, 24, 64, '#7fc77d', { h: 49 });
   [[32, 30, 5], [57, 21, 5.4], [8, 25, 5]].forEach(([x, y, w]) => g.put('tree', x, y, w, LEAF));
   SPOTS.forEach(([name, x, y, color]) => {
@@ -381,8 +382,9 @@ function townMarket(s, t) {
     s.tile(x, y, w, h, WHITE, 1.2, { rot, line: 0.2, lc: '#e6dcc4' });
     const m = w * 0.045;
     s.tile(x + m, y + m, w - m * 2, h - m * 2 - h * 0.1, color, 0.8, { rot });
-    s.art('tb:camera', x + w / 2 - w * 0.08, y + h * 0.3, w * 0.16, '#5b78ad', { rot });
-    mid(s, text, x + w / 2, y + h * 0.62, w * 0.86, s.pick(2.8, 3.6, 4.2), { color: '#33507f', rot });
+    const cam = Math.min(w * 0.16, h * 0.24);
+    s.art('tb:camera', x + w / 2 - cam / 2, y + h * 0.29, cam, '#5b78ad', { rot });
+    mid(s, text, x + w / 2, y + h * 0.63, w * 0.86, s.pick(2.8, 3.6, 4.2), { color: '#33507f', rot });
   };
   drop(s, 'spark');
   if (wide) {
@@ -432,9 +434,9 @@ function townRiver(s, t) {
       s.rect(x + 9 * k, wy - 1, 1.6 * k, wh * 0.7, '#8a5a2c');
       s.rect(x + 37 * k, wy - 0.4 * k, w - 37 * k + 1.2, wh + 2, MEADOW);
       s.rect(x - 0.1, wy - 2.2 * k, w + 1.2, 2.4 * k, '#f08a3c');
-      put(s, 'person2', x + 25 * k, wy - 2 * k - 4.2 * p, 9 * p, '#e8508a');
+      put(s, 'person2', x + s.pick(25, 25, 29) * k, wy - 2 * k - 4.2 * p, 9 * p, '#e8508a');
       put(s, 'tree', x + 43 * k, wy - 2 * k - 5.2 * p, 8.6 * p, LEAF);
-      s.art('fe:tropical-fish', x + 21 * k, wy + wh * 0.3, 5.6 * k);
+      s.art('fe:fish', x + 21 * k, wy + wh * 0.32, Math.min(5.6 * k, wh * 0.56));
     }
   });
 }

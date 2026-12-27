@@ -24,7 +24,7 @@ const risoCover = (a) => {
   const cell = s.pick(10.6, 11, 14);
   screen(s, 100 - cell * 2, s.pick(0, 0, 4), cell, 2, 2, wide ? BLUE : INK);
   s.text('동아리\n모집', 5, titleY, 92, size, { bold: true, color: INK, lh });
-  s.text('2027학년도 1학기\n3월 8일부터 12일까지 신청', wide ? 63 : 6, H - s.pick(4.6, 6, 9) - note, wide ? 33 : 88, small, { bold: true, color: INK, lh: 1.4 });
+  s.text('2027학년도 1학기\n3월 8일부터 12일까지 신청', wide ? 63 : 6, H - s.pick(4.6, 6, 9) - note, wide ? 36 : 88, small, { bold: true, color: INK, lh: 1.4 });
   return s.items;
 };
 
@@ -98,12 +98,12 @@ const PICKS = [['밖에서 차분하게', '별 관측반'], ['밖에서 떠들�
 const risoPick = (a) => {
   const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
   const x0 = wide ? 40 : 0, y0 = s.pick(0, flat ? 37 : 48, 74), cw = (100 - x0) / 2, ch = (H - y0) / 2, sm = s.pick(3, 3.4, 4.2), big = s.pick(5, 6.6, 8);
-  const from = s.pick(3.4, 4, 7), d = Math.min(cw * 0.72, ch - from - sm * 1.3 - big * 1.2 - 0.6);   // 도형은 글 아래에 남는 만큼
+  const from = s.pick(3.4, 4, 7), d = Math.min(cw * 0.72, ch - from - sm * 1.3 - big * 1.2 - s.pick(0.6, 1.8, 2.4));   // 도형은 글 아래에 남는 만큼
   s.rect(x0, y0 - 1, 101 - x0, ch + 1, SUN);
   s.rect(x0 + cw, y0 - 1, cw + 1, H - y0 + 2, PINK, OVER);
   const at = (i, over = 0) => [x0 + cw * (i % 2 + 1) - d * (1 - over), y0 + ch * ((i >> 1) + 1) - d * (1 - over)];
   { const [x, y] = at(0, 0.14); s.dot(x + d / 2, y + d / 2, d, BLUE, { op: 86 }); }
-  { const [x, y] = at(1); s.shape('quarter', x, y, d, d, BLUE, { op: 80, rot: -90 }); }
+  { const [x, y] = at(1, 0.022); s.shape('quarter', x, y, d, d, BLUE, { op: 80, rot: -90 }); }
   { const [x, y] = at(2); screen(s, x, y, d / 2, 2, 2, INK); }
   { const [x, y] = at(3, 0.04); s.shape('tri', x, y, d, d, BLUE, { op: 86 }); }
   PICKS.forEach(([how, club], i) => {
@@ -180,15 +180,15 @@ const risoSteps = (a) => {
   return s.items;
 };
 
-const FORM = [['이름', '4학년 2반'], ['1순위', '별 관측반'], ['까닭', '달을 크게 보고 싶어요'], ['2순위', '텃밭 요리반'], ['까닭', '직접 길러 먹고 싶어요']];
+const FORM = [['이름', '4학년 2반 하늘'], ['1순위', '별 관측반'], ['까닭', '달을 크게 보고 싶어요'], ['2순위', '텃밭 요리반'], ['까닭', '직접 길러 먹고 싶어요']];
 const risoForm = (a) => {
   const s = sheet(a), { H } = s, wide = s.mode === 'wide', flat = H < 115;
   // 신청서 뒤로 노랑과 분홍 종이가 조금씩 어긋나 있다.
   const [x, y, w, h] = wide ? [42, 6, 51, H - 13] : [8, s.pick(0, flat ? 39 : 50, 72), 82, H - s.pick(0, flat ? 47 : 60, 88)], o = s.pick(3, 3.4, 4);
+  screen(s, 100 - s.pick(8, 14, 18), s.pick(-2, 4, 8), s.pick(8, 11, 14), 1, 2, SUN);
   s.rect(x + o, y + o, w, h, SUN);
   s.rect(x - o, y + o * 1.7, w, h, PINK, { op: 86 });
   s.rect(x, y, w, h, PAPER);
-  screen(s, 100 - s.pick(8, 14, 18), s.pick(-2, 4, 8), s.pick(8, 11, 14), 1, 2, SUN);
   const size = s.pick(3, flat ? 3.9 : 4.3, 4.8), pad = s.pick(3, 4, 5), lab = size * 1.35;
   const y1 = s.text('동아리 신청서', x + pad, y + pad * 0.8, w - pad * 2, lab, { bold: true, color: INK, align: 'c' }) + pad * 0.5;
   const looks = {};
@@ -218,9 +218,9 @@ const risoAsks = (a) => {
   s.text('자주\n묻는 것', 6, s.pick(6, 6, 10), s.pick(40, 48, 70), s.pick(11.4, H < 115 ? 11.8 : 13.4, 17), { bold: true, color: INK, lh: 1.08 });
   const tip = s.pick(3, 3.4, 4.2);
   s.text('더 궁금하면\n담임 선생님께', bx, by + bw * 0.33 - tip * 1.35, bw, tip, { bold: true, color: PAPER, align: 'c', lh: 1.35 });
-  const q = s.pick(4.2, H < 115 ? 4.7 : 5.2, 5.8), b = s.pick(3, H < 115 ? 3.4 : 3.5, 4.2), x = wide ? 57 : 6, w = wide ? 38 : 88;
+  const q = s.pick(3.4, H < 115 ? 4.7 : 5.2, 5.8), b = s.pick(3, H < 115 ? 3.4 : 3.5, 4.2), x = wide ? 54 : 6, w = wide ? 43 : 88;
   const y0 = s.pick(5.5, H < 115 ? 45 : 47.5, 84), foot = s.pick(5.5, 5, 8), gap = s.pick(2.6, 2.2, 2.4);
-  const lines = (H - y0 - foot - gap * 3) / 4 > q * 1.25 + b * 1.4 * 2 ? 2 : 1, tall = q * 1.25 + b * 1.4 * lines;
+  const lines = !wide && (H - y0 - foot - gap * 3) / 4 > q * 1.25 + b * 1.4 * 2 ? 2 : 1, tall = q * 1.25 + b * 1.4 * lines;
   const step = (H - y0 - foot - tall) / 3;
   ASKS.forEach(([ask, ...answer], i) => {
     const next = s.text(ask, x, y0 + step * i, w, q, { bold: true, color: INK, lh: 1.25 });
@@ -257,7 +257,7 @@ const settle = (H, from, to) => {
 /** 타일 깔기: [열, 행, 칸 수, 바탕, 그림, 색, 방향]. 그림: q 사분원 · h 반원 · o 동그라미 · x 색면만 */
 const tiles = (s, x0, y0, t, list) => list.forEach(([c, r, n, base, kind, color, turn]) => {
   const line = (v) => Math.round(v * 5) / 5, x = line(x0 + c * t), w = line(x0 + (c + n) * t) - x, { y, h } = settle(s.H, y0 + r * t, y0 + (r + n) * t);
-  if (base) s.rect(x, y, w, h, base);
+  if (base) s.rect(x, y, w, h + 0.2, base);   // 아래 칸과 맞닿는 곳에 실금이 비치지 않게 조금 내민다
   if (kind === 'q') quarter(s, x, y, w, color, turn);
   if (kind === 'h') half(s, x, y, w, color, turn);
   if (kind === 'o') s.dot(x + w / 2, y + w / 2, w * (turn || 1), color);
@@ -311,14 +311,14 @@ const blockProgram = (a) => {
     s.rect(l, -1, m - l, t * up + 2, ROSE); s.rect(m, -1, 101 - m, t * up + 2, NAVY);
   }
   tiles(s, x, t * up, t, list);
-  if (wide) title(s, '오늘의 순서', 6, (t * 1.5 - 8.6) / 2 + 0.6, w, 8.6, NAVY);
-  else { const size = Math.min(w / 4.6, t * 0.6, 12); title(s, '오늘의 순서', 6, (t - size) / 2, w, size, NAVY); }
+  if (wide) title(s, '공연 순서', 6, (t * 1.5 - 8.6) / 2 + 0.6, w, 8.6, NAVY);
+  else { const size = Math.min(w / 4.6, t * 0.6, 12); title(s, '공연 순서', 6, (t - size) / 2, w, size, NAVY); }
   ACTS.forEach(([time, name, who], i) => {
     const y = t * (i + 1 + up);
     s.rule(6, y, x - 6, NAVY, 0.2);
     if (s.mode === 'wide') {
       const top = y + (t - 8) / 2 - 0.5;
-      s.text(time, 6, top - 0.3, 12, 5.4, { font: HEAVY, color: GREEN, lh: 1 });
+      s.text(time, 6, top + 0.2, 12, 5.4, { font: HEAVY, color: GREEN, lh: 1 });
       s.text(name, 19, top, w - 13, 3.7, { bold: true, color: NAVY, lh: 1.25 });
       s.text(who, 19, top + 4.6, w - 13, 2.7, { color: NAVY });
     } else {
@@ -340,10 +340,10 @@ const blockPractice = (a) => {
     const t = 18.8, w = t * 2, y = H - t;
     s.rect(-1, -1, w + 1, y + 1, RED);
     tiles(s, 0, y, t, [[0, 0, 1, NAVY, 'q', ROSE, 0], [1, 0, 1, SAND, 'h', GREEN, 'r']]);
-    title(s, '60번', 5, (y - 11.4 - 17) / 2, w, 17, SAND);
+    title(s, '60번', 5, (y - 11.4 - 15.4) / 2, w, 15.4, SAND);
     s.rect(-1, y - 11.4, w + 1, 11.6, NAVY);
     s.text(about, 5, y - 10, w - 6, 3.1, { bold: true, color: SAND, lh: 1.4 });
-    title(s, top, w + 5, 5.4, 95 - w, Math.min(4.8, (92 - w) / 12), NAVY);
+    title(s, top, w + 5, 5.4, 95 - w, Math.min(4.8, (88.6 - w) / 12), NAVY);
     s.chart(w + 3, 13, 95 - w, H - 16, chart);
     return s.items;
   }
@@ -402,8 +402,8 @@ const blockLight = (a) => {
     return s.items;
   }
   const long = s.mode === 'tall', d = s.pick(0, flat ? 28 : 38, 42), cx = 28, top = s.pick(0, flat ? 49 : 65, 76), lamp = H - s.pick(0, 15, 20), mid = top + (lamp - top) * (H < 130 ? 0.5 : 0.6), gap = d * (lamp - mid) / (lamp - top), tx = 56;
+  s.shape('tri', cx - d / 2, top - 1.6, d, lamp - top + 1.6, ROSE, { rot: 180 });   // 빛의 윗변은 천 뒤로 조금 숨긴다
   s.rect(-1, -1, 102, top + 1, NAVY);
-  s.shape('tri', cx - d / 2, top, d, lamp - top, ROSE, { rot: 180 });
   s.rect(4, mid - 1.2, cx - gap / 2 - 4, 2.4, RED); s.rect(cx + gap / 2, mid - 1.2, 52 - cx - gap / 2, 2.4, RED);
   s.rect(cx - 7, lamp - 0.6, 14, 1.8, NAVY); half(s, cx - 7, lamp + 1.1, 14, GREEN, 't'); s.rect(cx - 4, lamp + 5, 8, H - lamp, GREEN);
   s.dot(cx, top - d / 2 - 3, d, SAND);
