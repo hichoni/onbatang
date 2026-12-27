@@ -61,3 +61,9 @@ test('chart items survive the editor sanitizer and the stored record, and only c
   assert.deepEqual([back.kind, back.palette, back.vals, back.color, back.labels.length], ['donut', 'cool', false, '#112233', 4]);
   assert.doesNotThrow(() => validatePageInput({ items: [item] }));
 });
+
+test('글자 크게(big): 켠 것만 저장하고, 모르는 값은 버린다', () => {
+  const base = { kind: 'bar', labels: ['가', '나'], series: [{ name: '수', values: [1, 2] }] };
+  assert.equal(cleanChart({ ...base, big: true }).big, true);
+  for (const big of [false, 'yes', 1, undefined]) assert.equal('big' in cleanChart({ ...base, big }), false);
+});

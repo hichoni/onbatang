@@ -69,7 +69,7 @@ test('every template the app ships, in every page shape: the title lands in one 
   const { SHARED_LAYOUTS } = await import('../app/layouts.js');
   const mine = [text('가을 소풍 안내', { size: 11 })];
   // 큰 숫자나 식이 주인공인 쪽, 제목이 둘인 쪽, 제목을 세로로 쓴 쪽에는 옮기지 않는다
-  const studio = ['studio-bento-numbers', 'studio-bento-review', 'studio-ink-poem', 'studio-ink-words', 'studio-pixel-quiz'];
+  const studio = ['studio-bento-budget', 'studio-bento-numbers', 'studio-bento-review', 'studio-ink-poem', 'studio-ink-words', 'studio-news-care', 'studio-pixel-quiz'];
   for (const [aspect, unsure] of [[16 / 9, []], [4 / 3, []], [1, ['occasion-training-change']], [9 / 16, ['occasion-training-change', 'studio-stage-cover']]]) {
     configure({ layouts: SHARED_LAYOUTS, aspect });
     const skipped = [], merged = [];

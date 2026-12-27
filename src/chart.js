@@ -24,7 +24,7 @@ const value = (v) => {
 };
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
-/** 차트 내용 정리: { kind, title?, unit?, labels[1~12], series[1~3]{ name, values[] }, palette, vals?(값 보이기 끔이면 false), color? }. 쓸 수 없으면 null. */
+/** 차트 내용 정리: { kind, title?, unit?, labels[1~12], series[1~3]{ name, values[] }, palette, vals?(값 보이기 끔이면 false), big?(글자 크게), color? }. 쓸 수 없으면 null. */
 export function cleanChart(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const kind = CHART_KINDS.some(([id]) => id === r.kind) ? r.kind : 'bar';
@@ -38,6 +38,7 @@ export function cleanChart(raw) {
   if (title) out.title = title;
   if (unit) out.unit = unit;
   if (r.vals === false) out.vals = false;
+  if (r.big === true) out.big = true;
   if (hex(r.color) && hex(r.color) !== TEXT) out.color = hex(r.color);
   return out;
 }
@@ -104,7 +105,7 @@ export function chartView(item) {
   const colors = CHART_PALETTES[c.palette], round = c.kind === 'pie' || c.kind === 'donut';
   // 바깥 상자(.fi-chart)는 크기를 재는 그릇(container-type: size)이고, 글자 크기(cqmin)는 그 안의 .fc-in 에서 잰다.
   const inner = el('div', { class: 'fc-in' });
-  const node = el('div', { class: `fi fi-chart fc-${c.kind}`, role: 'img', 'aria-label': chartSummary(c) }, inner);
+  const node = el('div', { class: `fi fi-chart fc-${c.kind}${c.big ? ' fc-big' : ''}`, role: 'img', 'aria-label': chartSummary(c) }, inner);
   node.style.color = c.color || TEXT;
   if (c.title) inner.append(el('div', { class: 'fc-title', text: c.title }));
   inner.append(round ? roundBody(c, colors) : axisBody(c, colors));
@@ -115,8 +116,16 @@ function legendView(rows, extra = '') {
   return el('div', { class: `fc-legend${extra}` }, ...rows.map(([name, color, note]) => el('span', { class: 'fc-key' },
     at(el('i', { 'aria-hidden': 'true' }), { background: color }), el('span', { text: name }), note ? el('b', { text: note }) : null)));
 }
+/** 꺾은선의 값 글이 선에 걸리지 않게 비켜 놓을 쪽: 오른쪽으로 올라가면 왼쪽, 내려오는 길이면 오른쪽, 골짜기면 아래. */
+const lean = (values, i) => {
+  const before = values[i - 1] > values[i], after = values[i + 1] > values[i];
+  return before && after ? ' fc-low' : after ? ' fc-left' : before ? ' fc-right' : '';
+};
 function axisBody(c, colors) {
-  const flat = c.series.flatMap((s) => s.values), scale = chartScale(flat), span = scale.hi - scale.lo;
+  const flat = c.series.flatMap((s) => s.values), most = Math.max(...flat);
+  // 글자 크게: 값이 막대마다 적혀 있으면 눈금 글과 눈금 줄을 빼고, 그 자리를 막대와 큰 글자에 준다(음수가 있으면 눈금을 남긴다)
+  const bare = !!c.big && c.vals !== false && most > 0 && Math.min(...flat) >= 0;
+  const scale = bare ? { lo: 0, hi: most, ticks: [0] } : chartScale(flat), span = scale.hi - scale.lo;
   const pos = (v) => ((v - scale.lo) / span) * 100;          // 0(아래 · 왼쪽) ~ 100(위 · 오른쪽)
   const across = c.kind === 'hbar', n = c.labels.length, m = c.series.length, unit = c.unit || '';
   const plot = el('div', { class: 'fc-plot' }), pic = svg('svg', { class: 'fc-svg', viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
@@ -133,7 +142,7 @@ function axisBody(c, colors) {
       pic.append(svg('polyline', { class: 'fc-line', points: pts.map((p) => p.join(',')).join(' '), stroke: colors[k % colors.length] }));
       pts.forEach(([x, y], i) => {
         plot.append(at(el('i', { class: 'fc-dot' }), { left: `${x}%`, top: `${y}%`, background: colors[k % colors.length] }));
-        if (c.vals !== false) values.append(at(el('span', { class: 'fc-val fc-val-up', text: `${chartNumber(s.values[i])}${unit}` }), { left: `${x}%`, top: `${y}%` }));
+        if (c.vals !== false) values.append(at(el('span', { class: `fc-val fc-val-up${c.big ? lean(s.values, i) : ''}`, text: `${chartNumber(s.values[i])}${unit}` }), { left: `${x}%`, top: `${y}%` }));
       });
     });
   } else {
@@ -150,12 +159,14 @@ function axisBody(c, colors) {
     }));
   }
   plot.prepend(pic); plot.append(values);
+  if (bare) at(plot, across ? { marginRight: `${(Math.max(...flat.map((v) => chartNumber(v).length)) * 0.56 + unit.length * 0.9 + 0.4) * 0.9}em` } : { marginTop: '1.25em' });
   // 눈금 글(값 축) · 항목 글
   const ticks = el('div', { class: 'fc-ticks' }, ...scale.ticks.map((t) => at(el('span', { text: chartNumber(t) }), across ? { left: `${pos(t)}%` } : { top: `${100 - pos(t)}%` })));
   const widest = Math.max(...scale.ticks.map((t) => chartNumber(t).length));
   if (!across) ticks.style.width = `${widest * 0.62 + 0.4}em`;
   const names = el('div', { class: 'fc-names' }, ...c.labels.map((l) => el('span', { text: l })));
   if (across) names.style.width = `${Math.min(8, Math.max(...c.labels.map((l) => l.length))) * 1.05 + 0.4}em`;
+  if (bare) return el('div', { class: `fc-body fc-bare ${across ? 'fc-across' : 'fc-up'}${n * m > 6 ? ' fc-many' : ''}` }, across ? names : plot, across ? plot : names);
   return el('div', { class: `fc-body ${across ? 'fc-across' : 'fc-up'}` }, across ? names : ticks, plot, el('span', { class: 'fc-corner' }), across ? ticks : names);
 }
 function roundBody(c, colors) {

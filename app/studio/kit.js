@@ -56,7 +56,7 @@ export function sheet(a) {
     /** 선 아이콘 · 컬러 그림 · 픽셀 그림: art('tb:rocket', 왼쪽, 위, 너비, 색). 높이는 그림의 비율(사람 그림 pp 는 1.2배) */
     art(id, x, y, w, color, more = {}) { const h = w * (id.startsWith('pp:') ? 1.2024 : 1); items.push({ t: 'art', art: id, x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), ...(color ? { color } : {}), ...more }); return s; },
     /** 차트: { kind:'bar'|'hbar'|'line'|'pie'|'donut', labels, series:[{name, values}], palette:'basic'|'warm'|'cool'|'mono', unit, title, vals, color(글자색) } */
-    chart(x, y, w, h, data) { items.push({ t: 'chart', x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), ...data }); return s; },
+    chart(x, y, w, h, data) { items.push({ t: 'chart', x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), big: true, ...data }); return s; },
     /** 표: lines 는 [[칸, 칸], …], o: cols(칸 너비 비) · size(글자) · color · lc(선 색) · line(선 굵기) · hr(첫 줄 제목) · hbg(제목 바탕) · looks({'줄:칸': {bg, color, bold}}) */
     table(lines, x, y, w, h, { cols = lines[0].map(() => 1), size = 3, looks = {}, ...more } = {}) {
       items.push({ t: 'table', x: r1(x + w / 2), y: pct(y + h / 2), w: r1(w), h: pct(h), size, cols, rows: lines.map(() => 1), cells: lines.flatMap((line, r) => line.map((text, c) => ({ ...(text ? { text } : {}), ...(looks[`${r}:${c}`] || {}) }))), line: 0.12, ...more });

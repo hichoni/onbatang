@@ -1003,10 +1003,22 @@
 /* 차트 조각(chart.js): 상자 안에서 제목 · 그림 · 범례. 글자는 상자의 짧은 변을 따른다(container-type: size → cqmin). */
 .fi-chart { container-type: size; overflow: hidden; }
 .fc-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 2cqmin; padding: 3cqmin 3.4cqmin 2.4cqmin; box-sizing: border-box; font-size: min(3.4cqw, 7cqh); line-height: 1.2; font-weight: 600; }
+.fc-big .fc-in { font-size: min(5.4cqw, 9.6cqh); }
+.fc-big .fc-names { font-size: .86em; }
+.fc-big .fc-val { font-size: .9em; }
+.fc-big .fc-val-up { transform: translate(-50%, calc(-100% - 1.4cqmin)); }
+.fc-big .fc-val-up.fc-left { transform: translate(-82%, calc(-100% - 1.4cqmin)); }
+.fc-big .fc-val-up.fc-right { transform: translate(-18%, calc(-100% - 1.4cqmin)); }
+.fc-big .fc-val-up.fc-low { transform: translate(-50%, 1.4cqmin); }
+.fc-big.fc-pie .fc-pie-val { font-size: 21px; }
+.fc-big .fc-up .fc-names span { white-space: normal; word-break: keep-all; line-height: 1.15; }
+.fc-big .fc-many .fc-val { font-size: .74em; }
 .fc-title { flex: none; text-align: center; font-weight: 800; font-size: 1.3em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-body { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1.4cqmin 1.8cqmin; }
 .fc-up { grid-template-columns: auto minmax(0, 1fr); }
 .fc-across { grid-template-columns: auto minmax(0, 1fr); }
+.fc-bare.fc-up { grid-template-columns: minmax(0, 1fr); }
+.fc-bare.fc-across { grid-template-rows: minmax(0, 1fr); }
 .fc-plot { position: relative; min-height: 0; }
 .fc-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .fc-grid { stroke: currentColor; stroke-opacity: .16; stroke-width: 1; vector-effect: non-scaling-stroke; }

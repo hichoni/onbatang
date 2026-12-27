@@ -139,8 +139,8 @@ test('틀: 기본 틀, 주제 테마, 행사와 연수, 단순한 짜임. 모든
   }
 });
 
-test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴). 기본 틀은 벌마다 정한 글꼴을 쓴다', () => {
-  const titleFonts = () => SHARED_LAYOUTS.filter((l) => !l.studio).flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
+test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴). 기본 틀 · 학교 문서 · 포스터는 정해 둔 글꼴을 쓴다', () => {
+  const titleFonts = () => SHARED_LAYOUTS.filter((l) => !l.studio && !l.paper && !l.poster).flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
   setTitleFont('');
   assert.equal(TITLE_FONT, '');
   assert.ok(titleFonts().every((f) => f === ''));
