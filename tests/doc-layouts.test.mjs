@@ -7,7 +7,9 @@ import { RATIOS, isPaper, ratioOf } from '../app/designs.js';
 import { copyRecords } from '../app/copy-link.js';
 
 test('school documents: A4, printable type sizes, everything inside the printable area, nothing dropped by the model', () => {
-  assert.equal(DOC_LAYOUTS.length, 8);
+  assert.equal(DOC_LAYOUTS.length, 23);
+  assert.equal(new Set(DOC_LAYOUTS.map((l) => l.id)).size, 23);
+  assert.deepEqual([...new Set(DOC_LAYOUTS.map((l) => l.group))], ['학교 문서 · 통신문과 안내문', '학교 문서 · 학습지', '학교 문서 · 서식']);
   for (const l of DOC_LAYOUTS) {
     const { aspect } = ratioOf(l.ratio), W = l.ratio === '210:297' ? 210 : 297, H = W / aspect;
     assert.ok(isPaper(aspect), l.id);

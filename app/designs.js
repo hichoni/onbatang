@@ -32,7 +32,7 @@ export const RATIOS = [
   // A4: 정수 비율(mm)로 적는다. 0.173.0 이하도 이 비율의 자료를 그대로 연다(이름만 "원본 비율").
   { id: '210:297', name: 'A4 세로', desc: '가정통신문처럼', aspect: 210 / 297 },
   { id: '297:210', name: 'A4 가로', desc: '표 · 계획서처럼', aspect: 297 / 210 },
-  // 현수막과 배너: 정수 비율(cm). 0.176.0 이하는 4:1 보다 긴 장을 조금 줄여서 그린다.
+  // 현수막과 배너: 정수 비율(cm). 0.176.0 이하는 4:1 보다 긴 자료를 열지 못한다(새 판에서 열라고 알린다).
   { id: '500:90', name: '현수막', desc: '500 × 90cm, 건물과 교문', aspect: 500 / 90, banner: true },
   { id: '300:90', name: '짧은 현수막', desc: '300 × 90cm, 무대와 교실', aspect: 300 / 90, banner: true },
   { id: '60:180', name: '세로 배너', desc: '60 × 180cm, 세워 두는 배너', aspect: 60 / 180, banner: true },
@@ -73,8 +73,10 @@ export const DEFAULT_VIDEO = 'fhd';
 export function exportSize(sizeId, aspect) {
   const size = exportSizesFor(aspect).find((x) => x.id === sizeId) || EXPORT_SIZES.find((x) => x.id === DEFAULT_EXPORT);
   const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  const width = a >= 1 ? size.edge : Math.round(size.edge * a);
-  const height = a >= 1 ? Math.round(size.edge / a) : size.edge;
+  // 현수막용은 아이폰이 그릴 수 있는 넓이(4096 × 4096)를 넘지 않게 긴 쪽을 줄인다: 500×90 은 9600, 300×90 은 7400, 60×180 은 7000
+  const edge = size.banner ? Math.min(size.edge, Math.floor(4096 * Math.sqrt(Math.max(a, 1 / a)) / 100) * 100) : size.edge;
+  const width = a >= 1 ? edge : Math.round(edge * a);
+  const height = a >= 1 ? Math.round(edge / a) : edge;
   return { id: size.id, width, height };
 }
 
