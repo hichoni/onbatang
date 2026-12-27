@@ -44,7 +44,8 @@ async function setup(t,{sync=false}={}){
  page.on('pageerror',error=>errors.push(error.name));await page.goto(origin+'/editor-import-test.html');await page.waitForFunction(()=>window.ready===true);
  return {page,errors,external};
 }
-async function stopTour(page){await page.evaluate(async()=>{(await import('/app/tour.js')).stopTour();});}
+// 첫 안내는 편집기가 다 그려진 뒤에 뜬다. 뜨기 전에 끄면 나중에 떠서 도구 칸을 바꾸므로 먼저 기다린다.
+async function stopTour(page){await page.locator('.onba-tour').waitFor({timeout:15000}).catch(()=>{});await page.evaluate(async()=>{(await import('/app/tour.js')).stopTour();});}
 const importButton=page=>page.locator('[data-document-import]');
 const choosePpt=page=>page.locator('[data-upload-tab="ppt"]').click();
 
@@ -54,6 +55,7 @@ test('new blank editor is durably saved before import, restores upload on reject
  assert.equal(await page.locator('.fe-quick').filter({hasText:'내 자료'}).count(),1);
  await page.locator('.fe-tab[data-tab="upload"]').click();
  // 편집기 안의 도구 칸은 한 줄 설명 없이 이름과 칸만 보인다(개편 2026-11-02). PPT 가져오기가 있으면 '내 자료'에 PPT 칸이 있다.
+ await page.locator('[data-upload-tabs] [role=tab]').first().waitFor();
  assert.deepEqual(await page.locator('[data-upload-tabs] [role=tab]').allTextContents(),['사진','PPT','영상','웹사이트']);
  await choosePpt(page);
  assert.equal(await importButton(page).textContent(),'내 PPT 올리기');
