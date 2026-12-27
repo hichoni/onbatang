@@ -59,7 +59,7 @@ test('a template without words to replace is left alone', () => {
 
 test('the editor moves the title when a template replaces a decorated page, and says so', () => {
   const editor = readFileSync(new URL('../src/editor.js', import.meta.url), 'utf8');
-  assert.match(editor, /const carried = carryTitle\(items\(\), layoutItems\(id\)\);\n    card\.items = \[\.\.\.photos, \.\.\.carried\.items\]/);
+  assert.match(editor, /const carried = carryTitle\(items\(\), layoutItems\(id\)\);[\s\S]{0,700}?card\.items = \[\.\.\.photos, \.\.\.carried\.items/);
   assert.match(editor, /carried\.title \? ' 쓴 제목은 옮겨 두었어요\.' : ''/);
   assert.match(editor, /carryTitle\(items\(\), layoutItems\(armed\)\)\.title \? '쓴 제목과 ' : ''/);
 });
@@ -69,8 +69,9 @@ test('every template the app ships, in every page shape: the title lands in one 
   const { SHARED_LAYOUTS } = await import('../app/layouts.js');
   const mine = [text('가을 소풍 안내', { size: 11 })];
   // 큰 숫자나 식이 주인공인 쪽, 제목이 둘인 쪽, 제목을 세로로 쓴 쪽에는 옮기지 않는다
-  const studio = ['studio-bento-budget', 'studio-bento-numbers', 'studio-bento-review', 'studio-ink-poem', 'studio-ink-words', 'studio-news-care', 'studio-pixel-quiz'];
-  for (const [aspect, unsure] of [[16 / 9, []], [4 / 3, []], [1, ['occasion-training-change']], [9 / 16, ['occasion-training-change', 'studio-stage-cover']]]) {
+  const studio = ['studio-bento-numbers', 'studio-bento-review', 'studio-ink-poem', 'studio-ink-words', 'studio-pixel-quiz'];
+  for (const [aspect, unsure] of [[16 / 9, ['studio-news-care']], [4 / 3, ['studio-news-care']],
+    [1, ['occasion-training-change', 'studio-dusk-minutes', 'studio-ink-write', 'studio-news-quiz']], [9 / 16, ['occasion-training-change', 'studio-stage-cover', 'studio-ink-write', 'studio-news-quiz']]]) {
     configure({ layouts: SHARED_LAYOUTS, aspect });
     const skipped = [], merged = [];
     // 종이 문서 틀은 같은 모양의 종이에서만 고를 수 있다(아래에서 따로 본다)

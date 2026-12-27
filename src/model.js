@@ -1114,6 +1114,13 @@ export function reshapeItems(items, from, to, { fit = false } = {}) {
       next = { ...it, h: it.h * k };
     }
     if (next === it) return it;
+    // 한쪽 변만 크기 한도에 걸리면 모양이 찌그러진다. 너무 크면 두 변을 같은 배율로 줄이고, 너무 작으면 작은 요소로 적어 그 크기를 지킨다.
+    if (it.t === 'shape' || it.t === 'art' || it.t === 'chart' || it.t === 'image') {
+      const m = Math.min(1, (it.t === 'image' ? photoMax().h : SIZE.max) / next.h);
+      if (m < 1) next = { ...next, w: next.w * m, h: next.h * m };
+      if (it.t === 'shape' && (next.w < SIZE.min || next.h < heightMin(next)) || it.t === 'image' && Math.min(next.w, next.h) < photoMin(next)) next = { ...next, layout: 'slide' };
+      else if (it.t === 'art' && next.w < SIZE.min) next = { ...next, h: next.h * SIZE.min / next.w, w: SIZE.min };
+    }
     const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
     return covered ? coverItem(clean) : clean;
   });

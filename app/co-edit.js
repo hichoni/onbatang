@@ -282,7 +282,7 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
 /** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
-export const CO_CAPS = Object.freeze(['table', 'size3']);     // 표 · 소수 셋째 자리까지의 글자 크기
+export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게
 const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
@@ -360,7 +360,9 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   }
   // 시작한 사람: 들어온 사람이 고친 것을 끼워 넣고, 차례 번호를 붙여 모두에게 나눠 준다(보낸 사람에게도: 다 돌아왔는지 안다).
   function take(m) {
-    const ops = cleanOps(m.ops);
+    let ops = cleanOps(m.ops);
+    // 옛 판은 차트의 '글자 크게'를 몰라서 그 칸을 지운 것으로 보낸다. 끈 것이 아니므로 넘긴다.
+    if (!peers.get(m.from)?.caps?.includes('bigchart')) ops = ops.map((op) => (op.unset?.includes('big') ? { ...op, unset: op.unset.filter((k) => k !== 'big') } : op));
     flush();                       // 내가 먼저 고친 것이 먼저다
     apply(ops);
     seq++;
@@ -438,7 +440,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     tellPeers();
   }
   // 글자 크기를 성글게 적는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !p.caps?.includes('size3')) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;

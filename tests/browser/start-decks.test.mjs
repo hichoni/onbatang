@@ -89,3 +89,29 @@ test('posters and banners have their own tab with blank sheets, open in their ow
   if (process.env.NEXT_SHOT) await file.saveAs(`${process.env.NEXT_SHOT}-banner.png`);
   assert.deepEqual(errors, []);
 });
+
+test('an ordinary page turned into a banner really becomes one, comes back with undo, and a page with no banner template still offers templates', options, async t => {
+  const {page, errors} = await setup(t, {width: 1366, height: 860});
+  await tab(page, 'occasion');
+  await page.locator('.cv-start').first().click();
+  await page.locator('.cv-canvas .fe-stage').waitFor();
+  const shape = async () => { const b = await page.locator('.cv-canvas .fe-card').first().boundingBox(); return b.width / b.height; };
+  const until = async want => { for (let i = 0; i < 50; i++) { if (Math.abs(await shape() / want - 1) < 0.02) return; await page.waitForTimeout(100); } assert.fail(`${await shape()} is not ${want}`); };
+  await until(16 / 9);
+  await page.evaluate(() => document.querySelector('[data-ratio="500:90"]').click());
+  await page.locator('[data-fit=fit]').click();
+  await until(500 / 90);
+  await shot(page, 'to-banner');
+  await page.keyboard.press('Control+z');
+  await until(16 / 9);
+  await page.keyboard.press('Control+y');
+  await until(500 / 90);
+  // 맞는 현수막 틀이 없는 길쭉한 장(가져온 자료)에서는 다른 틀을 그대로 보여 준다
+  await page.evaluate(async () => { (await import('/src/model.js')).configure({aspect: 3.6}); });
+  await openTool(page, 'layout');
+  await page.locator('[data-template-picker]').click();
+  await page.locator('dialog.fe-template-picker .fe-picker-tile').first().waitFor();
+  const tiles = await page.locator('dialog.fe-template-picker .fe-picker-tile').count();
+  assert.ok(tiles > 20, String(tiles));
+  assert.deepEqual(errors, []);
+});

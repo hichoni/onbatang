@@ -2063,14 +2063,17 @@ export function createEditor({
     const first = layoutGroups()[0]?.name;
     // 이미 쓴 제목은 새 틀의 제목 자리로 옮긴다(model.js 의 carryTitle).
     const carried = carryTitle(items(), layoutItems(id));
-    card.items = [...photos, ...carried.items].slice(0, settings().maxItems);
+    // 사진과 틀을 합쳐 한도를 넘으면 틀의 작은 꾸밈부터 뺀다(글 · 표 · 차트는 남긴다).
+    const over = photos.length + carried.items.length - settings().maxItems;
+    const small = over > 0 ? new Set(carried.items.filter((it) => it.t === 'shape' || it.t === 'art').sort((a, b) => a.w * a.h - b.w * b.h).slice(0, over)) : null;
+    card.items = [...photos, ...carried.items.filter((it) => !small?.has(it))].slice(0, settings().maxItems);
     if (layout.bg) card.bg = layout.bg;
     listChanged(-1);
     // 배경이 바뀌어 묶음의 차례가 달라졌으면(그 테마가 맨 위로 온다) 칸을 맨 위부터 다시 그린다. 아니면 표시만 지운다.
     const reordered = layoutGroups()[0]?.name !== first;
     if (reordered) renderPanel({ top: true });
     else showArmed();
-    notify(had ? `틀로 바꿨어요.${carried.title ? ' 쓴 제목은 옮겨 두었어요.' : ''} 실행 취소로 되돌릴 수 있어요.` : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
+    notify(had ? `틀로 바꿨어요.${carried.title ? ' 쓴 제목은 옮겨 두었어요.' : ''} 실행 취소로 되돌릴 수 있어요.` : small ? `요소가 많아 틀의 작은 꾸밈 ${small.size}개는 빼고 넣었어요.` : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
     focusStage();
     // 템플릿 칸이 페이지와 함께 길게 스크롤되는 화면에서: 카드가 화면 밖에 있으면 바뀐 카드가 보이는 곳으로 간다.
     // 카드는 보이는데 묶음의 차례가 바뀌었고 칸의 머리가 위로 지나가 있으면, 칸의 머리(지금 테마의 묶음)로 간다.
@@ -4463,13 +4466,14 @@ export function createEditor({
   // 템플릿을 묶음(group)별로 나눈다. 묶음이 적히지 않은 목록은 한 덩어리다.
   // 지금 카드와 같은 배경을 쓰는 묶음이 맨 위에 온다: 테마의 표지로 시작한 그림에 새 장을 더하면 그 테마의 템플릿부터 보인다.
   function layoutGroups() {
-    const groups = [];
+    const groups = [], aspect = settings().aspect;
+    const fits = (l) => Math.abs(l.ratio.split(':').reduce((w, h) => w / h) - aspect) <= 0.01;
+    const long = (aspect >= 3 || aspect <= 0.34) && layoutList().some((l) => l.poster && fits(l));
     for (const l of layoutList()) {
       // 종이 문서 틀은 같은 모양의 종이에서만 보여 준다(발표 화면에 놓으면 글자가 너무 작다).
       if (l.paper && paperWidth() !== Number(l.ratio.split(':')[0])) continue;
-      // 포스터와 현수막 틀은 그 모양의 장에서만, 현수막처럼 아주 길쭉한 장에서는 그런 틀만 보여 준다
-      const long = settings().aspect >= 3 || settings().aspect <= 0.34;
-      if (l.poster ? Math.abs(l.ratio.split(':').reduce((w, h) => w / h) - settings().aspect) > 0.01 : long) continue;
+      // 포스터와 현수막 틀은 그 모양의 장에서만 보여 준다. 아주 길쭉한 장에 맞는 현수막 틀이 있으면 그 틀만 보여 준다
+      if (l.poster ? !fits(l) : long) continue;
       const name = typeof l.group === 'string' ? l.group : '';
       let g = groups.find((k) => k.name === name);
       if (!g) groups.push(g = { name, list: [] });
@@ -5717,7 +5721,7 @@ export function createEditor({
     const from = settings().aspect;
     const want = Number(aspect);
     if (!card || !(want > 0)) return from;
-    const to = Math.min(4, Math.max(0.25, want));      // configure 가 받는 범위와 같다
+    const to = Math.min(8, Math.max(0.125, want));      // configure 가 받는 범위와 같다
     if (to === from) return from;
     endEdit();
     stopDrag();

@@ -5418,7 +5418,7 @@ async function makeGif(O,{stay=5,width=480}={}){
     const entries=lessonPages(O).filter(v=>!v.page.hidden);
     if(!entries.length)throw Error('모든 장을 숨겨서 담을 장이 없어요.');
     if(entries.length>GIF_LIMITS.frames)throw Error(`GIF 에는 ${GIF_LIMITS.frames}쪽까지 담을 수 있어요.`);
-    const first=aspectOf(entries[0].record),W=width,H=Math.max(1,Math.round(width/first));
+    const first=aspectOf(entries[0].record),W=Math.min(width,Math.floor(Math.sqrt(GIF_LIMITS.pixels*first))),H=Math.max(1,Math.floor(W/first));     // 세로로 긴 배너는 한도에 맞춰 줄인다
     const sheet=document.createElement('canvas');sheet.width=W;sheet.height=H;const ctx=sheet.getContext('2d',{willReadFrequently:true});
     const frames=[];
     for(const [index,value]of entries.entries()){

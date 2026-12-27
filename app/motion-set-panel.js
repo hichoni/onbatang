@@ -29,7 +29,7 @@ const CSS = `
  * 반환값의 close는 다른 표준 모달을 이미 연 뒤에는 그 창을 닫지 않는다.
  */
 export function openMotionSetPanel({ aspect = 16 / 9, onApply = null, onCreate = null, scopeLabel = '현재 자료' } = {}) {
-  const a = Number(aspect) >= 0.25 && Number(aspect) <= 4 ? Number(aspect) : 16 / 9;
+  const a = Number(aspect) >= 0.125 && Number(aspect) <= 8 ? Number(aspect) : 16 / 9;
   let selected = MOTION_SETS[0], player = null, alive = true, timer = null, playing = false, busy = false, close;
   const tiles = new Map();
   const defaultTopics = () => selected.topics || ['질문을 열어요', '함께 살펴봐요', '생각을 나눠요'];
