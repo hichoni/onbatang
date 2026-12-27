@@ -412,7 +412,8 @@ function layoutThumb(layout) {
  * 새 그림을 연다. 지정된 틀의 비율을 따르고, 빈 그림과 비율 없는 틀은 16:9로 시작한다.
  * tile 은 누른 템플릿 단추(그 작은 그림이 커지면서 열린다).
  */
-function startNew(layoutId = '', tile = null, ratio = '') {
+let startWaiting = false;
+async function startNew(layoutId = '', tile = null, ratio = '') {
   if (S.open || !S.list || moving) return;
   const layout = layoutId ? layoutList().find((l) => l.id === layoutId) : null;
   if (layout?.collection && layout.cover) { void startCollection(layout.collection); return; }
@@ -420,7 +421,18 @@ function startNew(layoutId = '', tile = null, ratio = '') {
   if (layout) {
     setupApp(record.ratio);          // 템플릿의 도형 높이는 그림의 모양에 맞춰 만들어진다
     // 한 벌로 쓰는 틀의 표지를 고르면 그 벌의 장이 모두 들어간 자료로 시작한다.
-    record.slides = deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) }));
+    const slides = () => { setupApp(record.ratio); return deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) })); };
+    record.slides = slides();
+    // 틀의 그림은 먼저 받아서 자료 안에 담는다(그림이 있는 틀에서만 기다린다).
+    const ready = settings().readyLayout?.(record.slides.flatMap((slide) => slide.items));
+    if (ready) {
+      if (startWaiting) return;
+      startWaiting = true;
+      tile?.setAttribute('aria-busy', 'true');
+      try { await ready; } catch (error) { console.warn(error); toast('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4500); return; } finally { startWaiting = false; tile?.removeAttribute('aria-busy'); }
+      if (S.open || moving) return;
+      record.slides = slides();
+    }
   }
   // 작은 그림과 새 그림의 모양이 같을 때에만 그 그림을 키워서 연다(모양이 다르면 찌그러져 보인다).
   const from = Math.abs(aspectOf(record) - thumbAspect(layout)) < 0.01 ? tile?.querySelector('.fe-card') : null;
