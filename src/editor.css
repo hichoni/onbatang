@@ -1078,6 +1078,10 @@
 .fe-chart-palette i { width: 10px; height: 10px; border-radius: 3px; }
 .fe-chart-palette span { margin-left: 5px; }
 .fe-chart-palette.on { border-color: var(--fe-primary); background: var(--fe-soft); }
+.fe-chart-own { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.fe-chart-color { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 600; color: var(--fe-text); cursor: pointer; }
+.fe-chart-color span { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-chart-color input { width: 32px; height: 32px; padding: 2px; border: 1.5px solid var(--fe-line); border-radius: 9px; background: #fff; cursor: pointer; }
 .fe-chart-tablewrap { overflow: auto; max-height: 300px; border: 1.5px solid var(--fe-line); border-radius: 12px; }
 .fe-chart-table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 .fe-chart-table th, .fe-chart-table td { padding: 3px; border-bottom: 1px solid #eef1f6; text-align: left; vertical-align: middle; }

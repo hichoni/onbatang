@@ -24,7 +24,7 @@ const value = (v) => {
 };
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
-/** 차트 내용 정리: { kind, title?, unit?, labels[1~12], series[1~3]{ name, values[] }, palette, vals?(값 보이기 끔이면 false), big?(글자 크게), color? }. 쓸 수 없으면 null. */
+/** 차트 내용 정리: { kind, title?, unit?, labels[1~12], series[1~3]{ name, values[] }, palette, colors?(직접 고른 색 1~12개. 있으면 palette 대신 쓴다), vals?(값 보이기 끔이면 false), big?(글자 크게), color? }. 쓸 수 없으면 null. */
 export function cleanChart(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const kind = CHART_KINDS.some(([id]) => id === r.kind) ? r.kind : 'bar';
@@ -39,9 +39,16 @@ export function cleanChart(raw) {
   if (unit) out.unit = unit;
   if (r.vals === false) out.vals = false;
   if (r.big === true) out.big = true;
+  const own = (Array.isArray(r.colors) ? r.colors : []).map(hex).filter(Boolean).slice(0, CHART_LIMITS.labels);
+  if (own.length) out.colors = own;
   if (hex(r.color) && hex(r.color) !== TEXT) out.color = hex(r.color);
   return out;
 }
+/** 막대, 선, 조각에 차례로 쓰는 색. 직접 고른 색이 모자라면 색 묶음에서 이어 쓴다. */
+export const chartColors = (c) => {
+  const own = c.colors || [], pack = CHART_PALETTES[c.palette] || CHART_PALETTES.basic;
+  return own.length ? [...own, ...pack.filter((color) => !own.includes(color))] : pack;
+};
 /** 처음 넣는 차트의 보기 표(바로 고쳐 쓰라고). */
 export function sampleChart(kind = 'bar') {
   const pie = kind === 'pie' || kind === 'donut';
@@ -102,7 +109,7 @@ const at = (node, style) => { Object.assign(node.style, style); return node; };
 /** 차트 조각의 그림(자리 · 크기는 render.js 의 placeItem 이 정한다). */
 export function chartView(item) {
   const c = cleanChart(item) || sampleChart('bar');
-  const colors = CHART_PALETTES[c.palette], round = c.kind === 'pie' || c.kind === 'donut';
+  const colors = chartColors(c), round = c.kind === 'pie' || c.kind === 'donut';
   // 바깥 상자(.fi-chart)는 크기를 재는 그릇(container-type: size)이고, 글자 크기(cqmin)는 그 안의 .fc-in 에서 잰다.
   const inner = el('div', { class: 'fc-in' });
   const size = bigSize(c, round);
