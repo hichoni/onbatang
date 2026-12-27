@@ -2,7 +2,7 @@
 // 링크 서버는 큰 파트 하나를 아주 느리게 받는다(운영: 5MB 0.5초, 25MB 시간 초과)라서 그림 하나를 약 4MB 조각으로 올린다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PART_TARGET_BYTES, GUEST_MAX_PARTS, GUEST_PART_MAX_BYTES, pieceRanges, splitParts, joinParts, guestRecords, createGuestLinks, createCopyIntake } from '../app/copy-link.js';
+import { PART_TARGET_BYTES, GUEST_MAX_PARTS, GUEST_PART_MAX_BYTES, recordBytes, pieceRanges, splitParts, joinParts, guestRecords, createGuestLinks, createCopyIntake } from '../app/copy-link.js';
 
 const bytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
 // 장마다 사진 하나(base64 글자 size 개)
@@ -109,4 +109,29 @@ test('a 7-day link sends a big drawing as pieces and the taker gets one drawing 
   assert.ok(puts.every((c) => c[2] < PART_TARGET_BYTES + 1000), 'every request body stays near the goal');
   const got = await createCopyIntake({ fetch, url: 'https://x' }).take('0123456789ab');
   assert.deepEqual(got.records, [big, small]);
+});
+
+test('100 MiB HTML fits both link envelopes and returns byte for byte', () => {
+  const limit = 100 * 1024 * 1024, head = '<p>꿈과 학교😀</p>', tail = '<!--끝-->';
+  const html = head + 'a'.repeat(limit - Buffer.byteLength(head + tail)) + tail;
+  const web = {html, filename:'기자회견.html'};
+  const record = {...design('dlarge100',0,0), slides:[{id:'pbig',items:[],web}]};
+  const sent = guestRecords([record]);
+  assert.ok(!sent.big && sent.bytes < 120000000 && sent.parts.length <= GUEST_MAX_PARTS);
+  assert.ok(sent.parts.every(p => bytes(p) < 7_000_000));
+  assert.equal(joinParts(sent.parts)[0].slides[0].web.html, html);
+  const links = splitParts([record],{maxParts:40});
+  assert.ok(links.length <= 40 && links.every(p => bytes(p) < PART_TARGET_BYTES));
+  assert.equal(joinParts(links)[0].slides[0].web.html, html);
+  web.html += 'x';
+  assert.throws(() => guestRecords([record]), /invalid/);
+  assert.throws(() => splitParts([record],{maxParts:40}), /invalid/);
+});
+test('JSON byte counts include control characters and lone surrogates', () => {
+  const html='a가😀\r\n\b\f\u000b\t\u001f"\\\ud800x\udfff'.repeat(20000);
+  const rec={...design('dsize01',1,10),slides:[{id:'pa',web:{html}},{id:'pb',items:[]}]};
+  assert.equal(recordBytes(rec),bytes(rec));
+  const parts=splitParts([rec],{target:55000});
+  assert.ok(parts.every(p=>bytes(p)<=55000));
+  assert.deepEqual(joinParts(parts),[rec]);
 });

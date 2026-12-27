@@ -3,7 +3,7 @@
 // 링크는 둘이다: GBE-AI Lab 선생님의 링크(GBE-AI Lab이 만든다)와, 누구나 공용 온바탕에서 만드는 7일 링크(createGuestLinks: 만든 때부터 7일만 열리고 그 뒤에는 서버에서 지워진다).
 // 서버: GBE-AI Lab의 공개 함수 onbatang_copy_info · onbatang_copy_part · onbatang_guest_copy_*(로그인 없이 부르는 열쇠로), 바탕 영상은 onbatang-copy-videos/<코드>/<sha>.
 import { cleanRecord, isDesignId, newDesignId, MAX_SLIDES } from './designs.js';
-import {HTML_FILE_MAX_BYTES} from '../src/html-file.js';
+import {HTML_FILE_MAX_BYTES, htmlFits} from '../src/html-file.js';
 
 export const COPY_PARAM = 'copy';
 const GAILAB = { url: 'https://wiaciazdsnhzgwplwjpu.supabase.co', key: 'sb_publishable_uYeQYITkob0HiEHUCaUZPA_w_1GXN_Q' };
@@ -72,7 +72,7 @@ export function createCopyIntake({ url = GAILAB.url, key = GAILAB.key, fetch: ge
 }
 
 // ---------- 7일 링크: 누구나(GBE-AI Lab 회원이 아니어도) 공용 온바탕에서 만드는 복사 링크 ----------
-// 만든 때부터 7일만 열리고, 그 뒤에는 자료가 서버에서 지워진다. 사진 포함 60MB까지(큰 그림은 조각 파트로 나눠 올린다 · 파트 20개,
+// 만든 때부터 7일만 열리고, 그 뒤에는 자료가 서버에서 지워진다. 사진 포함 60MB까지, HTML 한 장은 100MiB까지(큰 그림은 조각 파트로 나눠 올린다 · 파트 20개,
 // 파트 하나 30MB까지), 바탕 영상은 싣지 않는다.
 // 한 곳(접속 주소)에서 하루 5개까지(서버가 센다). 다시 올리기 · 지우기는 만들 때 받은 비밀 열쇠(token)로만 하고, 열쇠는 이 브라우저에만 둔다.
 // 링크 주소는 GBE-AI Lab의 복사 링크 페이지다: 카카오톡 · 메신저에 붙이면 그 자료의 제목 · 첫 장이 보이고, 열면 곧바로 공용 온바탕(?copy=코드)으로 간다.
@@ -95,20 +95,44 @@ export const PART_TARGET_BYTES = 4000000;
 // HTML 한 장은 원문을 나눠 전송한다. JSON 이스케이프·한글 바이트까지 세고 서로게이트 쌍은 나누지 않는다.
 function htmlRanges(html, budget) {
   const ranges = [];
-  for (let from = 0; from < html.length;) {
-    let low = from, high = Math.min(html.length, from + budget);
-    while (low < high) { const mid = Math.ceil((low + high) / 2); if (bytesOf(html.slice(from, mid)) <= budget) low = mid; else high = mid - 1; }
-    let to = low;
-    if (to < html.length && /[\uD800-\uDBFF]/.test(html[to - 1])) to--;
-    if (to <= from) throw Error('onbatang_copy_invalid');
-    ranges.push({from, to}); from = to;
+  let from = 0, bytes = 2; // two JSON string quotes
+  for (let i = 0; i < html.length;) {
+    const c = html.codePointAt(i);
+    let added;
+    if (c > 0xffff) added = 4;
+    else if (c >= 0xd800 && c <= 0xdfff) added = 6; // JSON escapes lone surrogates
+    else if (c > 0x7ff) added = 3;
+    else if (c > 127 || c === 34 || c === 92) added = 2;
+    else if (c < 32) added = (c >= 8 && c <= 13 && c !== 11) ? 2 : 6;
+    else added = 1;
+    if (bytes + added > budget) {
+      if (i === from || added + 2 > budget) throw Error('onbatang_copy_invalid');
+      ranges.push({from, to: i, bytes});
+      from = i;
+      bytes = 2;
+    }
+    bytes += added;
+    i += c > 0xffff ? 2 : 1;
   }
+  if (from < html.length) ranges.push({from, to: html.length, bytes});
   return ranges.map((range, i) => ({...range, i, n: ranges.length, length: html.length}));
+}
+// Avoid serializing a large presentation again just to count bytes.
+function slideBytes(slide) {
+  const html = slide?.web?.html;
+  if (typeof html !== 'string' || html.length < 262144) return bytesOf(slide);
+  if (!htmlFits(html)) throw Error('onbatang_copy_invalid');
+  return bytesOf({...slide, web: {...slide.web, html: ''}}) + htmlRanges(html, Infinity)[0].bytes - 2;
+}
+export function recordBytes(record) {
+  if (!Array.isArray(record?.slides) || !record.slides.some(s => typeof s?.web?.html === 'string')) return bytesOf(record);
+  return bytesOf({...record, slides: []}) + Math.max(0, record.slides.length - 1)
+    + record.slides.reduce((sum, slide) => sum + slideBytes(slide), 0);
 }
 /** 나눌 자리: [{ r(그림 차례), from, to(장 범위), i, n(그 그림의 조각 수), bytes(파트의 대략 크기) }]. 크기는 JSON 바이트(서버와 같다). */
 export function pieceRanges(records, { target = PART_TARGET_BYTES, maxParts = Infinity, cap = 30000000 } = {}) {
   const list = Array.isArray(records) ? records : [];
-  const sizes = list.map((record) => (Array.isArray(record?.slides) ? record.slides : []).map((slide) => bytesOf(slide) + 1));
+  const sizes = list.map((record) => (Array.isArray(record?.slides) ? record.slides : []).map((slide) => slideBytes(slide) + 1));
   const heads = list.map((record) => { const { slides, ...meta } = record || {}; return bytesOf({ ...meta, slides: [], piece: { i: 0, n: 0 } }) + 8; });
   const plan = (goal) => {
     const out = [];
@@ -120,9 +144,9 @@ export function pieceRanges(records, { target = PART_TARGET_BYTES, maxParts = In
           const html = slide?.web?.html;
           const overhead = heads[r] + bytesOf({...slide, web: {...slide.web, html: ''}}) + 512;
           if (typeof html === 'string' && sizes[r][k] + heads[r] > goal && overhead < goal - 16) {
-            if (new TextEncoder().encode(html).length > HTML_FILE_MAX_BYTES) throw Error('onbatang_copy_invalid');
+            if (!htmlFits(html)) throw Error('onbatang_copy_invalid');
             flush(k);
-            for (const fragment of htmlRanges(html, goal - overhead)) cuts.push({r, from:k, to:k+1, html:fragment, bytes:overhead + bytesOf(html.slice(fragment.from, fragment.to))});
+            for (const fragment of htmlRanges(html, goal - overhead)) cuts.push({r, from:k, to:k+1, html:fragment, bytes:overhead + fragment.bytes});
             from = k + 1;
           } else { if (k > from && used + sizes[r][k] > goal) flush(k); used += sizes[r][k]; }
         });
@@ -208,7 +232,7 @@ export function guestRecords(records) {
     return { ...rest, slides: (rest.slides || []).map((slide) => { if (!slide?.video) return slide; videos++; const { video, ...plain } = slide; return plain; }) };
   });
   const ranges = pieceRanges(out, { maxParts: GUEST_MAX_PARTS, cap: GUEST_PART_MAX_BYTES });
-  return { records: out, parts: takeRanges(out, ranges), bytes: out.map(bytesOf).reduce((a, b) => a + b, 0), videos, big: ranges.some((p) => p.bytes > GUEST_PART_MAX_BYTES) };
+  return { records: out, parts: takeRanges(out, ranges), bytes: out.map(recordBytes).reduce((a, b) => a + b, 0), videos, big: ranges.some((p) => p.bytes > GUEST_PART_MAX_BYTES) };
 }
 /** 보기 링크로 틀 장: 모든 파트의 장을 차례로 잇고 빈 값과 숨긴 장을 뺀다. 하나도 안 남으면 숨긴 장까지 모두. */
 export function playSlides(records) {
@@ -219,7 +243,7 @@ export function playSlides(records) {
 const GUEST_MESSAGES = {
   onbatang_guest_limit: `링크는 하루에 ${GUEST_PER_DAY}개까지 만들 수 있어요. 내일 다시 하거나, 내려받기의 "온바탕 파일"로 보내 주세요.`,
   onbatang_guest_busy: '지금은 7일 링크가 너무 많아 새로 만들 수 없어요. 내려받기의 "온바탕 파일"로 보내 주세요.',
-  onbatang_guest_too_large: `7일 링크는 전체 ${GUEST_MAX_BYTES / 1e6}MB까지 보낼 수 있어요(HTML 파일은 50MB까지, 다른 한 장은 ${GUEST_PART_MAX_BYTES / 1e6}MB까지). 큰 자료는 "온바탕 파일"로 보내 주세요.`,
+  onbatang_guest_too_large: `7일 링크는 전체 ${GUEST_MAX_BYTES / 1e6}MB까지 보낼 수 있어요(HTML 한 장은 100MB까지, 다른 한 장은 ${GUEST_PART_MAX_BYTES / 1e6}MB까지). 큰 자료는 "온바탕 파일"로 보내 주세요.`,
   onbatang_copy_invalid: `자료를 확인해 주세요(파트는 ${GUEST_MAX_PARTS}개, 한 파트는 1~${MAX_SLIDES}장, 이름은 60자까지).`,
   onbatang_copy_not_found: '이 링크는 지워졌거나 7일이 지났어요. 새 링크를 만들어 주세요.',
 };
@@ -242,7 +266,10 @@ export function createGuestLinks({ url = GAILAB.url, key = GAILAB.key, fetch: ge
     async publish({ title, records, link = null, mode = 'edit', onProgress = () => {}, card = null }) {
       const plain = guestRecords(records);
       if (!plain.records.length || plain.parts.length > GUEST_MAX_PARTS) throw Error('onbatang_copy_invalid');
-      if (plain.big || plain.bytes > GUEST_MAX_BYTES) throw Error('onbatang_guest_too_large');
+      // Only a single HTML slide needs extra space for JSON and repeated metadata.
+      const oneHtml = plain.records.length === 1 && plain.records[0].slides.length === 1
+        && typeof plain.records[0].slides[0]?.web?.html === 'string';
+      if (plain.big || plain.bytes > (oneHtml ? 120000000 : GUEST_MAX_BYTES)) throw Error('onbatang_guest_too_large');
       const started = await rpc('onbatang_guest_copy_publish', { p_title: title, p_parts: plain.parts.length, ...(link ? { p_code: link.code, p_token: link.token } : mode === 'view' ? { p_mode: 'view' } : {}) });
       const token = link?.token || started.token, code = started.code;
       let last = started;
