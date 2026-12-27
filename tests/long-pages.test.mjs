@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { cleanItem, configure, settings, reshapeItems } from '../src/model.js';
+import { shapeAsset } from '../src/shapes.js';
 import { SHARED_LAYOUTS } from '../app/layouts.js';
 import { videoSize, SHEET_MAX } from '../src/film.js';
 import { GIF_LIMITS } from '../app/gif.js';
@@ -20,6 +21,7 @@ test('비율의 한도는 어디서나 1:8 ~ 8:1 이다(옛 한도 1:4 ~ 4:1 이
 test('모양을 현수막으로 바꾸거나 되돌려도 도형 · 그림 · 사진이 찌그러지지 않는다', () => {
   const shape = (it, aspect) => (it.w * aspect) / it.h;
   let seen = 0;
+  const it140 = (it) => it.h === 140;
   for (const [from, to] of [[16 / 9, 500 / 90], [16 / 9, 300 / 90], [16 / 9, 60 / 180], [60 / 180, 16 / 9], [1, 500 / 90]]) for (const fit of [true, false]) {
     for (const layout of SHARED_LAYOUTS.filter((l) => !l.paper && !l.poster)) {
       configure({ aspect: from });
@@ -27,6 +29,7 @@ test('모양을 현수막으로 바꾸거나 되돌려도 도형 · 그림 · �
       configure({ aspect: to });
       reshapeItems(items, from, to, { fit }).forEach((now, i) => {
         const was = shape(items[i], from), is = shape(now, to);
+        if (it140(now) && now.t === 'shape' && shapeAsset(now.shape).corner) { assert.ok(Math.abs(now.w - items[i].w * (fit ? Math.min(1, from / to) : 1)) < 0.11); return; }     // 네모는 너비를 지킨다
         if (items[i].w < 2 || items[i].h < 1 || Math.min(now.w, now.h) < 1) return;     // 가는 선은 굵기를 0.1 단위로 적어 조금 달라진다
         seen++;
         assert.ok(Math.abs(is / was - 1) < 0.08, `${layout.id} ${i} ${from.toFixed(2)}→${to.toFixed(2)} ${fit}: ${was.toFixed(2)} → ${is.toFixed(2)}`);
@@ -34,6 +37,13 @@ test('모양을 현수막으로 바꾸거나 되돌려도 도형 · 그림 · �
     }
   }
   assert.ok(seen > 5000);
+  // 장을 덮던 바탕 네모는 더 납작한 장에서도 양옆이 비지 않는다
+  const back = { t: 'shape', shape: 'rect', x: 50, y: 50, w: 100, h: 100, color: '#123456' };
+  for (const [from, to] of [[1, 16 / 9], [9 / 16, 16 / 9], [16 / 9, 500 / 90], [210 / 297, 297 / 210]]) {
+    configure({ aspect: to });
+    const [now] = reshapeItems([back], from, to);
+    assert.ok(now.w === 100 && now.h >= 100);
+  }
   configure({ aspect: 1 });
 });
 

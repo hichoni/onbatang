@@ -106,7 +106,7 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
         el('div', { class: 'fe-chart-side' },
           kinds,
           el('label', { class: 'fe-chart-field' }, el('span', { text: '제목' }), title),
-          el('div', { class: 'fe-chart-row' }, el('label', { class: 'fe-chart-field' }, el('span', { text: '단위' }), unit), el('label', { class: 'fe-chart-check' }, vals, ' 값 보이기'), el('label', { class: 'fe-chart-check' }, big, ' 글자 크게')),
+          el('div', { class: 'fe-chart-row' }, el('label', { class: 'fe-chart-field' }, el('span', { text: '단위' }), unit), el('label', { class: 'fe-chart-check' }, vals, ' 값 보이기'), el('label', { class: 'fe-chart-check' }, big, ' 글자 크게(항목 9개까지)')),
           el('div', { class: 'fe-chart-field' }, el('span', { text: '색' }), palettes),
           el('div', { class: 'fe-chart-tablewrap' }, table),
           note,

@@ -2073,7 +2073,7 @@ export function createEditor({
     const reordered = layoutGroups()[0]?.name !== first;
     if (reordered) renderPanel({ top: true });
     else showArmed();
-    notify(had ? `틀로 바꿨어요.${carried.title ? ' 쓴 제목은 옮겨 두었어요.' : ''} 실행 취소로 되돌릴 수 있어요.` : small ? `요소가 많아 틀의 작은 꾸밈 ${small.size}개는 빼고 넣었어요.` : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
+    notify(had ? `틀로 바꿨어요.${carried.title ? ' 쓴 제목은 옮겨 두었어요.' : ''}${small ? ` 요소가 많아 작은 꾸밈 ${small.size}개는 뺐어요.` : ''} 실행 취소로 되돌릴 수 있어요.` : small ? `요소가 많아 틀의 작은 꾸밈 ${small.size}개는 빼고 넣었어요.` : '글을 두 번 눌러 내 글로 바꿔요.', 3500);
     focusStage();
     // 템플릿 칸이 페이지와 함께 길게 스크롤되는 화면에서: 카드가 화면 밖에 있으면 바뀐 카드가 보이는 곳으로 간다.
     // 카드는 보이는데 묶음의 차례가 바뀌었고 칸의 머리가 위로 지나가 있으면, 칸의 머리(지금 테마의 묶음)로 간다.

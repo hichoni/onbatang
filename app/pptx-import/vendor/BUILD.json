@@ -27,7 +27,7 @@
     "app/zip.js": "c7c09e5385bab4e403509ab734acb182d15ff017c469e731b05a5d1f3eead18e",
     "package-lock.json": "796b0e78c9df28489c7b99a037c27b5295b5fb50d541f4063f8f298e41b69faa",
     "src/activity.js": "6b28d0b6302ebe0cdfbc80a4a324f3184e873e5edc7c963eb997d3d089c66737",
-    "src/chart.js": "a6dcf62af30e74895cad9d7f91f259d8ae8978513675ae6ae3c5e6f1d021d2ab",
+    "src/chart.js": "7314c27c03f020fb0ff187ca17138f8b22a20a73c3ad345bc4f3633f9a8f05e2",
     "src/cinema-layout.js": "8515317fdbfc512977a4975ea6b31ab49943498e39ab7be272ec52c096cebdeb",
     "src/cinematic-landscapes.js": "fb745121f44e1dc1bc8eeb28740e533d065f97461bde0869b4ed7fd3a20e8f80",
     "src/classroom-accents.js": "41b27fa7ca336ef4c700c00c606b0bc9983d352299ce62362305c1212ffb9aa8",
@@ -113,7 +113,7 @@
     },
     "pptx-worker.js": {
       "bytes": 284605,
-      "sha256": "cdacbb389288c805361b9c346e76a2a521294264f1f50d16f62e903c08e78aed"
+      "sha256": "388ed1b4dc18ad3250be9abc0e8d3c0bf4f32c8791fffa2daa77e5942e6a3a73"
     },
     "preview-frame.html": {
       "bytes": 1243897,
