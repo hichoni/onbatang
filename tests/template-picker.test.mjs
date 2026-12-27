@@ -10,8 +10,10 @@ test('every template has a kind named like the home tabs, and the kinds come in 
   const app = read('../app/app.js');
   const tabs = [...app.match(/const STARTS = \[(.+)\];/)[1].matchAll(/\['[a-z]+', '([^']+)'\]/g)].map((m) => m[1]);
   const kinds = [...new Set(SHARED_LAYOUTS.map((l) => l.kind))];
-  assert.deepEqual([...kinds].sort(), [...tabs].sort());
-  assert.ok(kinds.includes(BASIC_GROUP));
+  // 단순한 짜임은 첫 화면에 놓지 않고 꾸미는 화면의 틀 목록 맨 뒤에만 둔다
+  assert.equal(kinds.at(-1), BASIC_GROUP);
+  assert.deepEqual(kinds.slice(0, -1).sort(), [...tabs].sort());
+  assert.equal(kinds[0], tabs[0]);
   // 같은 종류는 이어서 놓인다(창의 종류 차례가 목록의 차례다)
   const runs = SHARED_LAYOUTS.map((l) => l.kind).filter((kind, i, list) => kind !== list[i - 1]);
   assert.deepEqual(runs, kinds);

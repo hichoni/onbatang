@@ -5,7 +5,7 @@ import { migrateRecord, newDesignId, MAX_SLIDES, MAX_NAME } from './designs.js';
 import { newId, NOTES_LIMIT } from '../src/document.js';
 
 export const PDF_LIMITS = Object.freeze({ fileBytes: 200 * 1024 * 1024, pages: 200, edge: 2000, bytes: 260000 });
-const ASPECT = { min: 0.25, max: 4 };
+const ASPECT = { min: 0.125, max: 8 };
 
 /** "1-5, 8, 10-12" → [1,2,3,4,5,8,10,11,12](적은 차례 그대로, 같은 쪽은 한 번). 비우면 모든 쪽. 틀리면 Error(쉬운 말). */
 export function parsePages(text, count) {

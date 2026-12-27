@@ -205,7 +205,7 @@ const BUILDERS={atlas:mapScene,orbit:orbitScene,ribbon:ribbonScene,focus:focusSc
  */
 export function createMotionSequence(id,options={}) {
   const set=findSet(id),opts=optionValues(options);
-  const aspect=Number(options.aspect)>=.25&&Number(options.aspect)<=4?Number(options.aspect):16/9;
+  const aspect=Number(options.aspect)>=.125&&Number(options.aspect)<=8?Number(options.aspect):16/9;
   const labels=set.topics.map((fallback,index)=>{
     const value=options.topics?.[index];
     return typeof value==='string'&&value.trim()?Array.from(value.trim()).slice(0,14).join(''):fallback;

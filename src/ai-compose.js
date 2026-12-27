@@ -22,7 +22,7 @@ export function cleanComposeRequest(input){
  if(new Set(fontRows.map(f=>f[0])).size!==fontRows.length)bad('글꼴 이름이 겹쳐요.');
  const photos=(input.photos??[]);if(!Array.isArray(photos)||photos.length>COMPOSE_LIMITS.photos)bad('사진은 세 장까지 골라주세요.');
  const seen=new Set(),photoRows=photos.map(p=>{if(!obj(p)||!/^photo[1-3]$/.test(p.id)||seen.has(p.id))bad('사진 연결을 확인해주세요.');seen.add(p.id);return {id:p.id,alt:word(p.alt,160,'사진 설명'),aspect:number(p.aspect,.1,10,'사진 비율')};});
- const rawAspect=input.aspect??16/9;if(!Number.isFinite(rawAspect)||rawAspect<.3||rawAspect>3)bad('화면 비율을 확인해주세요.');const aspect=Math.round(rawAspect*100000)/100000;
+ const rawAspect=input.aspect??16/9;if(!Number.isFinite(rawAspect))bad('화면 비율을 확인해주세요.');if(rawAspect<.3||rawAspect>3)bad('현수막처럼 길쭉한 자료에는 AI로 장을 만들 수 없어요. 화면(16:9) 같은 모양의 새 자료에서 만들어 주세요.');const aspect=Math.round(rawAspect*100000)/100000;
  return {kind:'slides',task:'compose',prompt,count,reference,fonts:fontRows,photos:photoRows,aspect};
 }
 function effect(raw,key){if(raw[key]===undefined)return {};if(raw[key]==='none'&&['an','lp'].includes(key))return {[key]:'none'};if(!motion[key].some(m=>m.id===raw[key]))bad('온바탕에 없는 움직임이에요.');return {[key]:raw[key]};}

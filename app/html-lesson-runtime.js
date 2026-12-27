@@ -19,7 +19,7 @@ export function cleanHtmlLesson(raw) {
   if (!raw || raw.version !== 1 || !isId(raw.id) || typeof raw.title !== 'string' || !raw.title.trim() || raw.title.length > 160 || !Array.isArray(raw.pages) || !raw.pages.length || raw.pages.length > 500) throw new Error('수업 파일의 형식을 확인해 주세요.');
   const seen = new Set(); let bytes = 0;
   const pages = raw.pages.map(page => {
-    if (!page || !isId(page.id) || seen.has(page.id) || !png(page.image) || !Number.isFinite(page.aspect) || page.aspect < .25 || page.aspect > 4) throw new Error('수업 슬라이드를 확인해 주세요.');
+    if (!page || !isId(page.id) || seen.has(page.id) || !png(page.image) || !Number.isFinite(page.aspect) || page.aspect < .125 || page.aspect > 8) throw new Error('수업 슬라이드를 확인해 주세요.');
     seen.add(page.id); bytes += page.image.length;
     if (bytes > 200_000_000) throw new Error('수업 파일이 너무 커요. 그림 크기를 줄여 다시 내려받아 주세요.');
     const out = { id: page.id, image: page.image, aspect: page.aspect, ...slideNotes(page), ...slideTopic(page), ...slideDur(page) };

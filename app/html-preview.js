@@ -120,7 +120,7 @@ export async function blankPoster(poster) {
 let last=null;
 export function htmlFirstScreen(html,{aspect=16/9}={}) {
   if(!html||typeof document==='undefined')return Promise.resolve('');
-  const ratio=Number.isFinite(aspect)&&aspect>=.25&&aspect<=4?aspect:16/9;
+  const ratio=Number.isFinite(aspect)&&aspect>=.125&&aspect<=8?aspect:16/9;
   if(last?.html===html&&last.ratio===ratio)return last.job;
   last?.cancel?.();
   let cancel;

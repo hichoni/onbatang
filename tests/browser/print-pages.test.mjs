@@ -20,7 +20,7 @@ test('종이 방향과 쪽 수: 여백을 두든 꽉 차게 하든 장 수만큼
     return c.toDataURL('image/png');
   }, aspect);
   const urls = new Map();
-  for (const a of [4 / 5, 16 / 9, 9 / 16, 1, 210 / 297, 297 / 210]) urls.set(a, await picture(a));
+  for (const a of [4 / 5, 16 / 9, 9 / 16, 1, 210 / 297, 297 / 210, 500 / 90, 60 / 180]) urls.set(a, await picture(a));
   const print = async (name, aspects, layout, extra) => {
     await page.setContent(printHtml('인쇄', aspects.map((aspect, i) => ({url: urls.get(aspect), aspect, notes: '', number: i + 1})), layout, extra), {waitUntil: 'load'});
     const pdf = await page.pdf({preferCSSPageSize: true, printBackground: false});
@@ -35,6 +35,10 @@ test('종이 방향과 쪽 수: 여백을 두든 꽉 차게 하든 장 수만큼
   assert.deepEqual(await print('long-full', [9 / 16], 'slides', full), [tall]);
   assert.deepEqual(await print('square-full', [1], 'slides', full), [wide]);
   assert.deepEqual(await print('paper-full', [210 / 297, 210 / 297, 297 / 210], 'slides', full), [tall, tall, wide]);
+  // 현수막과 배너: 여백 없이 뽑으면 그 비율의 종이(긴 쪽 500mm = 1417pt), 여백을 두면 A4
+  assert.deepEqual(await print('banner-full', [500 / 90], 'slides', full), ['wide:255x1417']);
+  assert.deepEqual(await print('stand-full', [60 / 180, 60 / 180], 'slides', full), ['tall:473x1417', 'tall:473x1417']);
+  assert.deepEqual(await print('banner-margin', [500 / 90], 'slides'), [wide]);
   assert.deepEqual(await print('mixed', [16 / 9, 4 / 5, 4 / 5, 16 / 9], 'slides'), [wide, tall, tall, wide]);
   assert.deepEqual(await print('mixed-full', [4 / 5, 16 / 9, 4 / 5], 'slides', full), [tall, wide, tall]);
   assert.deepEqual(await print('six', [16 / 9, 16 / 9, 4 / 5, 16 / 9, 16 / 9, 16 / 9, 16 / 9], 'h6'), [tall, tall]);

@@ -285,6 +285,7 @@ export function packCells(cells) {
 export function videoSize(aspect, short = 1080) {
   const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
   const even = (v) => Math.max(2, Math.round(v / 2) * 2);
-  const s = even(short);
+  // 긴 쪽은 그림 한 장의 한도(SHEET_MAX)까지다. 현수막처럼 길쭉하면 짧은 쪽을 줄인다.
+  const most = SHEET_MAX / Math.max(a, 1 / a), s = short > most ? Math.floor(most / 2) * 2 : even(short);
   return a >= 1 ? { width: even(s * a), height: s } : { width: s, height: even(s / a) };
 }

@@ -67,14 +67,14 @@ test('“크게 보기” opens a large window: kinds with counts, one tile per 
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('fe-template-search')), true, 'the search field has the focus');
   // 종류와 개수: 전체는 모든 틀의 수
   const kinds = await dialog.locator('.fe-picker-kind[data-kind]').evaluateAll(nodes => nodes.map(n => [n.querySelector('span').textContent, Number(n.querySelector('small').textContent), n.getAttribute('aria-pressed')]));
-  assert.deepEqual(kinds.map(k => k[0]), ['전체', '기본 짜임', '주제 테마', '행사·연수', '디자인 세트']);
+  assert.deepEqual(kinds.map(k => k[0]), ['전체', '기본 틀', '주제 테마', '행사·연수', '디자인 세트', '단순한 짜임']);
   assert.equal(kinds[0][1], kinds.slice(1).reduce((n, k) => n + k[1], 0));
   assert.ok(kinds[0][1] > 100);
-  assert.deepEqual(kinds.filter(k => k[2] === 'true').map(k => k[0]), ['기본 짜임'], 'it opens on the kind of the first group');
+  assert.deepEqual(kinds.filter(k => k[2] === 'true').map(k => k[0]), ['기본 틀'], 'it opens on the kind of the first group');
   // 주제 테마: 표지 · 내용 한 벌이 표지 하나로 보인다
   await dialog.locator('.fe-picker-kind[data-kind="주제 테마"]').click();
   const themes = await dialog.locator('.fe-picker-tile').evaluateAll(nodes => nodes.map(n => ({id: n.dataset.layout, name: n.querySelector('small').textContent, width: Math.round(n.getBoundingClientRect().width)})));
-  assert.equal(themes.length * 2, kinds[2][1], 'one tile for each cover + page pair');
+  assert.equal(themes.length * 9, kinds[2][1], 'one tile for each set: a cover, seven pages and a blank page');
   assert.ok(themes.every(tile => !tile.id.endsWith('-page')));
   assert.ok(themes.every(tile => tile.width >= 170), `tiles are about twice the strip thumbnails (94px): ${themes[0].width}px`);
   // 고르면 오른쪽에 크게: 내 제목이 들어가고, 둘로 나뉜 표지 제목은 하나가 된다
@@ -86,16 +86,17 @@ test('“크게 보기” opens a large window: kinds with counts, one tile per 
   assert.doesNotMatch(bigWords, /책과 함께 떠나는|생각 여행/);
   assert.ok((await big.boundingBox()).width >= 300, 'a large preview');
   assert.equal(await dialog.locator('.fe-picker-keep').textContent(), '쓴 제목과 사진은 남아요. 바꾼 뒤에도 실행 취소로 되돌릴 수 있어요.');
-  assert.deepEqual(await dialog.locator('.fe-picker-page small').allTextContents(), ['표지', '내용']);
+  const pages = await dialog.locator('.fe-picker-page small').allTextContents();
+  assert.deepEqual([pages.length, pages[0], pages.at(-1)], [9, '표지', '빈 내용 장']);
   assert.equal(await dialog.locator('.fe-picker-apply').textContent(), '이 틀로 바꾸기');
   await shot(page, 'picker-desktop');
   // 같은 벌의 다른 장
   await dialog.locator('.fe-picker-page[data-page="tbook-page"]').click();
-  assert.equal(await dialog.locator('.fe-picker-side h3').textContent(), '책과 생각 · 내용');
+  assert.equal(await dialog.locator('.fe-picker-side h3').textContent(), '책과 생각 · 빈 내용 장');
   assert.equal(await dialog.locator('.fe-picker-tile.on').getAttribute('data-layout'), 'tbook-page', 'the tile of the set follows the chosen page');
   // 묶음을 고르면 그 벌의 장이 모두 보인다
   await dialog.locator('.fe-picker-kind[data-group="책과 생각"]').click();
-  assert.deepEqual(await dialog.locator('.fe-picker-tile small').allTextContents(), ['표지', '내용']);
+  assert.deepEqual(await dialog.locator('.fe-picker-tile small').allTextContents(), pages);
   await dialog.locator('.fe-picker-kind[data-group="책과 생각"]').click();
   assert.equal(await dialog.locator('.fe-picker-tile').count(), themes.length);
   // 찾기: 종류 안에서 낱말로 거른다. 없으면 없다고 알린다
@@ -109,12 +110,12 @@ test('“크게 보기” opens a large window: kinds with counts, one tile per 
   assert.match(await dialog.locator('.fe-picker-grid').textContent(), /맞는 틀이 없어요/);
   // 어느 종류를 보고 있든 낱말을 적으면 모든 종류에서 찾고, 낱말을 지우면 보던 종류로 돌아온다
   await dialog.locator('.fe-template-search').fill('');
-  await dialog.locator('.fe-picker-kind[data-kind="기본 짜임"]').click();
+  await dialog.locator('.fe-picker-kind[data-kind="단순한 짜임"]').click();
   await dialog.locator('.fe-template-search').fill('체육');
   assert.equal(await dialog.locator('.fe-picker-tile').count(), found);
   assert.equal(await dialog.locator('.fe-picker-kind[data-kind=""]').getAttribute('aria-pressed'), 'true');
   await dialog.locator('.fe-template-search').fill('');
-  assert.equal(await dialog.locator('.fe-picker-kind[data-kind="기본 짜임"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await dialog.locator('.fe-picker-kind[data-kind="단순한 짜임"]').getAttribute('aria-pressed'), 'true');
   // 닫기: Esc · 바깥 · × 어느 것으로 닫아도 장은 그대로이고, 초점은 "크게 보기"로 돌아온다
   // (찾는 낱말이 있을 때의 Esc 는 브라우저가 먼저 낱말을 지운다)
   const before = await stageWords(page);
@@ -153,7 +154,7 @@ test('“이 틀로 바꾸기” replaces the page at once with the title kept, 
   // 두 번 누르면 바로 바꾼다
   await page.locator('[data-template-picker]').click();
   await dialog.waitFor();
-  await dialog.locator('.fe-picker-kind[data-kind="기본 짜임"]').click();
+  await dialog.locator('.fe-picker-kind[data-kind="단순한 짜임"]').click();
   await dialog.locator('.fe-picker-tile[data-layout="band"]').dblclick();
   await dialog.waitFor({state: 'detached'});
   assert.match(await stageWords(page), /가을 소풍 안내.*알리고 싶은 내용을 써요/);
@@ -179,10 +180,10 @@ test('on a phone the window fills the screen and every control stays on it', opt
   await page.locator('[data-template-picker]').click();
   const dialog = page.locator('dialog.fe-template-picker');
   await dialog.waitFor();
-  // 글자판이 뜨지 않게 찾기 칸이 아니라 고른 틀에 초점이 있다. 한 벌이 아닌 틀에는 "같은 벌의 장" 칸이 없다
+  // 글자판이 뜨지 않게 찾기 칸이 아니라 고른 틀에 초점이 있다. 처음 고른 기본 틀은 한 벌이라 "같은 벌의 장"이 네 장 보인다
   assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('fe-picker-tile')), true);
   assert.doesNotMatch(await dialog.locator('.fe-picker-side').innerText(), /null|undefined/);
-  assert.equal(await dialog.locator('.fe-picker-pages').count(), 0);
+  assert.equal(await dialog.locator('.fe-picker-page').count(), 8);
   for (const [width, height] of [[390, 844], [360, 640], [320, 568]]) {
     await page.setViewportSize({width, height});
     const seen = await dialog.evaluate(node => {
@@ -200,5 +201,9 @@ test('on a phone the window fills the screen and every control stays on it', opt
     assert.ok(seen.tile.right - seen.tile.left >= 130, `${width}px: tiles are ${seen.tile.right - seen.tile.left}px wide`);
     if (width === 390) await shot(page, 'picker-phone');
   }
+  // 한 벌이 아닌 틀에는 "같은 벌의 장" 칸이 없다
+  await dialog.locator('.fe-picker-kind[data-kind="단순한 짜임"]').click();
+  await dialog.locator('.fe-picker-tile').first().click();
+  assert.equal(await dialog.locator('.fe-picker-pages').count(), 0);
   assert.deepEqual(errors, []);
 });

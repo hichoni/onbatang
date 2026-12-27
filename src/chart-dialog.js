@@ -27,11 +27,12 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
   const title = el('input', { class: 'fe-chart-input', type: 'text', maxlength: String(CHART_LIMITS.title), value: c.title || '', placeholder: '예) 우리 반이 좋아하는 과일', 'aria-label': '차트 제목', dataset: { chartTitle: '' } });
   const unit = el('input', { class: 'fe-chart-input unit', type: 'text', maxlength: String(CHART_LIMITS.unit), value: c.unit || '', placeholder: '명 · cm · %', 'aria-label': '단위', dataset: { chartUnit: '' } });
   const vals = el('input', { type: 'checkbox', checked: c.vals !== false, dataset: { chartVals: '' } });
+  const big = el('input', { type: 'checkbox', checked: c.big === true, dataset: { chartBig: '' } });
   const palettes = el('div', { class: 'fe-chart-palettes', role: 'radiogroup', 'aria-label': '색 묶음' });
   const paste = el('textarea', { class: 'fe-chart-paste', rows: '4', placeholder: '항목\t1모둠\t2모둠\n사과\t8\t6\n바나나\t5\t7', 'aria-label': '표 붙여넣기', dataset: { chartPaste: '' } });
   const round = () => c.kind === 'pie' || c.kind === 'donut';
 
-  const draw = () => preview.replaceChildren(Object.assign(chartView({ ...c, title: title.value, unit: unit.value, vals: vals.checked }), {}));
+  const draw = () => preview.replaceChildren(Object.assign(chartView({ ...c, title: title.value, unit: unit.value, vals: vals.checked, big: big.checked }), {}));
   const kindButtons = () => kinds.replaceChildren(...CHART_KINDS.map(([id, name]) => el('button', {
     class: `fe-chart-kind${c.kind === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(c.kind === id), dataset: { chartKind: id },
     onClick: () => { c.kind = id; kindButtons(); grid(); draw(); },
@@ -82,18 +83,19 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
     note.textContent = `표를 붙여 넣었어요: 항목 ${got.labels.length}개 · 계열 ${got.series.length}개${got.series.length >= CHART_LIMITS.series || got.labels.length >= CHART_LIMITS.labels ? ` (항목 ${CHART_LIMITS.labels}개 · 계열 ${CHART_LIMITS.series}개까지)` : ''}.`;
   }
   for (const input of [title, unit]) input.addEventListener('input', draw);
-  vals.addEventListener('change', draw);
+  for (const box of [vals, big]) box.addEventListener('change', draw);
 
   const dialog = el('dialog', { class: 'fe-chart-dlg', 'aria-labelledby': 'fe-chart-dlg-title' });
   let done = false;
   const close = () => { if (done) return; done = true; try { dialog.close(); } catch { /* 이미 닫힘 */ } dialog.remove(); onClose?.(); };
   const apply = () => {
     if (table.querySelector('[aria-invalid]')) { note.textContent = '숫자가 아닌 칸이 있어요. 빨간 칸을 고쳐 주세요.'; table.querySelector('[aria-invalid]').focus(); return; }
-    const out = cleanChart({ ...c, title: title.value, unit: unit.value, vals: vals.checked });
+    const out = cleanChart({ ...c, title: title.value, unit: unit.value, vals: vals.checked, big: big.checked });
     if (!out) return;
     if (!out.title) out.title = undefined;
     if (!out.unit) out.unit = undefined;
     if (out.vals !== false) out.vals = undefined;
+    if (!out.big) out.big = undefined;
     onApply?.(out);
     close();
   };
@@ -104,7 +106,7 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
         el('div', { class: 'fe-chart-side' },
           kinds,
           el('label', { class: 'fe-chart-field' }, el('span', { text: '제목' }), title),
-          el('div', { class: 'fe-chart-row' }, el('label', { class: 'fe-chart-field' }, el('span', { text: '단위' }), unit), el('label', { class: 'fe-chart-check' }, vals, ' 값 보이기')),
+          el('div', { class: 'fe-chart-row' }, el('label', { class: 'fe-chart-field' }, el('span', { text: '단위' }), unit), el('label', { class: 'fe-chart-check' }, vals, ' 값 보이기'), el('label', { class: 'fe-chart-check' }, big, ' 글자 크게(항목 9개까지)')),
           el('div', { class: 'fe-chart-field' }, el('span', { text: '색' }), palettes),
           el('div', { class: 'fe-chart-tablewrap' }, table),
           note,

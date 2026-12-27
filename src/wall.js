@@ -33,7 +33,7 @@ export function newWallActivity({ id: wall, title, code } = {}) {
   return cleanWallActivity({ version: 1, kind: 'wall', id: newId('a'), wall, title, code });
 }
 
-const ratio = (value) => (typeof value === 'number' && value >= 0.25 && value <= 4 ? value : 16 / 9);
+const ratio = (value) => (typeof value === 'number' && value >= 0.125 && value <= 8 ? value : 16 / 9);
 const text = (value, x, y, w, size, extra = {}) => ({ id: newId('e'), t: 'text', layout: 'slide', text: value, x, y, w, size, color: '#24322d', align: 'c', font: 'gothic', ...extra });
 const box = (x, y, w, h, color, shape = 'round') => ({ id: newId('e'), t: 'shape', layout: 'slide', shape, x, y, w, h, color });
 

@@ -109,7 +109,7 @@ export function configure(next = {}) {
   if (next.fontAliases && typeof next.fontAliases === 'object') config.fontAliases = { ...next.fontAliases };
   if (typeof next.cleanImage === 'function') config.cleanImage = next.cleanImage;
   if (Array.isArray(next.backgrounds) && next.backgrounds.length) config.backgrounds = next.backgrounds;
-  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(4, Math.max(0.25, next.aspect));
+  if (Number.isFinite(next.aspect) && next.aspect > 0) config.aspect = Math.min(8, Math.max(0.125, next.aspect));
   if (next.sheet === null || (next.sheet?.mm > 0 && next.sheet.aspect > 0)) config.sheet = next.sheet;
   if (Number.isFinite(next.photoEdge) && next.photoEdge >= 400 && next.photoEdge <= 2400) config.photoEdge = Math.round(next.photoEdge);
   for (const key of ['maxItems', 'maxPhotos', 'maxText', 'maxUploads']) {
@@ -1114,6 +1114,14 @@ export function reshapeItems(items, from, to, { fit = false } = {}) {
       next = { ...it, h: it.h * k };
     }
     if (next === it) return it;
+    // 한쪽 변만 크기 한도에 걸리면 그림이 찌그러진다. 너무 크면 두 변을 같은 배율로 줄이고, 너무 작으면 작은 요소로 적어 그 크기를 지킨다.
+    // 네모(모서리를 둥글릴 수 있는 도형)는 바탕이나 카드로 쓰므로 너비를 줄이지 않는다. 줄이면 그 위의 글이 밖으로 나온다.
+    if (it.t === 'shape' || it.t === 'art' || it.t === 'yt' || it.t === 'image') {
+      const m = it.t === 'shape' && shapeAsset(it.shape).corner ? 1 : Math.min(1, (it.t === 'image' ? photoMax().h : SIZE.max) / next.h);
+      if (m < 1) next = { ...next, w: next.w * m, h: next.h * m };
+      if (it.t === 'shape' && (next.w < SIZE.min || next.h < heightMin(next)) || it.t === 'image' && Math.min(next.w, next.h) < photoMin(next)) next = { ...next, layout: 'slide' };
+      else if (it.t === 'art' && next.w < SIZE.min) next = { ...next, h: next.h * SIZE.min / next.w, w: SIZE.min };
+    }
     const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
     return covered ? coverItem(clean) : clean;
   });
@@ -1232,11 +1240,17 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   if (!written.length || !places.length) return none;
   const title = words(biggest(written)[0]);
   if (title.length > 40 || title.split('\n').length > 3) return none;
-  const [slot, ...rest] = biggest(places);
-  // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 1.6배 안). 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
+  // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 0.5~1.6배). 옆에 나란한 글은 제목 둘이다. 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
   const aspect = config.aspect > 0 ? config.aspect : 1;
-  const split = rest.every((it, i) => !/\n/.test(words(it)) && (it.y - (rest[i - 1] || slot).y) / aspect <= slot.size * 1.6);
-  if (rest.length && (!split || /\n/.test(words(slot)))) return none;
+  const stacked = (list) => list.every((it, i) => { const gap = i ? (it.y - list[i - 1].y) / aspect / it.size : 1; return !/\n/.test(words(it)) && gap >= .5 && gap <= 1.6; });
+  let pieces = biggest(places);
+  // 두세 글자짜리 첫 줄("수업 / 나눔의 날")도 같은 크기로 이어지면 제목의 조각이다
+  const wider = texts(to).filter((it) => it.size === pieces[0].size && /^[\uac00-\ud7a3]{2,3}$/.test(words(it)) || pieces.includes(it)).sort((a, b) => a.y - b.y);
+  if (wider.length > pieces.length && stacked(wider)) pieces = wider;
+  if (pieces.length > 1 && !stacked(pieces)) return none;
+  const [slot, ...rest] = pieces;
+  // 한 글자씩 내려 쓴 세로 제목 자리에는 가로로 쓴 제목이 들어가지 않는다
+  if (/^\S(?:\s*\n\s*\S){2,}$/.test(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
   return { items: to.filter((it) => !rest.includes(it)).map((it) => { if (it !== slot) return it; const { runs, ...kept } = it; return { ...kept, text: title }; }), title };
 }

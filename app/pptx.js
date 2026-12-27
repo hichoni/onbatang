@@ -48,13 +48,13 @@ const NOTES_BODY = '<p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder 1"/><p:cNv
 const notesText = text => `<p:sp>${NOTES_BODY}<p:txBody><a:bodyPr/><a:lstStyle/>${text.split('\n').map(line => line ? `<a:p><a:r><a:rPr lang="ko-KR" dirty="0"/><a:t xml:space="preserve">${xml(line)}</a:t></a:r></a:p>` : '<a:p><a:endParaRPr lang="ko-KR"/></a:p>').join('')}</p:txBody></p:sp>`;
 
 function dimensions(size, aspect) {
-  let ratio = Number.isFinite(aspect) && aspect >= .25 && aspect <= 4 ? aspect : 16 / 9;
+  let ratio = Number.isFinite(aspect) && aspect >= .125 && aspect <= 8 ? aspect : 16 / 9;
   if (size !== undefined) {
     // A4(210 × 297): 픽셀이 아니라 mm 로 적힌 비율이다. PowerPoint 의 A4 용지 크기 그대로.
     if (size?.unit === 'px' && Math.min(size.width, size.height) === 210 && Math.max(size.width, size.height) === 297) return {width: size.width * 36000, height: size.height * 36000, aspect: size.width / size.height};
     if (!object(size) || !['px', 'pt', 'emu'].includes(size.unit) || !Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) fail('INVALID_SLIDE_SIZE', '슬라이드 크기를 확인해 주세요.');
     ratio = size.width / size.height;
-    if (ratio < .25 || ratio > 4) fail('INVALID_SLIDE_SIZE', '지원하는 슬라이드 비율은 1:4부터 4:1까지예요.');
+    if (ratio < .125 || ratio > 8) fail('INVALID_SLIDE_SIZE', '지원하는 슬라이드 비율은 1:8부터 8:1까지예요.');
     const scale = {px: 9525, pt: 12700, emu: 1}[size.unit];
     if (size.unit !== 'px' || (size.width >= 128 && size.height >= 128)) {
       const width = Math.round(size.width * scale), height = Math.round(size.height * scale);

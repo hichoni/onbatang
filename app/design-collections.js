@@ -14,7 +14,7 @@ export const COLLECTIONS = Object.freeze([
 ].map(value=>Object.freeze({...value,slides:5})));
 
 const ASPECT = 16/9;
-const validAspect = value => Number.isFinite(Number(value)) && Number(value)>=.25 && Number(value)<=4 ? Number(value) : ASPECT;
+const validAspect = value => Number.isFinite(Number(value)) && Number(value)>=.125 && Number(value)<=8 ? Number(value) : ASPECT;
 const em = value => [...String(value)].reduce((sum,char)=>sum+(/\s/.test(char)?.34:/[A-Za-z0-9.,:;/+—-]/.test(char)?.62:1),0);
 function canvas(aspect, collection, index, {dark=false}={}) {
   const a=validAspect(aspect),b=board(a),H=b.H,wide=a>=1.25;

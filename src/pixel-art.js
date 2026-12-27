@@ -31,7 +31,7 @@ export function newPixelActivity(options = {}) {
   return cleanPixelActivity({ version: 1, kind: 'pixel-art', id: newId('a'), title: '나만의 픽셀아트', instructions: '색을 고르고 칸을 눌러 그림을 만들어 보세요.', size, palette: [...PIXEL_ART_PALETTE], cells: Array(size ** 2).fill(-1), ...options });
 }
 
-const ratio = value => typeof value === 'number' && value >= 0.25 && value <= 4 ? value : 16 / 9;
+const ratio = value => typeof value === 'number' && value >= 0.125 && value <= 8 ? value : 16 / 9;
 const text = (value, x, y, w, size, extra = {}) => ({ id: newId('e'), t: 'text', layout: 'slide', text: value, x, y, w, size, color: '#273f3a', align: 'c', font: 'gothic', ...extra });
 function picture(url, x, y, w, aspect) {
   if (typeof url !== 'string' || !/^data:image\/png;base64,[A-Za-z\d+/=]+$/.test(url) || url.length > 4_000_000) throw new DocumentError('INVALID_ACTIVITY_IMAGE', 'activity.image', url);
