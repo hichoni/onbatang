@@ -6,21 +6,41 @@ function runtime(player, channel) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
   const metas = new Map();
   post('hello');
-  let k = 1, editing = true, selected = null, typing = null, drag = null, serial = 0, lastBox = '', host = null, ui = null;
+  let k = 1, editing = true, selected = null, typing = null, drag = null, serial = 0, lastBox = '', host = null, ui = null, fit = '';
 
-  // ---------- 고치는 동안 발표의 시계를 멈춘다 ----------
-  // 1초마다 장을 다시 그리는 발표에서는 글을 치거나 끄는 도중에 그 요소가 사라진다. 그동안 온 차례는 모아 두었다가 끝나면 돌린다.
-  const later = setTimeout.bind(window), nextFrame = requestAnimationFrame.bind(window), waits = []; let frozen = false;
+  // ---------- 고치는 동안 발표의 시간을 멈춘다 ----------
+  // 화면을 누르면 발표의 시계 · 차례 넘기기 · 소리가 멈추고, 장을 넘기거나 '이어서'를 누르면 멈춘 곳부터 다시 흐른다.
+  // 그러지 않으면 1초마다 장을 다시 그리는 발표에서 고르던 것이 사라지고, 저절로 넘어가는 발표에서 엉뚱한 장을 고치게 된다.
+  const later = setTimeout.bind(window), nextFrame = requestAnimationFrame.bind(window), clock = performance.now.bind(performance), today = Date.now.bind(Date);
+  const frames = new Map(), timers = new Map(), sounds = new Set(), players = new Set(), studios = new Set(); let frozen = false, held = false, lost = 0, since = 0;
+  const behind = () => lost + (frozen ? clock() - since : 0);
+  const arm = (id, t) => { t.due = clock() + t.left; t.real = later(() => { timers.delete(id); t.fn(); }, t.left); };
   (() => {
-    const stopTimer = clearTimeout.bind(window), every = setInterval.bind(window), stopFrame = cancelAnimationFrame.bind(window);
-    const drop = (key) => { const i = waits.findIndex((w) => w[0] === key); if (i >= 0) waits.splice(i, 1); };
-    window.setTimeout = (fn, ms, ...rest) => { if (typeof fn !== 'function') return later(fn, ms); const id = later(() => { if (frozen) waits.push([`t${id}`, () => fn.apply(window, rest)]); else fn.apply(window, rest); }, ms); return id; };
+    const stopTimer = clearTimeout.bind(window), every = setInterval.bind(window), stopFrame = cancelAnimationFrame.bind(window), play = HTMLMediaElement.prototype.play; let next = 1e6;
+    window.setTimeout = (fn, ms, ...rest) => { const id = next++, t = { fn: typeof fn === 'function' ? () => fn.apply(window, rest) : () => (0, eval)(String(fn)), left: Math.max(0, Number(ms) || 0) }; timers.set(id, t); if (!frozen) arm(id, t); return id; };
     window.setInterval = (fn, ms, ...rest) => (typeof fn !== 'function' ? every(fn, ms) : every(() => { if (!frozen) fn.apply(window, rest); }, ms));
-    window.clearTimeout = window.clearInterval = (id) => { drop(`t${id}`); stopTimer(id); };
-    window.requestAnimationFrame = (fn) => { const id = nextFrame((time) => { if (frozen) waits.push([`f${id}`, () => fn(performance.now())]); else fn(time); }); return id; };
-    window.cancelAnimationFrame = (id) => { drop(`f${id}`); stopFrame(id); };
+    window.clearTimeout = window.clearInterval = (id) => { const t = timers.get(id); if (t) { stopTimer(t.real); timers.delete(id); } else stopTimer(id); };
+    window.requestAnimationFrame = (fn) => { const id = nextFrame((time) => { if (frozen) frames.set(id, fn); else fn(time - lost); }); return id; };
+    window.cancelAnimationFrame = (id) => { frames.delete(id); stopFrame(id); };
+    performance.now = () => clock() - behind(); Date.now = () => Math.round(today() - behind());
+    HTMLMediaElement.prototype.play = function () { players.add(this); if (frozen && !this.muted) { sounds.add(this); return Promise.resolve(); } return play.call(this); };
+    for (const name of ['AudioContext', 'webkitAudioContext']) if (window[name]) window[name] = new Proxy(window[name], { construct(target, args) { const made = new target(...args); studios.add(made); if (frozen) made.suspend(); return made; } });
+    freeze.stop = stopTimer;
   })();
-  const freeze = (on) => { frozen = on; if (!on) for (const [, fn] of waits.splice(0)) later(fn, 0); };
+  function freeze(on) {
+    if (on === frozen) return;
+    if (on) {
+      since = clock(); frozen = true; for (const t of timers.values()) { freeze.stop(t.real); t.left = Math.max(0, t.due - clock()); }
+      for (const m of new Set([...players, ...document.querySelectorAll('audio,video')])) if (!m.paused && !m.ended) { sounds.add(m); m.pause(); }
+      for (const c of studios) if (c.state === 'running') c.suspend();
+    } else {
+      lost += clock() - since; frozen = false; for (const [id, t] of timers) arm(id, t);
+      for (const [id, fn] of [...frames]) nextFrame((time) => { if (frames.delete(id)) fn(time - lost); });
+      for (const m of sounds) m.play().catch(() => {}); sounds.clear(); for (const c of studios) if (c.state === 'suspended') c.resume();
+    }
+  }
+  const pace = () => freeze(!!(typing || drag || (held && editing)));
+  const hold = (on) => { if (held !== on) { held = on; post('held', { held }); } pace(); };
   const editOf = (id) => player.state.edits.find((e) => e.id === id);
   const cssOf = (id) => editOf(id)?.css || {};
   const isSvg = (n) => n.namespaceURI === 'http://www.w3.org/2000/svg' && n.localName !== 'svg';
@@ -45,11 +65,40 @@ function runtime(player, channel) {
     while (at.parentElement && at.parentElement !== document.body && !MEDIA.has(at.localName) && /^inline/.test(getComputedStyle(at).display) && !/flex|grid/.test(getComputedStyle(at.parentElement).display) && at.parentElement.textContent.trim().length > at.textContent.trim().length) at = at.parentElement;
     return at;
   }
+  /** inert 로 막아 둔 층은 누르기와 글 고치기에서 통째로 빠진다. 고치는 동안에만 풀고, 장을 넘기거나 눌러 볼 때 돌려놓는다. */
+  const shut = new Set(), open = () => { for (const n of document.querySelectorAll('[inert]')) { shut.add(n); n.removeAttribute('inert'); } }, close = () => { for (const n of shut) n.setAttribute('inert', ''); shut.clear(); };
   function hit(x, y) {
+    open();
     const list = document.elementsFromPoint(x, y).filter((n) => n !== host && n !== document.documentElement && n !== document.body);
     // 글 옆의 빈 곳(제목 줄의 오른쪽 등)을 눌러도 그 글을 고른다.
-    const found = list.find((n) => painted(n, x, y) && seen(n)) || list.find((n) => hasText(n) && seen(n));
+    // 화면을 통째로 덮은 비치는 무늬나 막은 지나쳐 그 밑의 것을 고른다. 밑에 아무것도 없을 때만 그 막을 고른다.
+    let cover = null;
+    for (const n of list) {
+      if (!painted(n, x, y) || !seen(n)) continue;
+      if (!wide(n)) return block(n);
+      if (n === selected) { cover = n; break; } if (sheer(n, x, y)) { cover ||= n; continue; }
+      if (!cover || ['img', 'image', 'video'].includes(n.localName)) cover = n; break;
+    }
+    const found = cover || list.find((n) => hasText(n) && seen(n));
     return found ? block(found) : null;
+  }
+  const wide = (n) => { const r = n.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
+  /** 발표가 원래 누를 수 없게 해 둔 것인지. 고치는 동안 걸어 둔 규칙을 잠깐 끄고 읽는다. */
+  const idle = new WeakMap(), passive = (n) => { if (!idle.has(n)) { reach.disabled = true; idle.set(n, getComputedStyle(n).pointerEvents === 'none'); reach.disabled = !editing; } return idle.get(n); };
+  let dot = null;
+  /** 밑이 비쳐 보이는 막인지 */
+  function sheer(n, x, y) {
+    const s = getComputedStyle(n); if (Number(s.opacity) < 0.95 || s.mixBlendMode !== 'normal' || s.maskImage !== 'none') return true;
+    if (n.localName === 'img') {
+      // 그림은 누른 자리의 점이 비치는지 직접 본다. 읽을 수 없는 그림(다른 곳의 주소)은 막힌 것으로 본다.
+      const r = n.getBoundingClientRect(), iw = n.naturalWidth, ih = n.naturalHeight; if (!iw || !ih) return true;
+      const sx = r.width / iw, sy = r.height / ih, z = s.objectFit === 'cover' ? Math.max(sx, sy) : ['contain', 'scale-down'].includes(s.objectFit) ? Math.min(sx, sy) : 0, zx = z || sx, zy = z || sy;
+      const px = (x - r.left - (r.width - iw * zx) / 2) / zx, py = (y - r.top - (r.height - ih * zy) / 2) / zy; if (px < 0 || py < 0 || px >= iw || py >= ih) return true;
+      try { dot ||= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }); dot.clearRect(0, 0, 1, 1); dot.drawImage(n, Math.floor(px), Math.floor(py), 1, 1, 0, 0, 1, 1); return dot.getImageData(0, 0, 1, 1).data[3] < 200; } catch { return false; }
+    }
+    if (MEDIA.has(n.localName) || isSvg(n)) return n.localName !== 'video' && passive(n);
+    const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(s.backgroundColor); if (!alpha || Number(alpha[1]) > 0.95) return clear(s.backgroundColor) && passive(n);
+    return s.backgroundImage === 'none' || /transparent|rgba\(/.test(s.backgroundImage) || passive(n);
   }
   function idOf(node) {
     let id = node.getAttribute(ATTR);
@@ -175,7 +224,7 @@ function runtime(player, channel) {
     preview(d.next); frame();
   }
   function endDrag() {
-    const d = drag; drag = null; line(null, null); if (!typing) freeze(false); if (d) nextFrame(() => { if (!drag) d.node.removeAttribute(HOLD); });
+    const d = drag; drag = null; line(null, null); pace(); if (d) nextFrame(() => { if (!drag) d.node.removeAttribute(HOLD); });
     if (d?.live && d.next) change(d.next, { label: { move: '옮김', rotate: '돌림' }[d.type] || '크기' });
     else if (d) { if (Object.keys(d.css).length) post('reset'); if (d.pick) select(d.pick); }
   }
@@ -224,7 +273,7 @@ function runtime(player, channel) {
       const list = player.state.edits.map((e) => { if (!note.inside.includes(e.id)) return e; const { html, text, ...rest } = e; return rest; }), old = list.find((e) => e.id === note.id), next = { ...note.meta, ...old, id: note.id, css: old?.css || {}, html: note.html, split: note.split };
       player.apply(old ? list.map((e) => (e === old ? next : e)) : [...list, next]); post('text', note);
     } else player.place();
-    if (!drag) freeze(false); post('typing', { on: false });
+    pace(); post('typing', { on: false });
   }
 
   // ---------- 새로 넣기 ----------
@@ -261,7 +310,7 @@ function runtime(player, channel) {
     olds.forEach((old, i) => {
       if (!news[i] || (i && !old.id && !from.id)) return; const a = getComputedStyle(old), b = getComputedStyle(news[i]), add = {};
       for (const name of a) if (!/^(-webkit-|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition)/.test(name) && a.getPropertyValue(name) !== b.getPropertyValue(name)) add[name] = a.getPropertyValue(name);
-      if (i) for (const [name, value] of Object.entries(add)) news[i].style.setProperty(name, value); else for (const [name, value] of Object.entries(add)) if (!(name in css)) css[name] = value;
+      if (i) for (const [name, value] of Object.entries(add)) news[i].style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit)); else for (const [name, value] of Object.entries(add)) if (!(name in css)) css[name] = value;
     });
   }
   function copy(id) {
@@ -270,8 +319,8 @@ function runtime(player, channel) {
     for (const a of node.attributes) if (![ATTR, AWAY, HOLD, 'id', 'contenteditable'].includes(a.name)) attrs[a.name] = a.value;
     // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양은 그대로 옮겨 적는다.
     const deep = [...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}]`));
-    [...inner.querySelectorAll('*')].forEach((n, i) => { for (const [name, value] of Object.entries(deep[i] ? cssOf(deep[i].getAttribute(ATTR)) : {})) n.style.setProperty(name, value, 'important'); for (const a of ['id', AWAY, HOLD]) n.removeAttribute(a); n.setAttribute(ATTR, `${id}-${i + 1}`); });
-    const edit = { id, add: { tag: node.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css } }, scene = player.scene();
+    [...inner.querySelectorAll('*')].forEach((n, i) => { for (const [name, value] of Object.entries(deep[i] ? cssOf(deep[i].getAttribute(ATTR)) : {})) n.style.setProperty(name, isSvg(deep[i]) ? value : player.scaled(value, fit), 'important'); for (const a of ['id', AWAY, HOLD]) n.removeAttribute(a); n.setAttribute(ATTR, `${id}-${i + 1}`); });
+    const edit = { id, add: { tag: node.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css }, ...(isSvg(node) ? { svg: true } : {}) }, scene = player.scene();
     if (scene !== null) edit.scene = scene;
     player.apply([...player.state.edits, edit]);
     const made = player.nodeOf(id);
@@ -288,6 +337,9 @@ function runtime(player, channel) {
     ui.innerHTML = `<style>.box,.hover{position:fixed;box-sizing:border-box;pointer-events:none}.box{border:calc(2px*var(--u)) solid #2f7bff}.box.typing{border-style:dashed}.hover{border:calc(1.5px*var(--u)) solid #2f7bff99}
 .box i{position:absolute;width:calc(13px*var(--u));height:calc(13px*var(--u));margin:calc(-7px*var(--u));background:#fff;border:calc(2px*var(--u)) solid #2f7bff;border-radius:50%;box-sizing:border-box;pointer-events:auto;touch-action:none}
 .box i::after{content:"";position:absolute;inset:calc(-9px*var(--u))}
+.box.small [data-h=e]{margin-left:calc(5px*var(--u))}.box.small [data-h=s]{margin-top:calc(5px*var(--u))}.box.small [data-h=ne],.box.small [data-h=se]{margin-left:calc(3px*var(--u))}.box.small [data-h=nw],.box.small [data-h=sw]{margin-left:calc(-17px*var(--u))}.box.small [data-h=nw],.box.small [data-h=ne]{margin-top:calc(-17px*var(--u))}.box.small [data-h=sw],.box.small [data-h=se]{margin-top:calc(3px*var(--u))}.box.small [data-h=rotate]{margin-top:calc(-17px*var(--u))}
+/* 잡는 자리는 바깥쪽으로만 넓힌다. 안쪽은 끌어 옮기는 자리다. */
+[data-h=e]::after,[data-h=ne]::after,[data-h=se]::after{left:0!important}[data-h=nw]::after,[data-h=sw]::after{right:0!important}[data-h=s]::after,[data-h=sw]::after,[data-h=se]::after{top:0!important}[data-h=nw]::after,[data-h=ne]::after,[data-h=rotate]::after{bottom:0!important}
 [data-h=nw]{left:0;top:0;cursor:nwse-resize}[data-h=ne]{left:100%;top:0;cursor:nesw-resize}[data-h=sw]{left:0;top:100%;cursor:nesw-resize}[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
 [data-h=e]{left:100%;top:50%;border-radius:calc(4px*var(--u))!important;cursor:ew-resize}[data-h=s]{left:50%;top:100%;border-radius:calc(4px*var(--u))!important;cursor:ns-resize}[data-h=rotate]{left:50%;top:calc(-28px*var(--u));cursor:grab;background:#2f7bff!important}
 .typing i{display:none}.gx,.gy{position:fixed;background:#ff3d81}.gx{top:0;bottom:0;width:calc(1.5px*var(--u))}.gy{left:0;right:0;height:calc(1.5px*var(--u))}[hidden]{display:none!important}</style>
@@ -296,11 +348,11 @@ function runtime(player, channel) {
     ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId); });
   }
   const scaleUi = () => host?.style.setProperty('--u', String(1 / k));
-  const fit = (node, box) => { const r = node.getBoundingClientRect(); Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
+  const wrap = (node, box) => { const r = node.getBoundingClientRect(); Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
   /** 요소가 화면에서 얼마나 돌아가 있는지(도) */
   function turned(node) { const m = [1, 0]; let x = m[0], y = m[1]; for (let n = node; n && n.nodeType === 1; n = n.parentElement) { const s = getComputedStyle(n); if (s.rotate === 'none' && s.transform === 'none') continue; const { x: u, y: v } = own(n); [x, y] = [x * u[0] + y * v[0], x * u[1] + y * v[1]]; } return { angle: Math.atan2(y, x) * 180 / Math.PI, scale: Math.hypot(x, y) }; }
   function outline(node, box) {
-    const { angle } = turned(node); if (Math.abs(angle) < 0.5) { box.style.transform = ''; fit(node, box); return; }
+    const { angle } = turned(node); if (Math.abs(angle) < 0.5) { box.style.transform = ''; wrap(node, box); return; }
     // 가운데는 같고, 가로 · 세로는 화면에 보이는 네모를 그 각도로 되돌려 구한다.
     const r = node.getBoundingClientRect(), [w, h] = sizeOf(node), a = angle * Math.PI / 180, c = Math.abs(Math.cos(a)), t = Math.abs(Math.sin(a)), zoom = r.width / (w * c + h * t || 1);
     Object.assign(box.style, { left: `${r.left + r.width / 2 - w * zoom / 2}px`, top: `${r.top + r.height / 2 - h * zoom / 2}px`, width: `${w * zoom}px`, height: `${h * zoom}px`, transform: `rotate(${angle}deg)` });
@@ -309,7 +361,7 @@ function runtime(player, channel) {
   /** 발표가 장을 다시 그려 고른 요소가 새것으로 바뀌면 같은 자리의 새 요소를 이어서 고른다. */
   function refind(id) {
     const meta = metas.get(id), node = meta?.path && player.locate({ id, ...meta });
-    if (!node) { if (drag) { drag = null; line(null, null); freeze(false); } select(null); return null; }
+    if (!node) { if (drag) { drag = null; line(null, null); pace(); } select(null); return null; }
     player.bind(node, { id }); selected = node; lastBox = ''; if (drag) { drag.node = node; node.setAttribute(HOLD, ''); } return node;
   }
   function frame() {
@@ -319,18 +371,25 @@ function runtime(player, channel) {
     if (box.hidden === show) box.hidden = !show;
     if (!show) return;
     const key = `${r.left}|${r.top}|${r.width}|${r.height}`;
-    if (key !== lastBox) { lastBox = key; outline(node, box); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(node); }
+    if (key !== lastBox) { lastBox = key; outline(node, box); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(node); }
   }
-  const loop = () => { if (!host.isConnected) document.documentElement.append(host); frame(); nextFrame(loop); };
+  let page = null;
+  const loop = () => {
+    // 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 듣기가 모두 떨어진다. 새 문서에 다시 건다.
+    if (page !== document.documentElement && document.head && document.body) { page = document.documentElement; selected = typing = drag = null; player.state.hold = null; metas.clear(); document.head.append(reach); listen(); pace(); player.apply(player.state.edits); announce(); }
+    if (!reach.isConnected) document.head?.append(reach);
+    if (!host.isConnected) document.documentElement?.append(host); frame(); nextFrame(loop);
+  };
 
   // ---------- 누르기 · 글쇠: 발표의 스크립트보다 먼저 받는다 ----------
   const inside = (e) => typing && typing.node.contains(e.target);
   const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   const ours = (e) => e.composedPath()[0]?.dataset?.h && e.target === host;
+  function listen() {
   addEventListener('pointerdown', (e) => {
     if (!editing || ours(e)) return;
     if (inside(e)) { e.stopImmediatePropagation(); return; }
-    stop(e); if (e.button) return;
+    stop(e); if (e.button) return; hold(true);
     window.focus(); post('focus');       // 누르기를 막아 두어서 글쇠가 이 화면으로 오지 않는다. 직접 옮긴다.
     const node = hit(e.clientX, e.clientY); ui.querySelector('.hover').hidden = true;
     if (typing) finish();
@@ -338,8 +397,10 @@ function runtime(player, channel) {
     if (selected && node && selected !== node && selected.contains(node)) { begin('move', e); drag.pick = node; return; }
     // 화면을 다 덮은 바탕은 처음 누를 때 끌려가지 않게 하고, 고른 뒤에 끌면 움직인다.
     const r = node?.getBoundingClientRect(), ground = !!r && node !== selected && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9;
+    // 손가락으로 아래로 내려가는 쪽을 밀 때 요소가 끌려오지 않게, 손가락은 고른 뒤에 끌 때만 옮긴다.
+    const swipe = e.pointerType === 'touch' && node !== selected && document.documentElement.scrollHeight > innerHeight * 1.2;
     if (node !== selected) select(node);
-    if (node && !ground) begin('move', e);
+    if (node && !ground && !swipe) begin('move', e);
   }, true);
   addEventListener('pointermove', (e) => {
     if (!editing) return;
@@ -348,11 +409,11 @@ function runtime(player, channel) {
     if (ours(e)) return;
     e.stopImmediatePropagation();
     const node = e.pointerType === 'touch' ? null : hit(e.clientX, e.clientY), hover = ui.querySelector('.hover');
-    hover.hidden = !node || node === selected; if (!hover.hidden) fit(node, hover);
+    hover.hidden = !node || node === selected; if (!hover.hidden) wrap(node, hover);
   }, true);
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (drag) endDrag(); }, true);
   addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); const node = hit(e.clientX, e.clientY); if (node) { select(node); if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node); } }, true);
-  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) e.stopImmediatePropagation(); else stop(e); }, { capture: true, passive: false });
+  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
   addEventListener('wheel', (e) => { if (editing) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
     if (e.__oe) return;
@@ -372,12 +433,14 @@ function runtime(player, channel) {
     if (name === 'paste' && typing) { e.preventDefault(); (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').split('\n').forEach((text, i) => { if (i) document.execCommand('insertLineBreak'); if (text) document.execCommand('insertText', false, text); }); }
   }, true);
   addEventListener('blur', () => { if (drag) endDrag(); });
+  addEventListener('onbatang:change', tellDeck); addEventListener('message', heard); addEventListener('load', () => { tellDeck(); announce('palette'); });
+  }
 
   // ---------- 장 넘기기 ----------
   const deck = () => { try { const s = window.onbatangPresentation?.getState?.(); return Number.isInteger(s?.index) && Number.isInteger(s?.total) ? { index: s.index, total: s.total } : null; } catch { return null; } };
   const tellDeck = () => post('deck', { deck: deck() });
   function step(by, to = null) {
-    if (typing) finish(); select(null);
+    if (typing) finish(); select(null); close();
     const d = deck();
     try {
       if (d && window.onbatangPresentation.go) window.onbatangPresentation.go(Math.max(0, Math.min(d.total - 1, to ?? d.index + by)));
@@ -386,9 +449,8 @@ function runtime(player, channel) {
         for (const name of ['keydown', 'keyup']) { const e = new KeyboardEvent(name, { key, code: key, keyCode: by > 0 ? 39 : 37, which: by > 0 ? 39 : 37, bubbles: true, cancelable: true }); e.__oe = true; (document.activeElement || document.body).dispatchEvent(e); }
       }
     } catch (error) { console.warn(error); }
-    later(tellDeck, 60);
+    hold(false); later(tellDeck, 60);
   }
-  addEventListener('onbatang:change', tellDeck);
   /** 문서가 :root 에 적어 둔 색 이름들. 하나를 바꾸면 그 색을 쓰는 곳이 모두 바뀐다. */
   function palette() {
     const found = new Map(), root = getComputedStyle(document.documentElement);
@@ -397,20 +459,22 @@ function runtime(player, channel) {
     return out;
   }
 
-  addEventListener('message', (e) => {
+  function heard(e) {
     const m = e.data; if (e.source !== parent || m?.channel !== channel) return;
-    if (m.type === 'apply') { player.apply(m.edits); lastBox = ''; if (m.select !== undefined) select(m.select ? player.nodeOf(m.select) : null, false); if (selected && !selected.isConnected) select(null); post('selected', { info: selected ? info() : null }); } else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = ''; } else if (m.type === 'mode') { if (typing) finish(); editing = m.editing; if (!editing) select(null); ui.querySelector('.hover').hidden = true; reach.disabled = !editing; } else if (m.type === 'parent') { if (selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement); } else if (m.type === 'type') { if (selected) type(selected); } else if (m.type === 'finish') { finish(); post('finished', { request: m.request }); } else if (m.type === 'insert') insert(m); else if (m.type === 'copy') copy(m.id); else if (m.type === 'step') step(m.by, m.to); else if (m.type === 'turn') turn(m.to); else if (m.type === 'cancel') finish(true); else if (m.type === 'font') { if (![...document.querySelectorAll('style[data-onba-html-font]')].some((n) => n.dataset.onbaHtmlFont === m.id)) { const s = document.createElement('style'); s.dataset.onbaHtmlFont = m.id; s.textContent = m.css; document.head.append(s); } }
-  });
+    if (m.type === 'apply') { player.apply(m.edits); lastBox = ''; if (m.select !== undefined) select(m.select ? player.nodeOf(m.select) : null, false); if (selected && !selected.isConnected) select(null); post('selected', { info: selected ? info() : null }); } else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = ''; } else if (m.type === 'mode') { if (typing) finish(); editing = m.editing; if (!editing) { select(null); close(); hold(false); } pace(); ui.querySelector('.hover').hidden = true; reach.disabled = !editing; } else if (m.type === 'parent') { if (selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement); } else if (m.type === 'type') { if (selected) type(selected); } else if (m.type === 'finish') { finish(); post('finished', { request: m.request }); } else if (m.type === 'insert') insert(m); else if (m.type === 'copy') copy(m.id); else if (m.type === 'step') step(m.by, m.to); else if (m.type === 'turn') turn(m.to); else if (m.type === 'cancel') finish(true); else if (m.type === 'hold') hold(m.on === true); else if (m.type === 'fit') fit = m.fit; else if (m.type === 'measure') post('measured', { request: m.request, sizes: sizes() }); else if (m.type === 'font') { if (![...document.querySelectorAll('style[data-onba-html-font]')].some((n) => n.dataset.onbaHtmlFont === m.id)) { const s = document.createElement('style'); s.dataset.onbaHtmlFont = m.id; s.textContent = m.css; document.head.append(s); } }
+  }
   // 발표에는 누를 수 없게 해 둔 글과 그림이 많다. 고치는 동안에는 모두 고를 수 있게 한다.
-  let reach = null;
-  const ready = () => {
-    if (host) return;
-    reach = document.createElement('style'); reach.textContent = '*{pointer-events:auto!important;user-select:auto!important}[data-oe-hold]:not(#_oe#_oe#_oe){transition:none!important}'; document.head.append(reach);
-    build(); loop(); // 장으로 넘기지 않고 아래로 길게 내려가는 문서인지. 글꼴과 그림이 다 온 뒤에 한 번 더 본다.
-    const long = () => !deck() && document.documentElement.scrollHeight > innerHeight * 1.2;
-    post('ready', { deck: deck(), palette: palette(), long: long() });
-    addEventListener('load', () => { tellDeck(); post('palette', { palette: palette(), long: long() }); });
-  };
+  const reach = document.createElement('style'); reach.textContent = '*:not(#_oe#_oe#_oe){pointer-events:auto!important;user-select:auto!important}[data-oe-hold]:not(#_oe#_oe#_oe){transition:none!important}';
+  /** 창 크기에 따라 글이 커지고 작아지는 발표인지 바깥에서 잴 수 있게, 글마다 놓인 크기를 알려 준다(무대를 통째로 줄이는 transform 은 세지 않는다). */
+  function sizes() {
+    const all = [...document.body.querySelectorAll('*')].filter((n) => n.localName !== 'script' && n.localName !== 'style' && !n.closest('button') && [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()));
+    const shown = all.filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; });
+    return (shown.length > 2 ? shown : all).slice(0, 80).map((n) => parseFloat(getComputedStyle(n).fontSize) * (isSvg(n) ? n.ownerSVGElement.clientWidth || 1 : 1));
+  }
+  // 장으로 넘기지 않고 아래로 길게 내려가는 문서인지. 글꼴과 그림이 다 온 뒤에 한 번 더 본다.
+  const long = () => !deck() && document.documentElement.scrollHeight > innerHeight * 1.2;
+  const announce = (type = 'ready') => post(type, { deck: deck(), palette: palette(), long: long() });
+  const ready = () => { if (host) return; page = document.documentElement; document.head.append(reach); build(); listen(); loop(); announce(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
 }
 

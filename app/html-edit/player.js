@@ -1,16 +1,18 @@
 // 고친 내용을 HTML 위에 다시 입히는 부분. 고치는 화면(runtime.js)과 저장한 파일이 같은 함수를 쓴다: 고칠 때 본 모습이 그대로 저장된다.
 // 문서 안에 글자로 넣어 돌리므로(toString) 바깥 것을 쓰지 않는다.
 //
-// 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, cls, live, path, add, orig }
+// 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, cls, live, path, add, orig, svg, fit }
 // - id: 원본에 있던 요소는 숫자(원본에 data-oe 로 적어 둔다), 스크립트가 만든 요소는 'g…'(path 와 sig 로 찾는다),
 //   새로 넣은 요소는 'n…'(add), 그 안의 요소는 'n…-1' 꼴, 문서 전체의 색은 'root'
 // - sig · scene · ctx: 고칠 때의 글, 장 번호, 그 장에 있던 다른 글들. 한 요소를 장마다 다시 쓰는 발표에서 다른 장에 번지지 않게 한다.
+// - fit: 창 크기에 맞춰 커지고 작아지는 발표(w 너비, h 높이, wh 둘 가운데 작은 쪽). 고칠 때의 화면(1920x1080)에서 잰 px 를 지금 화면에 맞춰 늘이고 줄인다.
 // - css 는 스타일 시트의 !important 규칙으로 입힌다. 발표의 스크립트가 요소의 style 을 다시 써도 남는다. 움직임(transform)은 건드리지 않고 translate · rotate · scale 만 쓴다.
 // - 글은 요소를 새로 만들지 않고 글자만 바꾼다. 발표의 스크립트가 쥐고 있는 조각이 떨어져 나가면 다음 장에서 오류가 난다.
 export function installEdits(first) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', NS = 'http://www.w3.org/2000/svg';
   const state = { edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
-  let sheet = null, observer = null, queued = false, resting = 0;
+  const wait = setTimeout.bind(window), clock = performance.now.bind(performance);     // 고치는 화면이 발표의 시계를 멈춰도 여기 것은 돌아야 한다
+  let sheet = null, observer = null, queued = false, resting = 0, page = null;
   const scene = () => { try { const n = window.onbatangPresentation?.getState?.()?.index; return Number.isInteger(n) ? n : null; } catch { return null; } };
 
   // ---------- 글과 지문 ----------
@@ -123,8 +125,8 @@ export function installEdits(first) {
     return state.before.get(node);
   };
   function busy(node) {
-    const t = performance.now(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000) { r.t = t; r.n = 0; } r.n++; rate.set(node, r);
-    if (r.n <= 20) return false; if (!resting) resting = setTimeout(() => { resting = 0; later(); }, 1000); return true;
+    const t = clock(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000) { r.t = t; r.n = 0; } r.n++; rate.set(node, r);
+    if (r.n <= 20) return false; if (!resting) resting = wait(() => { resting = 0; later(); }, 1000); return true;
   }
   /** 발표의 스크립트가 그 글을 다시 썼는지 살핀다. 다른 글로 바꾸었으면 우리가 고친 글은 물러난다. */
   function check(node) {
@@ -212,30 +214,36 @@ export function installEdits(first) {
     for (const edit of state.edits) if (mine.has(edit)) { const node = state.nodes.get(edit.id); if (!held(node)) content(node, edit, mine.get(edit)); }
     for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n[^-]+$/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
   }
+  const scaled = (value, fit) => (/^(w|h|wh)$/.test(fit || '') && !value.includes('url(') ? value.replace(/-?\d*\.?\d+px\b/g, (n) => `calc(${n}*var(--oe-${fit}))`) : value);
   function rules(edits) {
-    return `[${OFF}]{display:none!important}\n` + edits.map((e) => {
-      const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${v}!important`).join(';');
+    const w = innerWidth / 1920, h = innerHeight / 1080, sizes = edits.some((e) => e.fit) ? `:root{--oe-w:${w};--oe-h:${h};--oe-wh:${Math.min(w, h)}}\n` : '';
+    return `${sizes}[${OFF}]{display:none!important}\n` + edits.map((e) => {
+      const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${scaled(v, e.fit)}!important`).join(';');
       // 발표가 #id 로 적은 모양보다 앞서게 한다(없는 id 를 뺀다는 조건은 늘 맞고, 우선순위만 올린다)
       return css ? `${e.id === 'root' ? ':root' : `[${ATTR}="${e.id}"]`}:not(#_oe#_oe#_oe){${css}}` : '';
     }).join('\n');
   }
-  function settle() { if (!document.body) return; observer.disconnect(); try { place(); } finally { watch(); } }
-  function apply(edits) {
-    state.edits = [...edits].sort((a, b) => (a.path?.steps.length || 0) - (b.path?.steps.length || 0));
+  function settle() { if (!document.body) return; observer.disconnect(); try { if (page !== document.documentElement) renew(); if (sheet && !sheet.isConnected) dress(); place(); } finally { watch(); } }
+  function dress() {
     if (!sheet?.isConnected) { sheet = document.getElementById('onba-html-edits') || document.createElement('style'); sheet.id = 'onba-html-edits'; (document.head || document.documentElement).append(sheet); }
     const css = rules(state.edits); if (sheet.textContent !== css) sheet.textContent = css;
-    settle();
+  }
+  /** 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 것이 모두 떨어진다. 새 문서에 다시 건다. */
+  function renew() { page = document.documentElement; window.addEventListener('onbatang:change', later); window.addEventListener('resize', dress); document.addEventListener('DOMContentLoaded', later); }
+  function apply(edits) {
+    state.edits = [...edits].sort((a, b) => (a.path?.steps.length || 0) - (b.path?.steps.length || 0));
+    dress(); settle();
   }
   function later() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; settle(); }); }
-  function watch() { observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true }); }
+  function watch() { observer.observe(document, { subtree: true, childList: true, characterData: true }); }
   observer = new MutationObserver(later);
-  apply(first); watch();
-  window.addEventListener('onbatang:change', later); document.addEventListener('DOMContentLoaded', later);
+  renew(); apply(first); watch();
   /** 고른 요소를 다시 찾는 데 쓰는 것들. 스크립트가 만든 요소만 자리(path)를 적는다. */
   function describe(node, id) {
     const now = scene(), meta = { sig: signature(node), cls: node.getAttribute('class') || '' };
+    if (node.namespaceURI === NS && node.localName !== 'svg') meta.svg = true;
     if (/^g/.test(id)) meta.path = pathOf(node); if (now !== null) meta.scene = now; else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
     return meta;
   }
-  return { apply, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
+  return { apply, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, scaled, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
 }

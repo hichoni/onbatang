@@ -193,6 +193,46 @@ test('1초마다 다시 그리는 장에서도 고른 것이 남고, 치던 글�
   const {page, doc, at, press, errors} = await setup(t, ticking);
   await press('#t'); await page.waitForTimeout(700); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '글', '다시 그려도 고른 것이 남는다');
   const r = await at('#t'); await page.mouse.dblclick(r.x + 60, r.y + r.h / 2); await page.keyboard.type('우리 반 발표까지', {delay: 80}); assert.equal(await words(doc, '#t'), '우리 반 발표까지'); await page.keyboard.press('Escape');
-  await page.waitForTimeout(700); assert.equal(await words(doc, '#t'), '우리 반 발표까지'); assert.match(await words(doc, '#stage p'), /초 남음/);
-  const a = await words(doc, '#stage p'); await page.waitForTimeout(500); assert.notEqual(await words(doc, '#stage p'), a, '고치고 나면 시계가 다시 간다'); assert.deepEqual(errors, []);
+  const a = await words(doc, '#stage p'); await page.waitForTimeout(500); assert.equal(await words(doc, '#stage p'), a, '화면을 누르면 발표의 시간이 멈춘다');
+  await page.getByRole('button', {name: '이어서'}).click(); await page.waitForTimeout(700); assert.notEqual(await words(doc, '#stage p'), a, '이어서를 누르면 다시 간다'); assert.equal(await words(doc, '#t'), '우리 반 발표까지'); assert.deepEqual(errors, []);
+});
+
+test('화면을 덮은 비치는 무늬 밑의 글을 고르고, 작은 글도 가운데를 끌면 옮겨진다', options, async t => {
+  const covered = base(`<p id="t" style="position:absolute;left:300px;top:200px;font-size:26px">작은 글</p><style>#h{pointer-events:none!important}</style><div inert id="lock"><h1 id="h" style="position:absolute;left:300px;top:500px">큰 제목</h1></div><div id="g" style="position:absolute;inset:0;pointer-events:none;opacity:.3;background-image:repeating-linear-gradient(0deg,#0003 0 2px,transparent 2px 4px)"></div>`);
+  const {page, doc, at, press, errors} = await setup(t, covered);
+  await retype(page, at, '#h', '고친 제목'); assert.equal(await words(doc, '#h'), '고친 제목');
+  await page.getByRole('button', {name: '눌러 보기'}).click(); await page.waitForTimeout(80); assert.equal(await doc.locator('#lock').getAttribute('inert'), '', '눌러 볼 때는 막아 둔 것을 돌려놓는다'); await page.getByRole('button', {name: '고치기', exact: true}).click();
+  await press('#t'); const r = await at('#t'); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [0, 60]); const n = await at('#t');
+  assert.ok(n.y - r.y > 50 && Math.abs(n.h - r.h) < 1, JSON.stringify([r, n]));
+  await page.mouse.click(r.x + 500, r.y + 150); await page.waitForTimeout(60); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '칸', '밑에 아무것도 없으면 무늬를 고른다'); assert.deepEqual(errors, []);
+});
+
+test('창 크기에 맞춰 커지는 발표는 다른 크기의 화면에서 열어도 고친 자리와 크기의 비율이 같다', options, async t => {
+  const fluid = base(`<section style="position:absolute;inset:0"><h1 id="h" style="position:absolute;left:10vw;top:10vw;font-size:4vw;white-space:nowrap">첫 제목</h1><p style="position:absolute;left:10vw;top:20vw;font-size:2vw">본문</p></section>`);
+  const {page, doc, at, press, context, errors} = await setup(t, fluid);
+  await press('#h'); const r = await at('#h'); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [140, 60]); await page.locator('.cv-hx-panel input[aria-label="크기"]').fill('120'); await page.keyboard.press('Tab');
+  await page.getByRole('button', {name: '글 넣기'}).click(); await page.waitForTimeout(150);
+  const shown = await alone(context, await save(page)), rate = () => shown.evaluate(() => ['#h', '[data-oe^="n"]'].flatMap(s => { const v = document.querySelector(s).getBoundingClientRect(); return [v.left / innerWidth, v.top / innerWidth, v.width / innerWidth]; }));
+  const big = await rate(); await shown.setViewportSize({width: 1280, height: 720}); await shown.waitForTimeout(150); const small = await rate();
+  assert.ok(big.every((v, i) => Math.abs(v - small[i]) < 0.004), JSON.stringify([big, small])); assert.ok(big[0] > 0.15); assert.deepEqual(errors, []);
+  assert.equal(await doc.evaluate(() => innerWidth), 1920);
+});
+
+test('저절로 넘어가는 발표는 화면을 누르면 멈추고, 화면을 통째로 새로 쓰는 발표도 고칠 수 있다', options, async t => {
+  const auto = base(`<h1 id="t">1장</h1><button id="b" onclick="clearTimeout(timer);document.open();document.write('<!doctype html><body style=margin:0;font-size:48px><h1 id=x>새 화면</h1><p>본문</p>');document.close()">들어가기</button><script>let at=1,timer;const go=n=>{at=n;clearTimeout(timer);document.getElementById('t').textContent=at+'장';timer=setTimeout(()=>go(at+1),1500);dispatchEvent(new Event('onbatang:change'))};
+window.onbatangPresentation={getState:()=>({index:at-1,total:90}),go:i=>go(i+1)};go(1)</script>`);
+  const {page, doc, at, press, context, errors} = await setup(t, auto);
+  await press('#t'); const now = await words(doc, '#t'); await page.waitForTimeout(2200); assert.equal(await words(doc, '#t'), now);
+  await page.getByRole('button', {name: '다음 장'}).click(); await page.waitForTimeout(200); const then = await words(doc, '#t'); assert.equal(parseInt(then), parseInt(now) + 1, '멈춰 둔 차례가 한꺼번에 돌지 않는다');
+  await page.getByRole('button', {name: '눌러 보기'}).click(); await press('#b'); await page.waitForTimeout(300); assert.equal(await words(doc, '#x'), '새 화면');
+  await page.getByRole('button', {name: '고치기', exact: true}).click(); await retype(page, at, '#x', '고친 화면', 0.03); assert.equal(await words(doc, '#x'), '고친 화면');
+  const index = await doc.evaluate(() => window.onbatangPresentation.getState().index), shown = await alone(context, await save(page)); await shown.evaluate(i => window.onbatangPresentation.go(i), index); await shown.locator('#b').click(); await shown.waitForTimeout(200); assert.equal(await words(shown, '#x'), '고친 화면'); assert.deepEqual(errors, []);
+});
+
+test('망가진 고친 목록과 발표가 보낸 거짓 신호에도 멈추지 않고, 저절로 저장되지 않는다', options, async t => {
+  const list = [{id: '1', sig: 'x', css: {color: 'red'}}, {id: '1', css: null}, {id: 'g1', path: 3, sig: 'p|a'}, {id: 'n1', add: {tag: 'script', path: {from: '', steps: []}}}, null, 5];
+  const evil = base(`<h1 id="t">제목</h1><script id="onba-html-edits-data" type="application/json">${JSON.stringify(list)}</script><script>addEventListener('message',e=>{const c=e.data.channel;if(!c||window.sent)return;window.sent=1;setTimeout(()=>{for(const m of [{type:'selected',info:{id:'2',tag:'p'}},{type:'palette',palette:[{}]},{type:'deck',deck:{index:'a'}},{type:'add',edit:{id:'n2',add:null}},{type:'change',id:'1',css:null},{type:'save'}])parent.postMessage({channel:c,...m},'*')},300)})</script>`);
+  const {page, doc, at, errors} = await setup(t, evil); await page.waitForTimeout(500);
+  assert.equal((await stored(page)).length, 0); await retype(page, at, '#t', '고친 제목', 0.03); assert.equal(await words(doc, '#t'), '고친 제목');
+  await save(page); assert.equal((await stored(page)).length, 1); assert.deepEqual(errors, []);
 });

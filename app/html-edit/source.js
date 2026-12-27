@@ -26,14 +26,32 @@ function written(node, e) {
   if (!node || !e.sig) return !!node; const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove());
   return box.textContent.replace(/\s+/g, '').slice(0, 60) === e.sig.slice(e.sig.indexOf('|') + 1);
 }
+const ID = /^(root|\d+|[gn][\w-]+)$/, REFUSED = /^(script|object|embed|link|meta|base|style)$/i;
+const words = (v) => typeof v === 'string';
+const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
+const pairs = (o, name) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => name.test(k) && words(v)));
+/** 고친 것 하나를 알맞은 모양으로 추린다. 파일에 든 목록과 발표 화면에서 온 메시지는 망가졌거나 거짓일 수 있다. 쓸 수 없으면 null */
+export function tidy(e) {
+  if (!e || typeof e !== 'object' || !words(e.id) || !ID.test(e.id)) return null;
+  const out = { id: e.id, css: pairs(e.css, /^(--[\w-]+|[a-z-]+)$/) };
+  for (const key of ['html', 'text', 'src', 'orig', 'cls']) if (words(e[key])) out[key] = e[key];
+  for (const key of ['split', 'live', 'svg']) if (e[key] === true) out[key] = true;
+  if (words(e.sig) && e.sig.includes('|')) out.sig = e.sig;
+  if (Number.isInteger(e.scene)) out.scene = e.scene;
+  if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 12);
+  if (/^(w|h|wh)$/.test(e.fit)) out.fit = e.fit;
+  const path = route(e.path); if (path) out.path = path;
+  if (e.add) { const to = route(e.add.path); if (!to || !words(e.add.tag) || !/^[a-z][\w-]*$/i.test(e.add.tag) || REFUSED.test(e.add.tag)) return null; out.add = { tag: e.add.tag, attrs: pairs(e.add.attrs, /^[a-z][\w:.-]*$/i), path: to }; }
+  if ((/^g/.test(out.id) && !(out.path && out.sig)) || (/^n[^-]+$/.test(out.id) && !out.add)) return null;
+  return out;
+}
 const SAFE = (name, value) => !/^on|^srcdoc$/i.test(name) && !/^\s*javascript:/i.test(value);
 
 export function openSource(input) {
   const doc = new DOMParser().parseFromString(input, 'text/html');
-  const broken = (e) => !e || typeof e !== 'object' || !/^(root|\d+|[gn][\w-]+)$/.test(e.id);
   let edits = [];
   try { edits = JSON.parse(doc.getElementById(DATA)?.textContent || '[]'); } catch { edits = []; }
-  edits = Array.isArray(edits) ? edits.filter((e) => !broken(e)) : [];
+  edits = Array.isArray(edits) ? edits.map(tidy).filter((e, i, all) => e && all.findIndex((v) => v?.id === e.id) === i) : [];
   for (const id of [DATA, SHEET, PLAYER]) doc.getElementById(id)?.remove();
   // 전에 고쳐 저장한 파일이면 고치기 전 모습으로 되돌려 놓고, 고친 것은 목록으로만 다룬다. 그래야 하나씩 되돌릴 수 있다.
   for (const e of [...edits].reverse()) { const node = at(doc, e.id); if (!node) continue; if (e.add) node.remove(); else if (typeof e.orig === 'string') node.innerHTML = e.orig; }

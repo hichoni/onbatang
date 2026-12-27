@@ -3,11 +3,19 @@
 import { el, toast } from '../ui.js';
 import { HTML_FILE_SANDBOX, HTML_FILE_MAX_BYTES, htmlFileSource } from '../../src/html-file.js';
 import { HTML_TEXT_FONTS, embeddedHtmlFont } from '../html-text-fonts.js';
-import { openSource } from './source.js';
+import { openSource, tidy } from './source.js';
 import { runtimeScript } from './runtime.js';
 
 const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024;
 const TAGS = { img: '그림', image: '그림', canvas: '코드가 그린 화면', video: '영상', svg: '벡터 그림', text: '글', tspan: '글', path: '도형', rect: '도형', circle: '도형', ellipse: '도형', line: '선', g: '묶음', button: '단추', a: '링크', table: '표', td: '표 칸', th: '표 칸', section: '구역', ul: '목록', ol: '목록', li: '목록 줄' };
+const words = (v, max) => (typeof v === 'string' ? v.slice(0, max) : ''), count = (v, other = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : other), hue = (v) => (/^#[\da-f]{6}$/i.test(v) ? v : '');
+// 발표 화면에서 온 것은 발표의 스크립트가 흉내 냈을 수 있다. 쓰는 것만 알맞은 모양으로 추린다.
+const cleanInfo = (i) => (!i || typeof i !== 'object' || !/^(\d+|[gn][\w-]+)$/.test(i.id) ? null : {
+  id: i.id, meta: i.meta && typeof i.meta === 'object' ? i.meta : null, tag: words(i.tag, 40), words: words(i.words, 80), plain: words(i.plain, 20000), fontFamily: words(i.fontFamily, 80), align: words(i.align, 20),
+  trail: Array.isArray(i.trail) ? i.trail.slice(0, 6) : [], color: hue(i.color), fill: hue(i.fill), stroke: hue(i.stroke), ...Object.fromEntries(['svg', 'text', 'image', 'background', 'shape', 'drawn', 'italic', 'underline'].map((k) => [k, i[k] === true])),
+  fontSize: count(i.fontSize, 16), fontWeight: count(i.fontWeight, 400), lineHeight: count(i.lineHeight), spacing: count(i.spacing), opacity: count(i.opacity, 1), radius: count(i.radius), rotate: count(i.rotate) });
+const cleanPalette = (list) => (Array.isArray(list) ? list.filter((c) => c && /^--[\w-]+$/.test(c.name) && hue(c.color)).slice(0, 24) : []);
+const cleanDeck = (d) => (d && Number.isInteger(d.index) && Number.isInteger(d.total) && d.total > 0 ? { index: d.index, total: d.total } : null);
 const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (info.text ? '글' : /^h\d$|^p$/.test(info.tag) ? '글' : '칸'));
 
 /**
@@ -16,7 +24,7 @@ const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (i
  */
 export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null, onClose = () => {} }) {
   const source = openSource(html), channel = crypto.randomUUID();
-  let edits = source.edits, past = [], future = [], saved = edits, info = null, deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, busy = false, waking = 0, lastMerge = '', serial = 0;
+  let edits = source.edits, past = [], future = [], saved = edits, info = null, deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, busy = false, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false;
   const fonts = new Map(), waiting = new Map(), opener = document.activeElement;
   const frame = el('iframe', { class: 'cv-hx-frame', title: `HTML 고치기: ${filename}`, sandbox: HTML_FILE_SANDBOX, referrerpolicy: 'no-referrer', allow: 'autoplay' });
   const tell = (type, data = {}) => frame.contentWindow?.postMessage({ channel, type, ...data }, '*');
@@ -33,12 +41,13 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   /** 요소 하나의 고친 내용에 더한다. css 값이 '' 이면 그 값은 원래대로 돌린다. */
   function patch(id, meta, css = {}, more = {}, options, base = edits) {
     const old = base.find((e) => e.id === id), merged = { ...old?.css };
-    for (const [key, value] of Object.entries(css)) if (value === '') delete merged[key]; else merged[key] = value;
-    const next = { ...meta, ...old, ...more, id, css: merged };
+    css = css && typeof css === 'object' ? css : {}; for (const [key, value] of Object.entries(css)) if (value === '') delete merged[key]; else merged[key] = value;
+    const next = tidy({ ...meta, ...old, ...more, id, css: merged }); if (!next) return;
+    if (fitting && id !== 'root' && !(info?.id === id ? info.svg : next.svg) && Object.keys(css).length) next.fit = fitting;
     commit(old ? base.map((e) => (e === old ? next : e)) : [...base, next], options);
   }
   /** 새로 넣은 것이 그 장을 기준으로 자리 잡게 하는 모양을 함께 적는다. */
-  const grounded = (also) => { if (!also || !/^(\d+|[gn][\w-]+)$/.test(also.id)) return edits; const old = edits.find((e) => e.id === also.id), next = { ...also.meta, ...old, id: also.id, css: { ...old?.css, position: 'relative' } }; return old ? edits.map((e) => (e === old ? next : e)) : [...edits, next]; };
+  const grounded = (also) => { if (!also || !/^(\d+|[gn][\w-]+)$/.test(also.id)) return edits; const old = edits.find((e) => e.id === also.id), next = tidy({ ...also.meta, ...old, id: also.id, css: { ...old?.css, position: 'relative' } }); if (!next) return edits; return old ? edits.map((e) => (e === old ? next : e)) : [...edits, next]; };
   const style = (css, merge = '') => { if (info) patch(info.id, info.meta, css, {}, { merge: merge && `${info.id}:${merge}` }); };
   const remove = () => { if (!info) return; if (edits.some((e) => e.id === info.id && e.add)) commit(edits.filter((e) => e.id !== info.id && !e.id.startsWith(`${info.id}-`)), { select: null }); else patch(info.id, info.meta, { display: 'none' }, {}, { select: null }); };
 
@@ -67,7 +76,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     if (limit && new Blob([made]).size > HTML_FILE_MAX_BYTES) throw Error('고친 HTML이 50MB를 넘어 여기에는 저장할 수 없어요. HTML 내려받기로 저장해 주세요.');
     return made;
   }
-  async function run(job) { if (busy || closed) return false; busy = true; paint(); try { return await job(); } catch (error) { console.warn(error); toast(error.message || '저장하지 못했어요.', 5000); return false; } finally { busy = false; if (!closed) paint(); } }
+  async function run(job) { if (busy || closed) return false; busy = true; try { paint(); return await job(); } catch (error) { console.warn(error); toast(error.message || '저장하지 못했어요.', 5000); return false; } finally { busy = false; if (!closed) paint(); } }
   const keep = () => run(async () => { const list = await result(!!save), at = edits; if (!save) return down(list); if (await save(list) === false) return false; saved = at; toast('고친 HTML을 저장했어요.'); return true; });
   const down = (made) => { const url = URL.createObjectURL(new Blob([made], { type: 'text/html' })); const a = el('a', { href: url, download: `${filename.replace(/\.html?$/i, '')}_고침.html` }); a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); saved = edits; return true; };
   async function close() {
@@ -83,6 +92,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const place = el('span', { class: 'cv-hx-page', role: 'status' });
   const prev = button('이전 장', () => tell('step', { by: -1 })), next = button('다음 장', () => tell('step', { by: 1 }));
   const modes = ['고치기', '눌러 보기'].map((text, i) => el('button', { type: 'button', class: 'cv-seg-btn', title: i ? '발표의 단추와 움직임을 그대로 써 봐요' : '화면의 글과 그림을 골라 고쳐요', onClick: () => { editing = !i; tell('mode', { editing }); paint(); if (i) frame.focus(); } }, text));
+  const holdBtn = button('이어서', () => tell('hold', { on: !held }), { class: 'btn cv-hx-hold', title: '멈춘 발표의 움직임과 소리를 이어서 돌려요. 화면을 누르면 다시 멈춰요.' });
   const saveBtn = button(save ? '저장' : 'HTML로 저장', keep, { class: 'btn btn-primary' });
   const downBtn = button('HTML 내려받기', () => run(async () => down(await result())));
   const status = el('div', { class: 'cv-hx-wait', role: 'status', text: 'HTML을 여는 중이에요…' });
@@ -90,7 +100,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const panel = el('aside', { class: 'cv-hx-panel', 'aria-label': '고른 것의 모양' });
   const shell = el('section', { class: 'cv-hx', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'HTML 고치기' },
     el('header', { class: 'cv-hx-bar' }, button('나가기', close), el('b', { class: 'cv-hx-name', text: filename, title: filename }), el('span', { class: 'cv-hx-beta', text: '시험판' }),
-      el('div', { class: 'cv-seg', role: 'group', 'aria-label': '화면 쓰는 방법' }, ...modes), undoBtn, redoBtn,
+      el('div', { class: 'cv-seg', role: 'group', 'aria-label': '화면 쓰는 방법' }, ...modes), holdBtn, undoBtn, redoBtn,
       el('span', { class: 'cv-hx-space' }), prev, place, next, el('span', { class: 'cv-hx-space' }),
       button('글 넣기', addText), button('그림 넣기', () => addInput.click()), addInput, swapInput, ...(save ? [downBtn] : []), saveBtn), desk, panel);
 
@@ -99,7 +109,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const color = (label, value, set, none) => field(label, el('span', { class: 'cv-hx-color' }, el('input', { type: 'color', value: value || '#ffffff', 'aria-label': label, onInput: (e) => set(e.target.value) }), none ? el('button', { type: 'button', class: 'btn btn-ghost', onClick: none, text: '없음' }) : null));
   const toggle = (text, on, set) => el('button', { type: 'button', class: 'btn', 'aria-pressed': String(!!on), onClick: () => set(!on), text });
   const group = (title, ...body) => el('div', { class: 'cv-hx-group' }, title ? el('h3', { text: title }) : null, ...body);
-  const describe = (e) => (e.id === 'root' ? '전체 색' : e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig ? `: ${e.sig.split('|')[1].slice(0, 18)}` : '');
+  const describe = (e) => (e.id === 'root' ? '전체 색' : e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
 
   function details() {
     const i = info, css = edits.find((e) => e.id === i.id)?.css || {}, out = [];
@@ -130,6 +140,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   function paint() {
     undoBtn.disabled = !past.length && !shell.classList.contains('typing'); redoBtn.disabled = !future.length; saveBtn.disabled = busy || (!!save && edits === saved); downBtn.disabled = busy;
+    holdBtn.disabled = !editing || !held;
     modes.forEach((b, i) => { const on = editing === !i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     place.textContent = deck ? `${deck.index + 1} / ${deck.total}` : ''; prev.disabled = !!deck && deck.index <= 0; next.disabled = !!deck && deck.index >= deck.total - 1;
     // 색을 고르거나 글자를 적는 중에는 그 칸을 다시 그리지 않는다(색 창이 닫힌다).
@@ -140,7 +151,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   const stretch = (on) => { if (long || !on) return; long = true; prev.hidden = next.hidden = true; fit(); };
   function fit() {
-    const w = desk.clientWidth, h = desk.clientHeight; if (!w || !h) return;
+    const w = desk.clientWidth, h = desk.clientHeight; if (!w || !h || probing) return;
     // 발표는 화면(16:9)을 통째로, 길게 내려가는 쪽은 자리를 꽉 채워 보인다.
     const width = long ? PAGE : WIDTH, height = long ? h * width / w : WIDTH * 9 / 16;
     scale = Math.min(w / width, h / height);
@@ -148,15 +159,33 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     tell('view', { k: scale });
   }
   const watcher = new ResizeObserver(fit);
+  /**
+   * 창 크기에 맞춰 글이 커지고 작아지는 발표인지 알아본다: 화면의 너비만, 높이만 줄여 보고 글이 함께 줄어드는지 잰다.
+   * 그런 발표에서는 고친 자리와 크기도 함께 줄어들어야 다른 크기의 화면에서 어긋나지 않는다.
+   */
+  async function probe() {
+    if (long) return; probing = true;
+    const look = async (w, h) => { Object.assign(frame.style, { width: `${w}px`, height: `${h}px` }); await new Promise((r) => setTimeout(r, 300)); return new Promise((resolve) => { const request = crypto.randomUUID(), timer = setTimeout(() => { waiting.delete(request); resolve([]); }, 2000); waiting.set(request, (list) => { clearTimeout(timer); resolve(Array.isArray(list) ? list.map((v) => count(v)) : []); }); tell('measure', { request }); }); };
+    const full = await look(WIDTH, 1080), shrunk = (list) => { if (list.length !== full.length || !list.length) return false; const r = list.map((v, i) => v / (full[i] || 1)).sort((a, b) => a - b)[list.length >> 1]; return Math.abs(r - 0.8) < 0.03; };
+    const w = shrunk(await look(WIDTH * 0.8, 1080)), h = shrunk(await look(WIDTH, 1080 * 0.8));
+    fitting = w && h ? 'wh' : w ? 'w' : h ? 'h' : ''; probing = false; if (closed) return; fit(); tell('fit', { fit: fitting }); await new Promise((r) => setTimeout(r, 200));
+  }
+  async function start(m) {
+    clearTimeout(waking); stretch(m.long === true); deck = cleanDeck(m.deck); colors = cleanPalette(m.palette); tell('view', { k: scale });
+    if (!begun) { begun = true; await probe(); if (closed) return; status.hidden = true; } else if (!probing) { info = null; tell('fit', { fit: fitting }); tell('mode', { editing }); tell('apply', { edits }); }
+    paint();
+  }
 
+  /** 저장은 사람이 글쇠나 단추를 누른 때만 한다. 발표의 스크립트가 보낸 신호만으로는 하지 않는다. */
+  const asked = () => document.activeElement === frame && navigator.userActivation?.isActive !== false;
   function receive(event) {
     const m = event.data; if (event.source !== frame.contentWindow || !m || m.channel !== channel) return;
     const known = typeof m.id === 'string' && /^(\d+|[gn][\w-]+)$/.test(m.id);
-    if (m.type === 'hello') clearTimeout(waking); else if (m.type === 'ready') { clearTimeout(waking); status.hidden = true; stretch(m.long); deck = m.deck; colors = m.palette || []; tell('view', { k: scale }); paint(); } else if (m.type === 'palette') { stretch(m.long); colors = m.palette || []; if (!info) paint(); } else if (m.type === 'deck') { deck = m.deck; paint(); } else if (m.type === 'selected') { info = m.info; paint(); } else if (m.type === 'focus') { if (panel.contains(document.activeElement)) document.activeElement.blur(); } else if (m.type === 'typing') { shell.classList.toggle('typing', !!m.on); paint(); } else if (m.type === 'reset') show(); else if (m.type === 'change' && known) patch(m.id, m.meta, m.css, {}, { merge: m.merge ? `${m.id}:${m.merge}` : '' }); else if (m.type === 'text' && known) {
+    if (m.type === 'hello') clearTimeout(waking); else if (m.type === 'ready') void start(m); else if (m.type === 'palette') { if (!probing) stretch(m.long === true); colors = cleanPalette(m.palette); if (!info) paint(); } else if (m.type === 'deck') { deck = cleanDeck(m.deck); paint(); } else if (m.type === 'held') { held = m.held === true; paint(); } else if (m.type === 'selected') { info = cleanInfo(m.info); paint(); } else if (m.type === 'focus') { if (panel.contains(document.activeElement)) document.activeElement.blur(); } else if (m.type === 'typing') { shell.classList.toggle('typing', !!m.on); paint(); } else if (m.type === 'reset') show(); else if (m.type === 'change' && known) patch(m.id, m.meta, m.css, {}, { merge: m.merge ? `${m.id}:${m.merge}` : '' }); else if (m.type === 'text' && known) {
       // 안쪽에서 따로 고친 글은 이 글에 함께 들어 있다. 두 번 적지 않게 뺀다.
       const inside = new Set(Array.isArray(m.inside) ? m.inside : []), base = edits.map((e) => { if (!inside.has(e.id)) return e; const { html, text, ...rest } = e; return rest; });
       patch(m.id, m.meta, {}, { html: String(m.html), split: m.split === true }, {}, base);
-    } else if (m.type === 'add' && m.edit && /^n/.test(m.edit.id)) commit([...grounded(m.also), m.edit], { select: m.edit.id }); else if (m.type === 'finished') { waiting.get(m.request)?.(); waiting.delete(m.request); } else if (m.type === 'need-image') swapInput.click(); else if (m.type === 'need-text') { const area = panel.querySelector('textarea'); area?.focus(); area?.select(); } else if (m.type === 'save') void keep(); else if (m.type === 'key') { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') void keep(); else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); }
+    } else if (m.type === 'add' && tidy(m.edit)?.add) { const made = tidy(m.edit); if (fitting && !made.svg) made.fit = fitting; commit([...grounded(m.also), made], { select: made.id }); } else if (m.type === 'finished' || m.type === 'measured') { waiting.get(m.request)?.(m.sizes); waiting.delete(m.request); } else if (m.type === 'need-image') swapInput.click(); else if (m.type === 'need-text') { const area = panel.querySelector('textarea'); area?.focus(); area?.select(); } else if (m.type === 'save') { if (asked()) void keep(); } else if (m.type === 'key') { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') { if (asked()) void keep(); } else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); }
   }
   function keys(e) {
     if (closed) return; const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), field = e.target.closest?.('input:not([type=color]),textarea,select');
