@@ -46,11 +46,9 @@ function safeHtml(html, doc, kept, tag = '') {
   return padded(box.content) && box.innerHTML;
 }
 const nodeAt = (doc, id) => doc.querySelector(`[${ATTR}="${CSS.escape(id)}"]`);
+const inkOf = (node) => { const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove()); return box.textContent.replace(/\s+/g, '').slice(0, 60); };
 /** 원본에 적힌 글이 고칠 때 보던 글과 같은지. 다르면 스크립트가 글을 채우는 요소라 원본에 적지 않고 목록으로만 입힌다. */
-function written(node, e) {
-  if (!node || !e.sig) return !!node; const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove());
-  return box.textContent.replace(/\s+/g, '').slice(0, 60) === e.sig.slice(e.sig.indexOf('|') + 1);
-}
+const written = (node, e) => !!node && (!e.sig || inkOf(node) === e.sig.slice(e.sig.indexOf('|') + 1));
 const ID = /^(root|all-(?:play|notes|fonts)|\d+|[gn][\w-]+)$/, WHOLE = /^(root|all-.+)$/, REFUSED = /^(script|object|embed|link|meta|base|style)$/i;
 const words = (v) => typeof v === 'string';
 const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
@@ -77,7 +75,7 @@ export function tidy(e) {
   if (wholes[e.id]) { const rest = wholes[e.id](e); return rest && { id: e.id, css: {}, ...rest }; }
   const out = { id: e.id, css: pairs(e.css, /^(--[\w-]+|[a-z-]+)$/) };
   for (const key of ['html', 'text', 'src', 'orig', 'cls']) if (words(e[key])) out[key] = e[key];
-  for (const key of ['split', 'live', 'svg']) if (e[key] === true) out[key] = true;
+  for (const key of ['split', 'live', 'svg', 'same']) if (e[key] === true) out[key] = true;
   if (words(e.sig) && e.sig.includes('|')) out.sig = e.sig;
   if (Number.isInteger(e.scene)) out.scene = e.scene;
   if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 12);
@@ -89,14 +87,26 @@ export function tidy(e) {
 }
 /** 고친 목록 전체를 추린다. 번호가 같은 것은 앞의 것만 남긴다. */
 export const tidyAll = (list) => (Array.isArray(list) ? list.map(tidy).filter((e, i, all) => e && all.findIndex((v) => v?.id === e.id) === i) : []);
+const listOf = (doc) => { try { return tidyAll(JSON.parse(doc.getElementById(DATA)?.textContent || '[]')); } catch { return []; } };
+/** 저장한 뒤에 본문의 글이 달라졌으면(온바탕의 '글 수정') 지금 글을 고친 글로 삼은 목록. 견줄 때 번호 표시와 그림의 주소는 뺀다. 그림은 따로 바꾼다. */
+function follow(doc, edits) {
+  const own = (node) => { const box = node.cloneNode(true); aparts(box).forEach((n) => n.remove()); return box; };
+  const bones = (node) => { const box = own(node); for (const n of box.querySelectorAll('*')) for (const a of [ATTR, ...(/^(img|image)$/.test(n.localName) ? ['src', 'srcset', 'href'] : [])]) n.removeAttribute(a); return box.innerHTML; };
+  return edits.map((e) => {
+    const node = e.html !== undefined && (e.add || e.orig !== undefined) && nodeAt(doc, e.id); if (!node) return e;
+    const was = node.cloneNode(false), style = node.getAttribute('style'); was.innerHTML = e.html;
+    const out = bones(was) === bones(node) ? e : { ...e, html: own(node).innerHTML };
+    return e.add && style !== null ? { ...out, add: { ...e.add, attrs: { ...e.add.attrs, style } } } : out;
+  });
+}
+/** 본문의 글을 바꾼 문서에서 고친 목록도 함께 맞춘다. 그냥 두면 열 때마다 목록에 있던 옛 글이 다시 나온다. */
+export function followEdits(doc) { const list = listOf(doc); if (list.length) doc.getElementById(DATA).textContent = json(follow(doc, list)); }
 /** 새로 넣은 그림의 자료가 적히는 속성. 문서에 자리 잡은 그림은 요소에만 자료를 두고 목록에는 담지 않는다. */
 const PICTURE = { img: 'src', image: 'href' };
 
 export function openSource(input) {
   const doc = new DOMParser().parseFromString(input, 'text/html');
-  let edits = [];
-  try { edits = JSON.parse(doc.getElementById(DATA)?.textContent || '[]'); } catch { edits = []; }
-  edits = tidyAll(edits);
+  const edits = follow(doc, listOf(doc));
   for (const id of [DATA, SHEET, PLAYER]) doc.getElementById(id)?.remove();
   // 글꼴 바꾸기로 넣은 것도 떼어 내고 저장할 때 목록을 보고 다시 넣는다. 글꼴을 아직 불러오지 못했을 때 쓰게 자료는 들고 있는다.
   const worn = new Map(), swapsOf = (list) => Object.entries(list.find((e) => e.id === 'all-fonts')?.fonts || {});
@@ -104,6 +114,8 @@ export function openSource(input) {
   // 전에 고쳐 저장한 파일이면 고치기 전 모습으로 되돌려 놓고, 고친 것은 목록으로만 다룬다. 그래야 하나씩 되돌릴 수 있다.
   for (const e of edits) { const name = PICTURE[e.add?.tag], value = name && e.src === undefined && nodeAt(doc, e.id)?.getAttribute(name); if (value) e.src = value; }
   for (const e of [...edits].reverse()) { const node = nodeAt(doc, e.id); if (!node) continue; if (e.add) node.remove(); else if (typeof e.orig === 'string') node.innerHTML = e.orig; }
+  // 모양만 고친 것의 글이 그 뒤에 달라졌으면 지금 글로 알아본다. 스크립트가 글을 채우는 것(same 이 없는 것)은 그대로 둔다.
+  for (const e of edits) { const node = e.same && nodeAt(doc, e.id); if (node && !written(node, e)) e.sig = `${node.localName}|${inkOf(node)}`; delete e.same; }
   const all = [...doc.body.querySelectorAll('*')].filter((n) => !SKIP.has(n.localName));
   let next = Math.max(0, ...all.map((n) => Number(n.getAttribute(ATTR)) || 0)) + 1;
   for (const n of all) if (!/^\d+$/.test(n.getAttribute(ATTR) || '')) n.setAttribute(ATTR, String(next++));
@@ -144,7 +156,7 @@ export function openSource(input) {
         const { html, text, src, orig, ...rest } = e, node = nodeAt(doc, e.id), old = node && (html !== undefined || text !== undefined) ? safeOrig(node, kept) : null;
         // 고친 글 안에 든 그림은 글을 되돌려 놓을 때 함께 사라지므로 목록에도 남긴다.
         if (src !== undefined && list.some((v) => v.html !== undefined && v.id !== e.id && nodeAt(doc, v.id)?.contains(node))) rest.src = src;
-        return old === null || old.length > 200000 ? rest : { ...rest, orig: old, ...(html === undefined ? { text } : { html: safeHtml(html, doc, kept, node.localName) }) };
+        return old === null || old.length > 200000 ? { ...rest, ...(written(node, e) ? { same: true } : {}) } : { ...rest, orig: old, ...(html === undefined ? { text } : { html: safeHtml(html, doc, kept, node.localName) }) };
       }).filter((e) => e.path || e.add || !/^\d+$/.test(e.id) || e.src !== undefined || e.orig !== undefined || e.html !== undefined || e.text !== undefined || Object.keys(e.css || {}).length);
 
       // 고른 글꼴을 파일에 함께 넣는다. 글꼴이 없는 컴퓨터에서도 같은 글씨로 보인다.

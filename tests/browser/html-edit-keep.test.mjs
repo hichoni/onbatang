@@ -107,3 +107,24 @@ window.pushed=[];window.records=listDesigns;await startMinican({storage:'html-ke
   // 창을 바로 새로 열어도 남아 있다
   await page.reload(); await page.waitForFunction(() => window.ready); assert.match((await stored(page))[0], /셋<\/h1>/); assert.ok(doc); assert.deepEqual(errors, []);
 });
+
+test('온바탕의 ‘글 수정’으로 바꾼 글과 모양이 발표에도, 다시 연 고치기 화면에도 남는다', {...options, timeout: 180000}, async t => {
+  const long = '우리 학교 이번 학기 계획을 적은 아주 긴 글이에요. 첫 줄부터 끝 줄까지 모두 읽어야 뒤에 적은 날짜가 보여요. ', {page, context, errors} = await start(t);
+  await page.locator('[data-html-input]').setInputFiles({name: '글.html', mimeType: 'text/html', buffer: Buffer.from(base(`<main style="height:1000px"><h1 id="h">처음 제목</h1><p id="a">첫째 글</p><p id="b">둘째 글</p><p id="c">셋째 글</p><p id="d">넷째 글</p><p id="e" style="font-size:20px">${long}3월</p></main>`))});
+  const look = f => f.evaluate(() => [...['#h', '#a', '#b', '#c', '#d', '#e'].map(v => document.querySelector(v)), ...document.querySelectorAll('div[data-oe^="n"]')].map(n => n.innerText)), shown = async () => { const s = await alone(context, (await stored(page))[0]), v = await look(s.mainFrame()), color = await s.locator('#d').evaluate(n => getComputedStyle(n.firstElementChild || n).color); await s.close(); return [...v, color]; };
+  const enter = async () => { await page.locator('[data-html-edit]').click(); const r = await opened(page); await page.waitForTimeout(300); return r; }, exit = async () => { await page.locator('.cv-hx').getByRole('button', {name: '저장', exact: true}).click(); await page.waitForFunction(() => /^저장했/.test(document.querySelector('.cv-hx-state').textContent)); await leave(page); await page.waitForTimeout(300); };
+  /** 온바탕의 '글 수정'. list: [무엇을, 새 글, 글자색] */
+  const fix = async list => {
+    const old = (await stored(page))[0]; await button(page, '글 수정').click(); const box = page.getByRole('dialog', {name: 'HTML 글 수정', exact: true}), f = page.frameLocator('[data-html-text-frame]'); await box.getByRole('status').filter({hasText: '화면의 글을 눌러'}).waitFor();
+    for (const [s, text, color] of list) { await f.locator(s).click(); if (text) await f.getByRole('textbox', {name: '화면의 글 수정', exact: true}).fill(text); if (color) await box.getByLabel('글자 색깔').fill(color); await page.waitForTimeout(100); }
+    await box.getByRole('button', {name: '저장', exact: true}).click(); await box.waitFor({state: 'hidden'}); for (let i = 0; i < 50 && (await stored(page))[0] === old; i++) await page.waitForTimeout(100);
+  };
+  let r = await enter(); for (const [s, text] of [['#h', '1학기 계획'], ['#a', '고친 첫째'], ['#d', '고친 넷째'], ['#e', long + '4월']]) await retype(page, r.at, s, text, 0.01);
+  await r.press('#b'); await page.getByLabel('색', {exact: true}).fill('#cc2200'); await button(page, '글 넣기').click(); await page.waitForTimeout(200); await exit();
+  await fix([['#h', '2학기 계획'], ['#a', '첫째 글'], ['#b', '새 둘째'], ['#d', '', '#0044cc'], ['#e', long + '9월'], ['div[data-oe^="n"]', '넣은 글도 바꿈']]);
+  const want = ['2학기 계획', '첫째 글', '새 둘째', '셋째 글', '고친 넷째', (long + '9월').trim(), '넣은 글도 바꿈'], blue = 'rgb(0, 68, 204)'; assert.deepEqual(await shown(), [...want, blue], '글 수정으로 저장한 발표');
+  r = await enter(); assert.deepEqual(await look(r.doc), want, '다시 연 고치기 화면'); await retype(page, r.at, '#c', '셋째만 고침', 0.01); await retype(page, r.at, '#b', '둘째를 또 고침', 0.01); assert.equal(await words(r.doc, '#b'), '둘째를 또 고침'); await exit();
+  want[3] = '셋째만 고침'; want[2] = '둘째를 또 고침'; assert.deepEqual(await shown(), [...want, blue], '다른 글만 고쳐 다시 저장한 발표');
+  // 하나씩 되돌리면 맨 처음 글로 돌아간다
+  r = await enter(); for (const name of ['글: 2학기 계획', '글: 둘째를 또 고침']) await page.locator('.cv-hx-list li', {hasText: name}).getByRole('button', {name: '되돌리기'}).click(); await page.waitForTimeout(150); assert.deepEqual((await look(r.doc)).slice(0, 3), ['처음 제목', '첫째 글', '새 둘째']); assert.deepEqual(errors, []);
+});
