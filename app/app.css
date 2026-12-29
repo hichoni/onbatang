@@ -2115,6 +2115,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-drafts li>div{display:grid;gap:1px}.cv-hx-drafts li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:640px){.cv-hx-drafts ul{max-height:none}.cv-hx-drafts li{grid-template-columns:1fr 1fr;padding:12px}.cv-hx-drafts li>div{grid-column:1/-1}}
 /* hx-clip */
+.cv-hx-brush{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--soft)}
 /* hx-shape */
 .cv-hx-shapes{position:fixed;z-index:3;width:min(476px,calc(100vw - 16px));overflow:auto;padding:6px 12px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px #171c442e;overscroll-behavior:contain}
 .cv-hx-shapes h3{margin:10px 4px 4px;font-size:.88rem;color:var(--muted)}.cv-hx-shapes>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px}
