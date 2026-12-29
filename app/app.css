@@ -2115,6 +2115,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-drafts li>div{display:grid;gap:1px}.cv-hx-drafts li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:640px){.cv-hx-drafts ul{max-height:none}.cv-hx-drafts li{grid-template-columns:1fr 1fr;padding:12px}.cv-hx-drafts li>div{grid-column:1/-1}}
 /* hx-clip */
+.cv-hx-brush{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--soft)}
 /* hx-shape */
 /* hx-picture */
 

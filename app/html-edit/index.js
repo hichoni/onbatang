@@ -3,7 +3,7 @@
 // 저장은 saving.js 가, 기능마다 나눈 부분은 tool-….js 가 맡는다. 저마다 app 을 받아 아래 가운데 쓰는 것만 돌려주는 함수다.
 // - bar: 위 막대에 놓을 단추들. details(info, many): 고른 것이 있을 때, overview(): 없을 때 오른쪽 칸에 놓을 것들
 // - hear: { 메시지이름: (m) => {} } 틀에서 온 메시지. 발표의 스크립트가 흉내 냈을 수 있으니 받은 값은 다시 거른다.
-// - keys(e): 글쇠를 맡아서 했으면 참. shown(editing): 고치기와 눌러 보기를 바꿀 때
+// - keys(e): 글쇠를 맡아서 했으면 참. clip(e): 복사, 잘라내기, 붙여넣기, 파일 놓기 신호를 맡아서 했으면 참. shown(editing): 고치기와 눌러 보기를 바꿀 때
 // - before(): 저장할 HTML 을 만들기 전에 마칠 일(약속). 어기면 저장을 멈추고 그 오류의 글을 보인다.
 // - step(by): 이전이나 다음으로 갈 장의 원래 번호. 정한 차례가 없으면 undefined, 더 갈 곳이 없으면 지금 장의 번호
 // - page(): 위 막대에 적을 쪽 번호. 발표가 알려 준 번호를 그대로 적으면 되면 undefined
@@ -20,7 +20,7 @@ import { clipTool } from './tool-clip.js';
 import { shapeTool } from './tool-shape.js';
 import { pictureTool } from './tool-picture.js';
 
-const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100, PRESSES = ['mousedown', 'mouseup', 'change', 'focusout'];
+const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100, PRESSES = ['mousedown', 'mouseup', 'change', 'focusout'], CLIPS = ['copy', 'cut', 'paste', 'dragover', 'drop'];
 const words = (v, max) => (typeof v === 'string' ? v.slice(0, max) : ''), count = (v, other = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : other), hue = (v) => (/^#[\da-f]{6}$/i.test(v) ? v : '');
 const known = (id) => typeof id === 'string' && /^(\d+|[gn][\w-]+)$/.test(id), metaOf = (i) => (i.meta && typeof i.meta === 'object' ? i.meta : null), flags = (i, names) => Object.fromEntries(names.map((k) => [k, i[k] === true]));
 // 발표 화면에서 온 것은 발표의 스크립트가 흉내 냈을 수 있다. 쓰는 것만 알맞은 모양으로 추린다.
@@ -46,7 +46,7 @@ const cleanDeck = (d) => (d && Number.isInteger(d.index) && Number.isInteger(d.t
  */
 export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null, tries = [], draft = null, onClose = () => {} }) {
   const source = openSource(html), channel = crypto.randomUUID();
-  let edits = draft ? tidyAll(draft) : source.edits, past = draft ? [source.edits] : [], future = [], info = null, many = [], deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false, pressing = null, owed = false, anew = false;
+  let edits = draft ? tidyAll(draft) : source.edits, past = draft ? [source.edits] : [], future = [], info = null, many = [], deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false, pressing = null, owed = false, anew = false, back = null, opened = 0, trips = 0;
   const fonts = new Map(), waiting = new Map(), watchers = [], opener = document.activeElement;
   const frame = el('iframe', { class: 'cv-hx-frame', title: `HTML 고치기: ${filename}`, sandbox: HTML_FILE_SANDBOX, referrerpolicy: 'no-referrer', allow: 'autoplay' });
   const tell = (type, data = {}) => frame.contentWindow?.postMessage({ channel, type, ...data }, '*');
@@ -115,7 +115,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     before: () => Promise.all(gather('before')), letter, button, field, number, color, toggle, group,
   };
   const saving = htmlEditSaving(app); Object.assign(app, { run: saving.run, onSaved: saving.onSaved, onDown: saving.onDown, say: saving.say });
-  const tools = [lookTool, arrangeTool, deckTool, wordsTool, clipTool, shapeTool, pictureTool].map((t) => t(app));
+  const tools = [clipTool, lookTool, arrangeTool, deckTool, wordsTool, shapeTool, pictureTool].map((t) => t(app));
   const gather = (name, ...args) => tools.flatMap((t) => t[name]?.(...args) || []);
   /** 이전이나 다음으로 갈 장의 원래 번호. 정한 차례가 없으면 undefined */
   const goal = (by) => tools.map((t) => t.step?.(by)).find(Number.isInteger);
@@ -123,7 +123,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const atEnd = (by) => { const to = goal(by); return !!deck && (to === undefined ? (by < 0 ? deck.index <= 0 : deck.index >= deck.total - 1) : to === deck.index); };
 
   async function close() { if (await saving.leave()) destroy(); }
-  function destroy() { if (closed) return; closed = true; clearTimeout(waking); removeEventListener('message', receive); removeEventListener('keydown', keys, true); removeEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => removeEventListener(name, touched, true)); watcher.disconnect(); shell.remove(); behind.forEach((n) => { n.inert = false; }); document.body.classList.remove('cv-hx-open'); if (opener?.isConnected) opener.focus({ preventScroll: true }); onClose(); }
+  function destroy() { if (closed) return; closed = true; clearTimeout(waking); removeEventListener('message', receive); removeEventListener('keydown', keys, true); removeEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => removeEventListener(name, touched, true)); CLIPS.forEach((name) => removeEventListener(name, clipped, true)); watcher.disconnect(); shell.remove(); behind.forEach((n) => { n.inert = false; }); document.body.classList.remove('cv-hx-open'); if (opener?.isConnected) opener.focus({ preventScroll: true }); onClose(); }
 
   // ---------- 화면 ----------
   const undoBtn = button('실행 취소', undo), redoBtn = button('다시 실행', redo);
@@ -197,13 +197,14 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   async function start(m) {
     clearTimeout(waking); stretch(m.long === true); deck = cleanDeck(m.deck); colors = cleanPalette(m.palette); tell('view', { k: scale });
     if (!begun) { begun = true; await probe(); if (closed) return; if (draft) tell('apply', { edits }); status.hidden = true; } else if (!probing) { info = null; many = []; tell('fit', { fit: fitting }); tell('mode', { editing }); tell('apply', { edits }); }
+    if (back) { if (back.deck) tell('step', { to: back.deck.index }); back = null; status.hidden = true; toast('발표가 다른 쪽으로 넘어가서 화면을 다시 열었어요. 고친 것은 그대로예요.', 5000); }
     paint();
   }
 
   /** 저장은 사람이 글쇠나 단추를 누른 때만 한다. 발표의 스크립트가 보낸 신호만으로는 하지 않는다. */
   const asked = () => document.activeElement === frame && navigator.userActivation?.isActive !== false;
   const hears = {
-    hello: () => clearTimeout(waking),
+    hello: () => { clearTimeout(waking); waking = 0; },
     ready: (m) => void start(m),
     palette: (m) => { if (!probing) stretch(m.long === true); colors = cleanPalette(m.palette); if (!info) paint(); },
     deck: (m) => { deck = cleanDeck(m.deck); paint(); },
@@ -231,7 +232,9 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     key: (m) => { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') { if (asked()) void saving.keep(); } else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); },
   };
   function receive(event) {
-    const m = event.data; if (event.source !== frame.contentWindow || !m || m.channel !== channel || typeof m.type !== 'string') return;
+    const m = event.data; if (!m || m.channel !== channel || typeof m.type !== 'string') return;
+    if (m.type === 'left') { strayed(); return; }      // 이미 떠난 틀이 보낸 것이라 보낸 곳(source)이 비어 있다
+    if (event.source !== frame.contentWindow) return;
     for (const hear of [hears, saving.hear, ...tools.map((t) => t.hear)]) if (hear && Object.hasOwn(hear, m.type)) hear[m.type](m);
   }
   function keys(e) {
@@ -245,12 +248,22 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     else if (e.key === 'Escape' && field && !e.isComposing) { e.preventDefault(); field.blur(); }
     e.stopImmediatePropagation();      // 뒤에 있는 온바탕 화면의 글쇠가 함께 눌리지 않게
   }
-  addEventListener('message', receive); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => addEventListener(name, touched, true));
+  const clipped = (e) => { if (!closed && tools.some((t) => t.clip?.(e))) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  addEventListener('message', receive); CLIPS.forEach((name) => addEventListener(name, clipped, true)); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => addEventListener(name, touched, true));
   const behind = [...document.body.children].filter((n) => n.id !== 'toast' && !n.inert); behind.forEach((n) => { n.inert = true; });      // Tab 으로 뒤에 가려진 화면까지 나가지 않게
   document.body.append(shell); document.body.classList.add('cv-hx-open'); watcher.observe(desk); fit(); paint();
   frame.srcdoc = htmlFileSource(runtimeScript(channel, source.edits) + source.marked(), { dpr: Math.min(2, devicePixelRatio * scale) });
   // 컴퓨터가 바쁘면 브라우저가 격리된 틀을 열지 못하고 빈 화면으로 멈출 때가 있다. 문서의 첫 신호(hello)가 없으면 다시 붙여 새로 연다.
   const open = (left) => { desk.prepend(frame); waking = setTimeout(() => { if (closed) return; if (left) { frame.remove(); open(left - 1); } else status.textContent = 'HTML을 열지 못했어요. 나갔다가 다시 열어 주세요.'; }, 4000 + html.length / 5000); };
+  /** 틀이 다른 쪽으로 떠났다. 곧 새 신호(hello)가 오면 발표가 스스로 새로 연 것이고, 아니면 고친 목록으로 다시 연다. 열자마자 떠나는 발표를 끝없이 다시 열지는 않는다. */
+  function strayed() {
+    if (closed || !begun || waking) return; back ||= { deck };
+    waking = setTimeout(() => {
+      const now = performance.now(); trips = now - opened < 10000 ? trips + 1 : 1; opened = now; status.hidden = false; shell.classList.remove('typing');
+      status.textContent = trips > 5 ? '이 HTML은 열리자마자 다른 쪽으로 넘어가서 더 고칠 수 없어요. 고친 것은 저장할 수 있어요.' : 'HTML을 다시 여는 중이에요…';
+      if (trips <= 5) { frame.remove(); open(3); }
+    }, 1200);
+  }
   open(3);
   modes[0].focus({ preventScroll: true });
   return { close: destroy, first: source.edits, edits: () => edits, onChange: app.onChange, onSaved: app.onSaved, say: app.say, spare: saving.spare };

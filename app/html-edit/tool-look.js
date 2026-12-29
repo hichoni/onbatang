@@ -34,7 +34,7 @@ export function lookTool(app) {
   function several(i, many) {
     const texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && v.tag !== 'canvas'), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
     return [
-      group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())),
+      group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release()), ...app.clipRow()),
       arrangeGroup(app, many),
       texts.length ? group('글자', texts.length < many.length ? el('p', { class: 'muted', text: `글 ${texts.length}개에만 입혀요.` }) : null,
         field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name })))),
@@ -52,7 +52,7 @@ export function lookTool(app) {
     const css = edits().find((e) => e.id === i.id)?.css || {}, out = [];
     const font = worn(i.fontFamily) || HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
     out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : '') })),
-      el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())));
+      el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release()), ...app.clipRow()));
     if (i.text && i.svg) {
       const one = !i.plain.includes('\n'), area = el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: () => { if (one && area.value.includes('\n')) area.value = area.value.replace(/\s*\n\s*/g, ' '); patch(i.id, i.meta, {}, { text: area.value }, { merge: `${i.id}:text` }); } });
       line = one ? area : null; out.push(group('글', area));

@@ -1,8 +1,8 @@
 // 고치는 화면 안(격리된 iframe)에서 도는 부분: 요소 고르기 · 끌어 옮기기 · 크기 · 돌리기 · 화면에서 글 고치기.
 // 고친 것은 바깥(index.js)에 알리기만 하고, 바깥이 정한 목록(apply)을 player.js 가 입힌다. 문서 안에 글자로 들어가므로 바깥 것을 쓰지 않는다.
 //
-// 기능마다 나눈 부분(in-….js)은 kit 을 받아 { hear, key, press, draw } 를 돌려주는 함수다. 이것도 글자로 들어가므로 파일 바깥의 것을 쓰지 않는다.
-// - hear: { 메시지이름: (m) => {} }. key(e, mod, key) 와 press(e) 는 맡아서 했으면 참을 돌려준다. draw() 는 화면을 그릴 때마다 돈다.
+// 기능마다 나눈 부분(in-….js)은 kit 을 받아 { hear, key, press, clip, draw } 를 돌려주는 함수다. 이것도 글자로 들어가므로 파일 바깥의 것을 쓰지 않는다.
+// - hear: { 메시지이름: (m) => {} }. key(e, mod, key) 와 press(e), clip(복사, 잘라내기, 붙여넣기 신호) 는 맡아서 했으면 참을 돌려준다. draw() 는 화면을 그릴 때마다 돈다.
 // - 발표가 화면을 통째로 새로 쓰면(document.open) 처음부터 다시 부른다. 창에 건 듣기는 이 함수 안에서 걸면 된다.
 import { installEdits } from './player.js';
 import { htmlEditArrange } from './in-arrange.js';
@@ -574,6 +574,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   }, true);
   for (const name of ['keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut']) addEventListener(name, (e) => {
     if (!editing || e.__oe) return; e.stopImmediatePropagation();
+    if (!typing && made.some((p) => p.clip?.(e))) e.preventDefault();
     if (name === 'paste' && typing) { e.preventDefault(); (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').split('\n').forEach((text, i) => { if (i) document.execCommand('insertLineBreak'); if (text) document.execCommand('insertText', false, text); }); }
   }, true);
   addEventListener('selectionchange', recall, true);
@@ -655,6 +656,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     player, post, k: () => k, fit: () => fit, editing: () => editing, typing: () => !!typing, selected: () => selected, picked, pick, pieces,
     idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, movers, round, clear, hex, hasText, room, carry, land, scaled: player.scaled,
     type, finish, freeze, hold, step, changes, adds,
+    twin, long,
     later,      // 발표의 시간을 멈춘 동안에도 도는 setTimeout
   };
   const ready = () => { if (host) return; page = document.documentElement; document.head.append(reach); build(); listen(); loop(); announce(); };
