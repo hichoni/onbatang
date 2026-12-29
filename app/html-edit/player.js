@@ -12,7 +12,11 @@ export function installEdits(first) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', NS = 'http://www.w3.org/2000/svg';
   const state = { show: true, edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
   const wait = setTimeout.bind(window), clock = performance.now.bind(performance);     // 고치는 화면이 발표의 시계를 멈춰도 여기 것은 돌아야 한다
-  let sheet = null, observer = null, queued = false, resting = 0, page = null;
+  let sheet = null, observer = null, queued = false, resting = 0, page = null, texts = new Map();
+  // 저장할 때 본문에 적어 둔 '넣은 것'의 번호(late). 발표의 스크립트가 원래 있던 카드나 장으로 세지 않게, 발표가 준비를 마칠 때까지(release) 문서에서 빼 둔다(aside).
+  let late = new Set(first.filter((e) => e.add).map((e) => e.id)); const aside = new Map();
+  // 우리가 입힌 뒤에 발표가 손댄 자리(stirred)와 새로 붙인 것(joined)
+  const stirred = new Set(), joined = new Set();
 
   // ---------- 장 차례와 메모 ----------
   // 원본에서 장을 빼거나 옮기지 않는다. 발표의 연결(window.onbatangPresentation)을 감싸 번호와 메모를 바꿔 보이고, 발표가 스스로 넘긴 장은 정한 차례의 장으로 고쳐 보낸다.
@@ -192,9 +196,11 @@ export function installEdits(first) {
     const t = clock(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000) { r.t = t; r.n = 0; } r.n++; rate.set(node, r);
     if (r.n <= 20) return false; if (!resting) resting = wait(() => { resting = 0; later(); }, 1000); return true;
   }
+  const note = (list) => { for (const { target, addedNodes } of list) { stirred.add(target); for (const n of addedNodes) joined.add(n); } };
+  const handled = (node) => { for (const n of stirred) if (node.contains(n)) return true; for (const n of joined) if (n.contains(node)) return true; return false; };
   /** 발표의 스크립트가 그 글을 다시 썼는지 살핀다. 다른 글로 바꾸었으면 우리가 고친 글은 물러난다. */
   function check(node) {
-    const was = state.before.get(node); if (!was?.touched) return;
+    const was = state.before.get(node); if (!was?.touched || !handled(node)) return;      // 손대지 않은 것은 읽지 않는다. 큰 그림이 든 칸을 고칠 때마다 글로 적으면 끌기가 무거워진다
     const html = node.innerHTML; if (html === was.done) return;
     if (flat(say(node)) === was.want) { was.done = html; return; }
     for (const undo of (was.log || []).reverse()) undo();
@@ -237,7 +243,7 @@ export function installEdits(first) {
     state.nodes.set(edit.id, node);
   }
   function place() {
-    const now = scene(), parsing = document.readyState === 'loading', mine = new Map(), todo = [];
+    note(observer.takeRecords()); const now = scene(), parsing = document.readyState === 'loading', mine = new Map(), todo = [];
     // 1. 스크립트가 다른 글로 바꾼 요소에서 물러난다. 같은 요소를 장마다 다시 쓰는 발표에서 고친 것이 다른 장에 남지 않게 한다.
     for (const edit of state.edits) {
       if (/^(root|all-.+)$/.test(edit.id)) continue;
@@ -254,6 +260,7 @@ export function installEdits(first) {
     for (const edit of todo) {
       if (edit.add) {
         let node = state.nodes.get(edit.id); if (node && held(node)) continue;
+        if (late.has(edit.id)) { node = !aside.has(edit.id) && document.querySelector(`[${ATTR}="${edit.id}"]`); if (node) { node.remove(); aside.set(edit.id, node); } continue; }
         const home = anchor(edit.add.path) && walk(edit.add.path); if (!node && home) node = document.querySelector(`[${ATTR}="${edit.id}"]`);
         const off = Number.isInteger(edit.scene) && now !== null && edit.scene !== now;
         // 그 장의 글이 그대로 남아 있으면(장마다 칸이 따로 있는 발표) 넘어가는 동안에도 둔다.
@@ -261,7 +268,8 @@ export function installEdits(first) {
         if (!stays) { if (node?.isConnected && home) node.remove(); if (node) state.nodes.set(edit.id, node); continue; }
         // 문서를 아직 읽는 중이면 뒤에 올 형제들보다 앞에 놓인다. 다 읽은 뒤에 넣는다.
         if (!node && parsing) continue;
-        node ||= made(edit, home); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
+        // 빼 두었던 것은 새로 만들어 넣는다. 문서에서 한 번 빠진 영상은 저절로 돌지 않는다.
+        node ||= aside.get(edit.id)?.cloneNode(true) || made(edit, home); aside.delete(edit.id); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
         if (!parsing) check(node); mine.set(edit, true); continue;
       }
       if (edit.path) { const node = locate(edit, now); if (node && !held(node)) { bind(node, edit); mine.set(edit, signature(node) === edit.sig); } continue; }
@@ -279,11 +287,15 @@ export function installEdits(first) {
     // 3. 글과 그림을 입힌다.
     for (const edit of state.edits) if (mine.has(edit)) { const node = state.nodes.get(edit.id); if (!held(node)) content(node, edit, mine.get(edit)); }
     for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n[^-]+$/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
+    if (!state.hold) { stirred.clear(); joined.clear(); }
   }
+  /** 빼 둔 것을 제자리에 넣는다. */
+  function release() { if (late.size) { late = new Set(); settle(); } }
   const scaled = (value, fit) => (/^(w|h|wh)$/.test(fit || '') && !value.includes('url(') ? value.replace(/-?\d*\.?\d+px\b/g, (n) => `calc(${n}*var(--oe-${fit}))`) : value);
   /** 길게 내려가는 쪽에 넣은 것(left 와 right 가 모두 0)은 옮기거나 넓히거나 배율(scale)로 키웠어도 좁은 화면에서 너비 안에 머물게 한다. */
   function within(e, k, v) {
     if (!e.add || e.css.left !== '0px' || e.css.right !== '0px') return v; const big = Math.max(1, parseFloat(e.css.scale) || 1), half = `${50 * big}%`;
+    if (k === 'width' && /^[\d.]+px$/.test(v)) return `min(${v},100%/${big})`;      // WebKit 은 표에 max-width 를 쓰지 않는다
     return k === 'max-width' ? `calc(100%/${big})` : k === 'translate' ? v.replace(/^-?[\d.]+px/, (x) => `clamp(min(0px,${half} - 50vw + 12px),${x},max(0px,50vw - ${half} - 12px))`) : v;
   }
   function rules(edits) {
@@ -302,16 +314,21 @@ export function installEdits(first) {
   }
   /** 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 것이 모두 떨어진다. 새 문서에 다시 건다. */
   function renew() {
+    // load 때에 카드를 세는 발표도 있어 그 뒤에 넣는다. 바깥 그림이 오지 않으면 5초만 기다리고, 그 전에 인쇄하면 바로 넣는다.
+    window.addEventListener('load', () => wait(release, 50)); document.addEventListener('DOMContentLoaded', () => wait(release, 5000)); window.addEventListener('beforeprint', release);
     page = document.documentElement; window.addEventListener('onbatang:change', routed); window.addEventListener('onbatang:change', later); window.addEventListener('resize', dress); document.addEventListener('DOMContentLoaded', later);
     window.addEventListener('keydown', edge, true); document.addEventListener('DOMContentLoaded', routed); routed();
   }
   function apply(edits) {
+    // 바깥(index.js)은 긴 글을 처음 한 번만 번호와 함께({ n, text }) 보내고 그 뒤로는 번호만 보낸다. 바로 앞에 받은 목록에 있던 글만 들고 있는다.
+    const now = new Map(); for (const e of edits) for (const k of ['html', 'src', 'orig']) if (typeof e[k] === 'object') { const { n, text = now.get(n) ?? texts.get(n) } = e[k]; e[k] = text; now.set(n, text); }
+    if (now.size) texts = now;
     state.edits = [...edits].sort((a, b) => (a.path?.steps.length || 0) - (b.path?.steps.length || 0));
     link(); dress(); settle();
   }
   function later() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; settle(); }); }
-  function watch() { observer.observe(document, { subtree: true, childList: true, characterData: true }); }
-  observer = new MutationObserver(later);
+  const watch = () => observer.observe(document, { subtree: true, childList: true, characterData: true });
+  observer = new MutationObserver((list) => { note(list); later(); });
   renew(); apply(first); watch();
   /** 고른 요소를 다시 찾는 데 쓰는 것들. 스크립트가 만든 요소만 자리(path)를 적는다. */
   function describe(node, id) {

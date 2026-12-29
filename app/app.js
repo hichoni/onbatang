@@ -86,7 +86,7 @@ import { openMyTemplates } from './my-templates-panel.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
+import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
 import { setupApp, sheetOf, useFonts, photoToData } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
@@ -5422,7 +5422,7 @@ function htmlOpenButton(loading) {
     const file = input.files?.[0]; input.value = '';
     if (file) { button.disabled = true; try { await importHtml(file); } finally { button.disabled = false; } }
   }});
-  const button = el('button', {class: 'btn cv-html-open-btn', type: 'button', disabled: loading, dataset: {htmlOpen: ''}, title: 'HTML 파일을 한 장으로 가져와 발표에서 실행해요(100MB까지). 그림·코드가 파일 안에 포함된 HTML을 사용해 주세요.', onClick: () => input.click()}, ...face('upload', 'HTML 가져오기'));
+  const button = el('button', {class: 'btn cv-html-open-btn', type: 'button', disabled: loading, dataset: {htmlOpen: ''}, title: 'HTML 파일을 한 장으로 가져와 발표에서 실행해요(100MB까지, 한글이 든 파일은 60MB쯤까지). 그림·코드가 파일 안에 포함된 HTML을 사용해 주세요.', onClick: () => input.click()}, ...face('upload', 'HTML 가져오기'));
   return [button, input];
 }
 /** 첫 화면에서 바로 여는 HTML 고치기(시험판): 저장하면 내 그림에 새 자료로 들어가고, 이어서 저장하면 그 자료가 바뀐다. */
@@ -5506,7 +5506,7 @@ async function importHtml(file) {
     return true;
   } catch (error) {
     console.warn(error);
-    toast(error?.message || 'HTML을 가져오지 못했어요. 파일과 저장 공간을 확인해 주세요.', 7000);
+    toast(htmlTooBig(error) ? '파일이 너무 커서 이 기기에 담지 못했어요. 한글이 든 HTML은 60MB쯤까지 가져올 수 있어요. 그림이나 소리를 줄인 뒤 다시 가져와 주세요.' : error?.message || 'HTML을 가져오지 못했어요. 파일과 저장 공간을 확인해 주세요.', 7000);
     return false;
   } finally { importingHtml = false; loading.node.remove(); app.inert = wasInert; }
 }

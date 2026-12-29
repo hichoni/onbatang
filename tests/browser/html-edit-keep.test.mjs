@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {alone, base, deck, leave, opened, options, png, retype, save, setup, start, stored, words} from './html-edit-kit.mjs';
+import {alone, base, deck, engines, leave, nothing, opened, openLong, options, png, retype, save, setup, start, stored, sure, visit, words} from './html-edit-kit.mjs';
 
 const state = page => page.locator('.cv-hx-state').innerText();
 const reopen = async (page, html) => { await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); return opened(page); };
@@ -67,6 +67,76 @@ test('새로 넣은 큰 그림은 저장본에 한 번만 담기고, 다시 열�
   assert.deepEqual(await same(await alone(context, two)), [true, true]); assert.ok(press); assert.deepEqual(errors, []);
 });
 
+/** 고친 목록으로 저장본을 만든다. list 는 요소를 찾는 at(선택자) → 자리, id(선택자) → 번호를 받아 고친 것들을 돌려주는 함수의 글이다. */
+const built = (page, source, list, long) => page.evaluate(async ([source, list, long]) => {
+  const {openSource} = await import('/app/html-edit/source.js'), s = openSource(source), id = q => s.inside.doc.querySelector(q).getAttribute('data-oe'), at = q => ({from: id(q), steps: []});
+  try { return s.build((0, eval)(list)({at, id}), undefined, long); } catch (error) { return error.message; }
+}, [source, String(list), long]);
+
+test('저장본에 붙인 것은 발표가 준비를 마친 뒤에 들어간다: 사진이 두 번 나오지 않고, 발표가 원래 카드나 장으로 세지 않으며, 스크립트가 막히거나 인쇄할 때도 빠지지 않는다', {...options, timeout: 180000}, async t => {
+  const {page, errors} = await start(t), photo = 'data:image/png;base64,' + Buffer.concat([await png(page, '#e03030'), Buffer.alloc(900000, 7)]).toString('base64');
+  // 카드마다 자료를 채우고, 오른쪽 글쇠를 누를 때마다 카드를 하나씩 보이는 발표
+  const source = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:0;font-size:40px}.card{opacity:0}.card.on{opacity:1}.card img{width:200px}</style></head><body><main id="deck"><section class="slide" id="a"><div class="card"><p>봄</p></div><div class="card"><p>여름</p></div></section><section class="slide" id="b"><h2>둘째 장</h2></section></main>
+<script>const data=['312명','24명'],cards=[...document.querySelectorAll('.card')];window.seen=[];const count=()=>seen.push([document.querySelectorAll('.card').length,document.querySelectorAll('#deck > *').length]);
+cards.forEach((n,i)=>{n.querySelector('p').textContent=data[i].trim();n.classList.remove('on')});count();document.addEventListener('DOMContentLoaded',count);addEventListener('load',count);
+let step=0;addEventListener('keydown',()=>{step++;cards.forEach((n,i)=>n.classList.toggle('on',i<step))});window.filled=true</script></body></html>`;
+  const html = (await built(page, source, ({at}) => [
+    {id: 'nphoto', css: {position: 'absolute', left: '40px', top: '400px'}, add: {tag: 'div', attrs: {class: 'card on'}, path: at('#b')}, html: '<img alt="" src="PHOTO">'},
+    {id: 'nslide', css: {}, add: {tag: 'section', attrs: {class: 'slide'}, path: at('#deck')}, html: '<h2>복제한 장</h2>'},
+    {id: 'nword', css: {color: '#ff0000'}, add: {tag: 'div', attrs: {}, path: at('#b')}, html: '넣은 글'}])).replaceAll('PHOTO', photo);
+  const look = f => f.evaluate(() => ({seen: window.seen, filled: window.filled, photos: [...document.querySelectorAll('[data-oe="nphoto"] img')].map(n => n.offsetWidth), shown: [...document.querySelectorAll('.card')].map(n => getComputedStyle(n).opacity).join(), word: document.querySelector('[data-oe="nword"]')?.innerText, slides: document.querySelectorAll('.slide').length}));
+  for (const [name, browser] of await engines(t)) {
+    for (const how of ['page', 'frame']) {
+      const s = await visit(t, browser, html, how); assert.deepEqual(await look(s.frame), {seen: [[2, 2], [2, 2], [2, 2]], filled: true, photos: [200], shown: '0,0,1', word: '넣은 글', slides: 3}, `${name} ${how}`);
+      if (how === 'page') { await s.page.keyboard.press('ArrowRight'); assert.equal((await look(s.frame)).shown, '1,0,1', `${name}: 하나씩 보이는 카드에 붙인 것이 끼어들지 않는다`); } assert.deepEqual(s.errors, [], `${name} ${how}`); await s.close();
+    }
+    const off = await visit(t, browser, html, 'page', {javaScriptEnabled: false}); assert.deepEqual([await off.page.locator('[data-oe="nword"]').innerText(), await off.page.locator('[data-oe="nphoto"] img').count(), await off.page.locator('.slide').count()], ['넣은 글', 1, 3], `${name}: 스크립트가 막힌 곳`); await off.close();
+    // 열자마자 인쇄하는 활동지: 브라우저는 인쇄할 모습을 만들기 직전에 beforeprint 를 알린다
+    const print = await visit(t, browser, html.replace('window.filled=true', "addEventListener('load',()=>{dispatchEvent(new Event('beforeprint'));window.printed=document.querySelectorAll('[data-oe^=n]').length})")); assert.equal(await print.frame.evaluate(() => window.printed), 3, `${name}: 인쇄`); await print.close();
+    // 바깥에서 받는 그림이 없어도 넣은 것은 나온다
+    const late = await visit(t, browser, html.replace('<main', '<img src="/late" hidden><main'), 'page'); assert.equal((await look(late.frame)).word, '넣은 글', name); await late.close();
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('벡터 무대의 그림을 복제해 저장해도 다음 장이 그대로고, 원본의 짜임이 달라지는 저장은 멈춘다', options, async t => {
+  const {page, errors} = await start(t), dot = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  const source = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>벡터</title></head><body><svg id="s" viewBox="0 0 1920 1080"><g id="a"><g id="duo"><rect width="640" height="440" fill="#fff"/><image id="pic" href="${dot}" width="600" height="400"/><text y="620">사진 설명</text></g><foreignObject id="f" width="300" height="100"><div id="d">칸 <b>글</b></div></foreignObject></g><g id="b"><rect width="1920" height="1080" fill="#fee"/><text id="t" x="100" y="900">둘째 장</text></g></svg><table id="w"><tbody><tr id="r"><td>칸</td></tr><tr><td>다음 줄</td></tr></tbody></table><p id="p">문단</p></body></html>`;
+  const html = await built(page, source, ({at, id}) => [
+    {id: 'nduo', svg: true, css: {translate: '24px 24px'}, add: {tag: 'g', attrs: {}, path: at('#a')}, html: '<rect width="640" height="440" fill="#fff"></rect><image href="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="600" height="400"></image><text y="620">사진 설명</text>'},
+    {id: 'npic', css: {}, add: {tag: 'svg', attrs: {viewBox: '0 0 10 10'}, path: at('#d')}, html: '<image href="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="10" height="10"></image>'},
+    {id: id('#d'), sig: 'div|칸글', css: {}, html: `칸 <b data-oe="${id('#d b')}">새 글</b>`}]);
+  const seen = await page.evaluate(async ([html, source]) => {
+    const {openSource} = await import('/app/html-edit/source.js'), d = new DOMParser().parseFromString(html, 'text/html'), s = openSource(html), two = s.build(s.edits), v = openSource(two), NS = 'http://www.w3.org/2000/svg';
+    return {vector: [...d.querySelectorAll('image')].map(n => n.namespaceURI === NS), html: d.querySelectorAll('img').length, next: [d.querySelector('#b').parentElement.id, d.querySelector('#t').parentElement.id, d.querySelector('#f b').textContent], back: s.build([]) === '<!DOCTYPE html>' + new DOMParser().parseFromString(source, 'text/html').documentElement.outerHTML || s.build([]), again: v.build(v.edits) === two};
+  }, [html, source]);
+  assert.deepEqual(seen, {vector: [true, true, true], html: 0, next: ['s', 'b', '새 글'], back: true, again: true});
+  // 표의 줄에 바로 놓인 표는 다시 읽을 때 바깥 표를 닫아 그 뒤의 줄이 사라진다
+  assert.match(await built(page, source, ({at}) => [{id: 'nbad', css: {}, add: {tag: 'table', attrs: {}, path: at('#r')}, html: ''}]), /저장을 멈췄어요/);
+  // 문단 안에 넣은 칸도 원본의 문단을 둘로 나누지 않는다
+  const inside = await built(page, source, ({at}) => [{id: 'nbox', css: {}, add: {tag: 'div', attrs: {}, path: at('#p')}, html: '넣은 칸'}]); assert.equal(await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').querySelectorAll('p').length, inside), 1);
+  const s = await visit(t, (await engines(t))[0][1], inside); assert.equal(await s.frame.locator('#p').innerText().then(v => v.replace(/\s+/g, ' ')), '문단 넣은 칸'); assert.deepEqual(errors, []);
+});
+
+test('큰 사진이 든 칸을 여러 번 붙여도 사진을 두 번씩 담지 않고, 너무 커서 저장하지 못하면 내려받으라고 알린다', options, async t => {
+  const {page, errors} = await start(t), photo = 'data:image/png;base64,' + Buffer.concat([await png(page, '#3aa0a8'), Buffer.alloc(800000, 7)]).toString('base64');
+  const source = base('<main id="m" style="height:1000px;position:relative"><h1 id="t">제목</h1><pre id="q"></pre></main>'), many = (await built(page, source, ({at}) => [0, 1, 2].map(i => ({id: 'n' + i, css: {position: 'absolute', left: '0px', top: 200 + i * 200 + 'px'}, add: {tag: 'div', attrs: {}, path: at('#m')}, html: `<pre>\n\n칸 ${i}</pre><b data-oe="n${i}-1">글 ${i}</b><img alt="" width="150" src="PHOTO${'x'.repeat(200000)}">`})))).replaceAll('PHOTO' + 'x'.repeat(200000), photo);
+  assert.ok(many.length < photo.length * 3.2, `${many.length} / ${photo.length}`);
+  await page.locator('[data-html-edit-input]').setInputFiles({name: '큰.html', mimeType: 'text/html', buffer: Buffer.from(many)}); const {doc, at} = await opened(page), look = f => f.evaluate(() => [...document.querySelectorAll('[data-oe^=n]:not([data-oe*="-"])')].map(n => [n.querySelector('pre').textContent, n.querySelector('b').textContent, n.querySelector('img').src.length, n.offsetTop])), want = [0, 1, 2].map(i => [`\n칸 ${i}`, `글 ${i}`, photo.length, 200 + i * 200]);
+  assert.deepEqual(await look(doc), want, '다시 연 고치기 화면'); await retype(page, at, '#t', '새 제목', 0.05); const html = await save(page); assert.ok(html.length < photo.length * 3.2, `${html.length}`);
+  for (const [name, browser] of await engines(t)) { const s = await visit(t, browser, html); assert.deepEqual([await look(s.frame), await words(s.frame, '#t')], [want, '새 제목'], name); await s.close(); }
+  // 브라우저가 한 번에 적을 수 있는 크기를 넘었을 때(엣지와 크롬의 오류 글)
+  await retype(page, at, '#t', '또 새 제목', 0.05); await page.evaluate(() => { const store = IDBObjectStore.prototype; window.put ||= store.put; store.put = () => { throw new DOMException('The serialized keys and/or value are too large (size=133200064 bytes, max=133169152 bytes).', 'UnknownError'); }; });
+  await button(page, '저장').click(); await page.locator('#toast.show').filter({hasText: /너무 커서.*HTML 내려받기/}).waitFor(); await refuse(page, ''); assert.match(await save(page), /또 새 제목<\/h1>/); assert.deepEqual(errors, []);
+});
+
+test('길게 내려가는 쪽을 고쳐 짧아져도, 저장본을 다시 열면 긴 쪽으로 열린다', options, async t => {
+  const {page, errors} = await start(t), {press} = await openLong(page, base('<main><h1 id="t">안내</h1><div id="x" style="height:300px;background:#eef">지울 칸</div><div id="y" style="height:1000px;background:#fee">남을 칸</div></main>')), mode = () => page.evaluate(() => [document.querySelector('.cv-hx-frame').style.width, [...document.querySelectorAll('.cv-hx-bar button')].find(n => n.textContent === '이전 장').hidden]);
+  assert.deepEqual(await mode(), ['1280px', true]); await press('#x'); await page.keyboard.press('Delete'); await page.waitForTimeout(150); await nothing(page); const html = await save(page); await reopen(page, html); assert.deepEqual(await mode(), ['1280px', true]);
+  // 장이 있는 발표는 그대로다
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '장.html', mimeType: 'text/html', buffer: Buffer.from(await built(page, deck, ({id}) => [{id: id('#box'), css: {width: '300px'}}], false))}); await opened(page); assert.deepEqual(await mode(), ['1920px', false]); assert.deepEqual(errors, []);
+});
+
 test('저장한 형편을 바르게 알린다: 내려받기는 저장이 아니고, 치던 글을 못 받으면 멈추며, 친 글은 다시 실행으로 돌아온다', options, async t => {
   // 발표의 스크립트가 고치는 화면보다 먼저 듣고 있다가, mute 이면 finish 를 가로막는다
   const {page, doc, at, errors} = await setup(t, deck.replace('<script>', "<script>addEventListener('message',e=>{if(window.mute&&e.data.type==='finish')e.stopImmediatePropagation()});")), saveBtn = button(page, '저장'), asks = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', {cancelable: true}))), toast = page.locator('#toast.show');
@@ -116,7 +186,7 @@ test('온바탕의 ‘글 수정’으로 바꾼 글과 모양이 발표에도, 
   /** 온바탕의 '글 수정'. list: [무엇을, 새 글, 글자색] */
   const fix = async list => {
     const old = (await stored(page))[0]; await button(page, '글 수정').click(); const box = page.getByRole('dialog', {name: 'HTML 글 수정', exact: true}), f = page.frameLocator('[data-html-text-frame]'); await box.getByRole('status').filter({hasText: '화면의 글을 눌러'}).waitFor();
-    for (const [s, text, color] of list) { await f.locator(s).click(); if (text) await f.getByRole('textbox', {name: '화면의 글 수정', exact: true}).fill(text); if (color) await box.getByLabel('글자 색깔').fill(color); await page.waitForTimeout(100); }
+    for (const [s, text, color] of list) { await sure(page, () => f.locator(s).click()); if (text) await f.getByRole('textbox', {name: '화면의 글 수정', exact: true}).fill(text); if (color) await box.getByLabel('글자 색깔').fill(color); await page.waitForTimeout(100); }
     await box.getByRole('button', {name: '저장', exact: true}).click(); await box.waitFor({state: 'hidden'}); for (let i = 0; i < 50 && (await stored(page))[0] === old; i++) await page.waitForTimeout(100);
   };
   let r = await enter(); for (const [s, text] of [['#h', '1학기 계획'], ['#a', '고친 첫째'], ['#d', '고친 넷째'], ['#e', long + '4월']]) await retype(page, r.at, s, text, 0.01);

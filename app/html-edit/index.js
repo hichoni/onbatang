@@ -54,8 +54,14 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const typing = () => shell.classList.contains('typing');
 
   // ---------- 고친 목록 ----------
-  const drop = () => tell('apply', { edits, select: null });      // 고른 것을 놓는다
-  const show = (select) => { tell('apply', { edits, ...(select === undefined ? {} : { select }) }); paint(); };
+  let sent = new Map(), turn = 0;      // 바로 앞에 보낸 목록에 있던 긴 글(그림의 자료) → 번호
+  /** 고친 목록을 틀에 보낸다. 큰 그림까지 매번 보내면 끌기가 무거워져, 앞에서 보낸 긴 글은 번호만 보낸다(player.js 의 apply 가 받는다). */
+  function push(more) {
+    const next = new Map(), brief = (text) => { const n = next.get(text) ?? sent.get(text), fresh = n === undefined; next.set(text, n ?? ++turn); return fresh ? { n: turn, text } : { n }; };
+    const list = edits.map((e) => { const out = { ...e }; for (const k of ['html', 'src', 'orig']) if (e[k]?.length > 20000) out[k] = brief(e[k]); return out; }); sent = next; tell('apply', { edits: list, ...more });
+  }
+  const drop = () => push({ select: null });      // 고른 것을 놓는다
+  const show = (select) => { push(select === undefined ? {} : { select }); paint(); };
   const changed = () => watchers.forEach((fn) => fn(edits));
   function commit(next, { merge = '', select } = {}) {
     if (closed || next === edits) return;
@@ -111,7 +117,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   // 도구를 만드는 때에는 아직 화면이 없다. 화면을 쓰는 일은 돌려준 함수 안에서 한다.
   const app = {
     source, filename, save, fonts, foot, tell, newId, commit, put, patch, style, remove, drop, undo, readImage, toast,
-    edits: () => edits, info: () => info, many: () => many, deck: () => deck, editing: () => editing, typing, closed: () => closed,
+    edits: () => edits, info: () => info, many: () => many, deck: () => deck, long: () => long, editing: () => editing, typing, closed: () => closed,
     repaint: () => paint(), focus: () => frame.focus(), onChange: (fn) => { watchers.push(fn); },
     before: () => Promise.all(gather('before')), letter, button, field, number, color, toggle, group,
   };
@@ -198,7 +204,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   async function start(m) {
     clearTimeout(waking); stretch(m.long === true); deck = cleanDeck(m.deck); colors = cleanPalette(m.palette); tell('view', { k: scale });
-    if (!begun) { begun = true; await probe(); if (closed) return; if (draft) tell('apply', { edits }); status.hidden = true; } else if (!probing) { info = null; many = []; tell('fit', { fit: fitting }); tell('mode', { editing }); tell('apply', { edits }); }
+    if (!begun) { begun = true; await probe(); if (closed) return; if (draft) push(); status.hidden = true; } else if (!probing) { info = null; many = []; tell('fit', { fit: fitting }); tell('mode', { editing }); push(); }
     if (back) { if (back.deck) tell('step', { to: back.deck.index }); back = null; status.hidden = true; toast('발표가 다른 쪽으로 넘어가서 화면을 다시 열었어요. 고친 것은 그대로예요.', 5000); }
     paint();
   }
@@ -206,7 +212,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   /** 저장은 사람이 글쇠나 단추를 누른 때만 한다. 발표의 스크립트가 보낸 신호만으로는 하지 않는다. */
   const asked = () => document.activeElement === frame && navigator.userActivation?.isActive !== false;
   const hears = {
-    hello: () => { clearTimeout(waking); waking = 0; },
+    hello: () => { clearTimeout(waking); waking = 0; sent = new Map(); },      // 새로 열린 틀은 앞에서 보낸 것을 모른다
     ready: (m) => void start(m),
     palette: (m) => { if (!probing) stretch(m.long === true); colors = cleanPalette(m.palette); if (!info) paint(); },
     deck: (m) => { deck = cleanDeck(m.deck); paint(); },
@@ -253,7 +259,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const clipped = (e) => { if (!closed && tools.some((t) => t.clip?.(e))) { e.preventDefault(); e.stopImmediatePropagation(); } };
   addEventListener('message', receive); CLIPS.forEach((name) => addEventListener(name, clipped, true)); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => addEventListener(name, touched, true));
   const behind = [...document.body.children].filter((n) => n.id !== 'toast' && !n.inert); behind.forEach((n) => { n.inert = true; });      // Tab 으로 뒤에 가려진 화면까지 나가지 않게
-  document.body.append(shell); document.body.classList.add('cv-hx-open'); watcher.observe(desk); fit(); paint();
+  document.body.append(shell); document.body.classList.add('cv-hx-open'); stretch(source.long); watcher.observe(desk); fit(); paint();
   frame.srcdoc = htmlFileSource(runtimeScript(channel, source.edits) + source.marked(), { dpr: Math.min(2, devicePixelRatio * scale) });
   // 컴퓨터가 바쁘면 브라우저가 격리된 틀을 열지 못하고 빈 화면으로 멈출 때가 있다. 문서의 첫 신호(hello)가 없으면 다시 붙여 새로 연다.
   const open = (left) => { desk.prepend(frame); waking = setTimeout(() => { if (closed) return; if (left) { frame.remove(); open(left - 1); } else status.textContent = 'HTML을 열지 못했어요. 나갔다가 다시 열어 주세요.'; }, 4000 + html.length / 5000); };

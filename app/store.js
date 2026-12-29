@@ -8,6 +8,8 @@ const STORE = 'designs';
 const ORIGINALS = 'originals';
 let issues = [];
 export const listDesignIssues = () => issues.slice();
+/** 한 번에 적기에 너무 커서 난 저장 오류인지. 크롬과 엣지는 약 133MB 까지 적는데, 한글이 하나라도 있으면 글자마다 2바이트라 한글이 든 HTML 은 60MB 쯤이 끝이다. */
+export const htmlTooBig = (error) => /too large/i.test(error?.message);
 // 아주 옛 모양(schemaVersion 없음)으로 적혀 있는 그림들. 이것을 덮어쓸 때는 원본을 먼저 따로 둔다(putDesign).
 const legacy = new Set();
 const NAME_RULE = /^[a-z][a-z0-9.-]{0,40}$/;
