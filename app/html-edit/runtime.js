@@ -301,6 +301,9 @@ function htmlEditRuntime(player, channel, parts = []) {
       if (d.type.length === 2) {
         const [w, h] = d.size, far = [ox * west * w + oy * north * h, w * w + h * h || 1], r = Math.max(0.05, 1 + far[0] / far[1]);
         d.next = pinned(d, { scale: times(d.scale, r) }, -west, -north);
+      } else if (d.node.localName === 'img') {
+        // 그림은 한쪽만 늘이거나 줄여도 눌리지 않게, 틀의 두 쪽을 모두 적고 남는 쪽을 자른다(in-picture.js).
+        const wide = d.type === 'e'; d.next = pinned(d, kit.framed(d.node, Math.max(8, d.w + (wide ? ox : 0)), Math.max(4, d.h + (wide ? 0 : oy))), wide ? -1 : 0, wide ? 0 : -1);
       } else if (d.type === 'e') d.next = pinned(d, { width: `${round(Math.max(8, d.w + ox))}px`, 'max-width': 'none', 'min-width': '0', ...grow(across) }, -1, 0);
       else d.next = pinned(d, { height: `${round(Math.max(4, d.h + oy))}px`, 'max-height': 'none', 'min-height': '0', ...grow(!across) }, 0, -1);
     }
