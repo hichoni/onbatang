@@ -184,7 +184,7 @@ const NEAR = [
   ['우리 모둠이 본 것', [[0, '네 명이 한 장에 함께 적습니다.', 1], [1, '학생이 한 말'], [2, '학생이 한 행동'], [4, '더 알고 싶은 것']]],
   ['내 수업에 가져갈 것', [[0, '한 사람이 하나씩 적습니다.', 1], [1, '1.'], [2, '2.'], [3, '3.'], [4, '4.']]],
 ];
-function record(a) {
+function recordSheet(a) {
   const s = sheet(a), H = s.H, alt = '줄이 그어진 빈 공책을 펼친 모습. 오른쪽에 연두색 띠지 셋';
   // 그림에서 줄이 있는 자리(위에서 k 번째). 글의 아래 끝을 줄에 맞춘다
   const page = (p, side, size, head) => {
@@ -258,7 +258,7 @@ export const SHARE = deck('share', '수업 나눔 날', '행사·연수', '공�
   ['scenes', '수업 장면 셋', PAPER, scenes],
   ['answers', '학생 응답 차트', DEEP, answers],
   ['questions', '쪽지에 적은 질문', DEEP, questions],
-  ['record', '모둠 기록장', DEEP, record],
+  ['record', '모둠 기록장', DEEP, recordSheet],
   ['plan', '실천 계획표', MIST, plan],
   ['end', '마무리', '#3A2415', closing],
 ]);
