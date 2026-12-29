@@ -84,6 +84,40 @@ test('a line that did not wrap on screen cannot wrap in PowerPoint, even when th
   assert.deepEqual(errors, []);
 });
 
+// 저절로 줄이고 줄을 바꾼 제목은 글꼴 하나하나에 빠듯하게 맞춘 것이라, PowerPoint 가 줄을 다시 나누면 낱말이 끊기거나 줄이 는다
+test('a title that was fitted on screen breaks at the same words in PowerPoint', options, async t => {
+  const {page, errors} = await open(t);
+  const TITLES = ['학부모 총회 안내', '도형의 넓이와 부피', '5학년 2반이 심은 강낭콩 관찰 일기'], IDS = ['deck-sea-cover', 'studio-blueprint-cover', 'deck-field-close', 'deck-share-cover'];
+  const {file, pages} = await page.evaluate(async ([ids, titles]) => {
+    const {layoutItems, layoutList, cleanItem} = await import('/src/model.js'), {fitRooms} = await import('/src/text-fit.js'), {itemView} = await import('/src/render.js'), {loadFonts} = await import('/app/deck-fit.js'), {loadPlates} = await import('/app/plates/index.js');
+    const slides = [], pages = [];
+    for (const id of ids) for (const words of titles) {
+      await loadPlates(layoutItems(id)); const n = slides.length, items = layoutItems(id).map((it, k) => ({...it, id: `e${n}fitted${k}`})), at = items.reduce((a, it, i) => it.room && (a < 0 || it.size > items[a].size) ? i : a, -1);
+      await loadFonts(items.filter(it => it.t === 'text').map(it => it.font));
+      // 가운데 낱말만 색을 바꾼다: 줄을 나눈 뒤에도 그 낱말의 색이다
+      const from = words.indexOf(' ') + 1, to = words.indexOf(' ', from), list = items.map((it, i) => i === at ? cleanItem({...it, text: words, runs: [{s: from, e: to, c: '#ff0000'}]}) : it), it = fitRooms(list, 16 / 9, v => v === list[at])[at];
+      const card = document.createElement('div'), node = itemView({...it, rot: 0}), range = document.createRange(), lines = []; card.className = 'fe-card'; card.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:540px'; card.append(node); document.body.append(card);
+      const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); let top = null;
+      for (let text = walk.nextNode(); text; text = walk.nextNode()) for (const hit of text.data.matchAll(/\S+/g)) {
+        range.setStart(text, hit.index); range.setEnd(text, hit.index + 1); const y = range.getBoundingClientRect().top;
+        if (top === null || y > top + 2) lines.push([]); top = y; lines.at(-1).push(hit[0]);
+      }
+      card.remove(); pages.push({id: it.id, words, colored: words.slice(from, to), size: it.size, lines: lines.map(l => l.join(' '))}); slides.push({id: `pfitted${String(n).padStart(4, '0')}`, bg: layoutList().find(l => l.id === id).bg, items: items.map((v, i) => i === at ? it : v)});
+    }
+    return {file: await exported(slides), pages};
+  }, [IDS, TITLES]);
+  const files = parts(file); let folded = 0;
+  for (const [n, want] of pages.entries()) {
+    const xml = strFromU8(files[`ppt/slides/slide${n + 1}.xml`]), box = new RegExp(`<p:sp><p:nvSpPr><p:cNvPr id="\\d+" name="${want.id}"/>.*?</p:sp>`, 's').exec(xml)[0];
+    const got = [...box.matchAll(/<a:p>.*?<\/a:p>/gs)].map(([p]) => [...p.matchAll(/<a:t[^>]*>([^<]*)<\/a:t>/g)].map(m => m[1]).join('').trim());
+    assert.deepEqual(got, want.lines, JSON.stringify(want));
+    assert.equal(/FF0000.*?<a:t[^>]*>([^<]*)<\/a:t>/s.exec(box)[1].trim(), want.colored);
+    if (want.lines.length > 1) { folded++; if (/wrap="square"/.test(box)) assert.ok(Math.max(...want.lines.map(l => l.length)) * want.size < 90, JSON.stringify(want)); }
+  }
+  assert.ok(folded > 4, `${folded}`);
+  assert.deepEqual(errors, []);
+});
+
 test('photos without transparency travel as JPG, cut-outs stay as they are, and both come back in place', options, async t => {
   const {page, errors} = await open(t);
   // 토기와 기와: 큰 사진, 비치는 큰 그림, 한 장에 두 번 놓은 사진이 다 있다. 모두 PNG 로 담으면 14.2MB 였다

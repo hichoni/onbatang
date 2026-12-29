@@ -249,6 +249,20 @@ const num = (v, lo, hi, fallback, precision = 10) => {
 };
 /** 저절로 맞춰 둔 크기(document.js 의 cleanRoom) 그대로인 글이나 표인가. 지금 크기나 너비가 저절로 맞춘 값과 다르면 사람이 바꾼 것이라 다시 맞추지 않는다. */
 export const autoSized = (it) => !!it?.room && it.room.nowSize === it.size && it.room.nowW === it.w;
+/** 저절로 맞추기 전의 크기. 어느 글이 제목인지 크기로 가릴 때 쓴다(줄어든 제목이 본문보다 작을 수 있다). */
+export const firstSize = (it) => (autoSized(it) ? it.room.size : it.size);
+/** 너비를 바꿔도 글을 붙인 쪽(왼쪽 · 가운데 · 오른쪽)은 그 자리에 둔다. */
+export function widenSide(it, w, aspect) {
+  const d = (w - it.w) / 2 * (it.align === 'l' ? 1 : it.align === 'r' ? -1 : 0), a = it.rot * Math.PI / 180;
+  return { ...it, w, x: it.x + Math.cos(a) * d, y: it.y + Math.sin(a) * d * aspect };
+}
+/** 저절로 맞춘 글이나 표를 맞추기 전의 크기와 너비로 되돌린 것. 사람이 크기를 바꾼 것은 그대로. */
+export function unfitted(it, aspect = config.aspect) {
+  if (!autoSized(it)) return it;
+  const { room, ...own } = it, { size, w } = room;
+  if (it.t === 'table') { const h = it.h * size / it.size; return { ...own, size, h, y: it.y + (h - it.h) / 2 }; }      // 위쪽 변은 그 자리
+  return { ...widenSide(own, w, aspect), size, room: { ...room, nowSize: size, nowW: w } };
+}
 /** 큰 글을 저절로 줄일 때 멈추는 크기. 종이는 손에 들고 보므로 더 작아도 읽힌다. */
 export const calmSize = (aspect = config.aspect) => Math.min(4, 7 / aspect) * (paperWidth(aspect) ? .65 : 1);
 // 글자 크기: 종이 문서에서는 pt 로 맞출 수 있게 잘게 적는다
@@ -1225,6 +1239,8 @@ const layoutRaw = (layout) => {
   const raw = typeof layout?.items === 'function' ? layout.items(config.aspect) : layout?.items;
   return Array.isArray(raw) ? raw : [];
 };
+/** 한 글자씩 내려 쓴 세로 제목인가 */
+const upright = (text) => /^\S(?:\s*\n\s*\S){2,}$/.test(text.trim());
 /** 템플릿의 요소들(정리된 새 목록). 모르는 id 면 빈 목록. 도형의 높이는 너비 단위로 적혀 있어 카드 비율에 맞춘다. */
 export function layoutItems(id) {
   const layout = layoutList().find((l) => l.id === id);
@@ -1233,9 +1249,15 @@ export function layoutItems(id) {
   // 큰 글(제목처럼 짧고, 장에서 가장 크거나 본문보다 훨씬 큰 글)에 원래 자리를 적는다. 본문은 쓰는 만큼 아래로 길어지는 것이 맞아 적지 않는다.
   const most = Math.max(0, ...items.filter((it) => it.t === 'text').map((it) => it.size));
   return items.map((it) => {
-    const big = it.t === 'text' && (it.size === most || it.size >= calmSize() * 1.5) && it.text.length <= ROOM_TEXT && it.text.split('\n').length < 4;
-    return big ? { ...it, room: { text: it.text, size: it.size, w: it.w, nowSize: it.size, nowW: it.w } } : it;
+    const big = it.t === 'text' && (it.size === most || it.size >= calmSize() * 1.5) && it.text.length <= ROOM_TEXT && (it.text.split('\n').length < 4 || upright(it.text));
+    return big ? { ...it, room: { text: it.text, font: it.font, size: it.size, w: it.w, nowSize: it.size, nowW: it.w } } : it;
   });
+}
+/** 한 글처럼 나란한 줄로 나뉜 제목을 첫 조각 하나에 쓸 때의 { y, room }: 빠진 조각의 자리까지 쓴다. 나란하지 않으면 null. */
+export function joinedPlace(pieces) {
+  const [slot, ...rest] = pieces;
+  if (!rest.length || !slot.room || !rest.every((it) => it.x === slot.x && it.w === slot.w && it.align === slot.align)) return null;
+  return { y: pieces.reduce((sum, it) => sum + it.y, 0) / pieces.length, room: { ...slot.room, text: pieces.map((it) => it.text.trim()).join('\n') } };
 }
 /**
  * 틀을 바꿀 때 이미 쓴 제목을 새 틀의 제목 자리로 옮긴다(틀을 고르느라 쓴 제목을 다시 쓰지 않게).
@@ -1249,7 +1271,7 @@ export function layoutItems(id) {
 export function carryTitle(from, to, placeholders = placeholderTexts()) {
   const words = (it) => String(it?.text || '').trim();
   const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text');
-  const biggest = (list) => { const size = Math.max(...list.map((it) => it.size)); return list.filter((it) => it.size === size).sort((a, b) => a.y - b.y); };
+  const biggest = (list) => { const size = Math.max(...list.map(firstSize)); return list.filter((it) => firstSize(it) === size).sort((a, b) => a.y - b.y); };
   const none = { items: to, title: '' };
   const known = new Set(placeholders.map((text) => String(text).trim()));
   const written = texts(from).filter((it) => words(it).length >= 2 && !known.has(words(it)));
@@ -1276,12 +1298,10 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   // 큰 숫자가 주인공이고 나머지는 본문만 한 작은 설명인 쪽
   if (slot.size < 4.5 && texts(to).some((it) => words(it).length > 3 && figure(it) && it.size > slot.size)) return none;
   // 한 글자씩 내려 쓴 세로 제목 자리에는 가로로 쓴 제목이 들어가지 않는다
-  if (/^\S(?:\s*\n\s*\S){2,}$/.test(words(slot))) return none;
+  if (upright(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
   const { runs, ...kept } = slot;
-  // 한 글처럼 나란한 두 줄로 나뉜 제목은 빠진 조각의 자리까지 쓴다
-  const whole = rest.length && kept.room && rest.every((it) => it.x === slot.x && it.w === slot.w && it.align === slot.align) ? { y: pieces.reduce((sum, it) => sum + it.y, 0) / pieces.length, room: { ...kept.room, text: pieces.map(words).join('\n') } } : {};
-  return { items: to.filter((it) => !rest.includes(it)).map((it) => (it === slot ? { ...kept, ...whole, text: title } : it)), title };
+  return { items: to.filter((it) => !rest.includes(it)).map((it) => (it === slot ? { ...kept, ...joinedPlace(pieces), text: title } : it)), title };
 }
 /** 넣을 때 놓이는 안내 글들(템플릿·텍스트 종류·새 글상자). 숫자 한 글자 같은 것은 뺀다. "그대로 두었어요" 하고 알려 줄 때 쓴다. */
 export function placeholderTexts() {

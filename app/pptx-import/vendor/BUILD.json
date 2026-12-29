@@ -33,7 +33,7 @@
     "src/classroom-accents.js": "41b27fa7ca336ef4c700c00c606b0bc9983d352299ce62362305c1212ffb9aa8",
     "src/clue-card.js": "b298780516482ead7cc49da2293dba41882cb9ee62be7fd8a174fb4a5e95d824",
     "src/crop.js": "ec9159574565f560476ede8f5292609ab74eae42d130fe0bf59a1ad8844ac1fb",
-    "src/document.js": "8e2e1b3b404acb97741115af91176dd87c7b2ba1ba8ded98cac512129bff3aa2",
+    "src/document.js": "dce933a24aa0cb909c3c9830d70a9cbfaf73fb029d69f47e69014f2bd15e4416",
     "src/dom.js": "381c1e39c6b79f846820e6dd8a9e214e0afda803c65fbb6c5272cd36326ac5b6",
     "src/effect-assets.js": "b28e8d38a5f9099e2c96a91b82bfe9932827afbcef1449447819521f1c6e9d28",
     "src/effect-scenes.js": "76f21f554798156965a8e795a2c4251c9ed0b4b811ad96a5ae3c08b2c548080a",
@@ -112,8 +112,8 @@
       "sha256": "a681e9d183c72b4af4856935893805eb48c08f0f5a3f260203db7444c20fb98a"
     },
     "pptx-worker.js": {
-      "bytes": 285242,
-      "sha256": "0eb121dc40e52901a83a9375edbb7780aeccf60921b99c07790780e6249098d8"
+      "bytes": 285316,
+      "sha256": "7f419c37689250ebb237b222bcefa7826c03e8f3e2dea41d9d755705a163eeec"
     },
     "preview-frame.html": {
       "bytes": 1243897,

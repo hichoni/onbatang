@@ -1,11 +1,11 @@
 // 틀에서 온 큰 글(model.js 의 room)을 원래 자리의 줄 수와 높이 안에 들어가게 맞춘다. 짧게 고치면 원래 크기까지 다시 커진다.
 // 화면 크기와 상관없이 같은 값이 나오도록 화면 밖의 같은 너비 카드에서 잰다.
 import { itemView, paintCard } from './render.js';
-import { autoSized, calmSize, cleanItem, smallText } from './model.js';
+import { autoSized, calmSize, cleanItem, smallText, widenSide } from './model.js';
 
 const CARD_W = 960, SIZE_STEP = .97, NEXT_GAP = 6;
 const roomFitted = (it) => it.t === 'text' && autoSized(it);
-const WRAP_SURE = .99;              // 카드의 크기에 따라 글자 너비가 조금씩 다르게 떨어진다: 이만큼 좁거나 넓어 줄이 달리 바뀌어도 맞아야 한다
+const WRAP_SURE = .99;              // 카드의 크기에 따라 글자 너비가 조금씩 다르게 떨어진다: 이만큼 좁거나 넓어도 맞아야 하고, 같은 곳에서 줄이 바뀌어야 화면과 내려받은 그림이 같다
 
 // 글자가 실제로 놓인 줄들. 글줄의 네모는 글꼴마다 위아래 여백이 달라 글자 높이만큼만 본다.
 function inkLines(node, size, from) {
@@ -30,11 +30,6 @@ function spareTall(it, others, full, H) {
   return Math.max(0, left - NEXT_GAP) * 2;
 }
 
-// 너비를 바꿔도 글을 붙인 쪽(왼쪽 · 가운데 · 오른쪽)은 그 자리에 둔다.
-function widenSide(it, w, aspect) {
-  const d = (w - it.w) / 2 * (it.align === 'l' ? 1 : it.align === 'r' ? -1 : 0), a = it.rot * Math.PI / 180;
-  return { ...it, w, x: it.x + Math.cos(a) * d, y: it.y + Math.sin(a) * d * aspect };
-}
 const itemBox = (o, H, aspect, inset = 0) => {
   const h = Number.isFinite(o.h) ? o.h : o.w * aspect, k = .5 - inset;
   return { l: (o.x - o.w * k) / 100 * CARD_W, r: (o.x + o.w * k) / 100 * CARD_W, t: (o.y - h * k) / 100 * H, b: (o.y + h * k) / 100 * H };
@@ -45,16 +40,16 @@ const fullPhoto = (o) => o.t === 'image' && o.op > 40 && o.w > 97 && o.h > 97;
 const boxesCross = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
 
 function fitRoom(card, items, i, aspect) {
-  const { text, size: most, w: wide } = items[i].room, it = items[i].w === wide ? items[i] : widenSide(items[i], wide, aspect);
+  const { text, font = items[i].font, size: most, w: wide } = items[i].room, it = items[i].w === wide ? items[i] : widenSide(items[i], wide, aspect);
   const H = CARD_W / aspect, stop = Math.min(calmSize(aspect), most * .7), least = stop * .75;
   const flat = Math.abs(it.rot) < 8;          // 세워 놓은 글은 옆의 것이나 장의 끝과 견줄 수 없어 제 상자만 본다
-  const node = itemView({ ...it, rot: 0 }), model = itemView({ ...it, rot: 0, runs: null, text });
+  const node = itemView({ ...it, rot: 0 }), model = itemView({ ...it, rot: 0, runs: null, text, font });
   const words = flat ? items.filter((o, k) => k !== i && o.t === 'text').map((o) => [o, itemView(o)]) : [];
   card.replaceChildren(node, model, ...words.map(([, n]) => n));
   // 글꼴을 받기 전의 넓은 글자로 재도 틀이 정한 줄 수를 넘지 않게 한다
   Object.assign(model.style, { fontSize: `${most}cqw`, whiteSpace: 'pre' });
   const from = card.getBoundingClientRect(), full = model.getBoundingClientRect().height, own = inkLines(model, most, from);
-  // 틀의 글이 차지하던 곳: 여기서 겹치는 것은 틀이 일부러 겹쳐 놓은 것이라 피하지 않는다
+  // 틀의 글이 틀의 글꼴로 차지하던 곳: 여기서 겹치는 것은 틀이 일부러 겹쳐 놓은 것이라 피하지 않는다
   const home = { l: Math.min(...own.map((a) => a.l)), r: Math.max(...own.map((a) => a.r)), t: Math.min(...own.map((a) => a.t)), b: Math.max(...own.map((a) => a.b)) };
   const hits = (a, b) => a.l < b.r + NEXT_GAP && a.r > b.l - NEXT_GAP && a.t < b.b && a.b > b.t
     && !own.some((o) => Math.max(a.l, b.l - NEXT_GAP) >= o.l - 1 && Math.min(a.r, b.r + NEXT_GAP) <= o.r + 1 && Math.max(a.t, b.t) >= o.t - 1 && Math.min(a.b, b.b) <= o.b + 1);
@@ -73,23 +68,28 @@ function fitRoom(card, items, i, aspect) {
   })] : [];
   let single = false;                         // 한 줄로만 놓는다
   node.style.whiteSpace = 'pre-line';         // 줄 끝의 빈칸은 세지 않는다
-  // 이 너비로 놓으면 높이 tall 안에 들고 제 상자와 장을 벗어나지 않으며 avoid 와 겹치지 않는가
+  // 이 너비로 놓으면 높이 tall 안에 들고 제 상자와 장을 벗어나지 않으며 avoid 와 겹치지 않는가. 맞으면 줄마다의 너비, 아니면 null
   const fits = (w, size, tall, avoid) => {
     const l = (it.align === 'l' ? it.x - it.w / 2 : it.align === 'r' ? it.x + it.w / 2 - w : it.x - w / 2) / 100 * CARD_W, r = l + w / 100 * CARD_W + .5;
     Object.assign(node.style, { width: `${w}%`, left: `${l}px`, transform: 'translateY(-50%)', fontSize: `${size}cqw` });
-    if (node.getBoundingClientRect().height > tall + 1) return false;
+    if (node.getBoundingClientRect().height > tall + 1) return null;
     const mine = inkLines(node, size, from);
-    if (single && mine.some((a) => a.t > mine[0].t + 1)) return false;
-    return mine.every((a) => a.r <= r && (!flat || (a.r <= Math.max(CARD_W - NEXT_GAP, home.r + 1) && a.t >= Math.min(NEXT_GAP, home.t - 1) && a.b <= Math.max(H - NEXT_GAP, home.b + 1)))) && !mine.some((a) => avoid.some((b) => hits(a, b)));
+    if (single && mine.some((a) => a.t > mine[0].t + 1)) return null;
+    const ok = mine.every((a) => a.r <= r && (!flat || (a.r <= Math.max(CARD_W - NEXT_GAP, home.r + 1) && a.t >= Math.min(NEXT_GAP, home.t - 1) && a.b <= Math.max(H - NEXT_GAP, home.b + 1)))) && !mine.some((a) => avoid.some((b) => hits(a, b)));
+    return ok ? mine.map((a) => Math.round(a.r - a.l)).join() : null;
   };
   // max 부터 min 까지 가운데 맞는 가장 큰 크기. 없으면 0. cut: 긴 낱말을 나눠도 된다.
   const find = (w, max, min, tall, avoid, cut) => {
     const least = Math.min(w, Math.max(w * WRAP_SURE, w === wide ? (home.r - home.l) / CARD_W * 100 : 0));
     node.style.overflowWrap = cut ? 'anywhere' : 'normal';
-    for (let size = max; ; size = Math.max(min, size * SIZE_STEP)) {
-      if (fits(least, size, tall, avoid) && fits(w / WRAP_SURE, size, tall, avoid)) return size;
-      if (size <= min) return 0;
+    let near = 0;       // 맞지만 카드의 크기에 따라 줄이 달리 바뀔 수 있는 크기: 조금만 더 줄여서 나아지지 않으면 이대로 쓴다
+    for (let size = max; size >= near * .9; size = Math.max(min, size * SIZE_STEP)) {
+      const tight = fits(least, size, tall, avoid), loose = tight === null ? null : fits(w / WRAP_SURE, size, tall, avoid);
+      if (loose !== null && tight === loose) return size;
+      if (loose !== null) near ||= size;
+      if (size <= min) break;
     }
+    return near;
   };
   // 옆의 것이나 장의 끝에 닿으면 그 앞까지만 쓰는 너비도 견준다
   const widths = (avoid) => {

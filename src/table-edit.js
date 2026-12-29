@@ -5,8 +5,9 @@
 // 도구 막대를 누르면 글쓰기(live)는 끝나지만 고른 칸(pick)은 남아서, 색 · 정렬이 그 칸에 들어간다.
 import { el } from './dom.js';
 import { icon } from './icons.js';
-import { autoSized, calmSize, cleanItem } from './model.js';
+import { autoSized, cleanItem } from './model.js';
 import { placeItem } from './render.js';
+import { tableInPage, tableLow } from './table-fit.js';
 import { TABLE_LIMITS, TABLE_LINE, TABLE_HEAD, BORDER_KINDS, tableDims, tableOwners, cellAt, tableRange, wholeTable, nextCell, insertRows, insertCols, deleteRows, deleteCols,
   mergeCells, splitCells, patchCells, setCellText, tableLength, setBorders, dragCol, dragRow, rowHeights, withHeights, evenRows, evenCols, pastedTable, rangeText, fillCells, rangeLook, styleTable } from './table.js';
 
@@ -64,16 +65,7 @@ export function createTableEditor(host) {
     return hold ? topFixed(item, next) : next;
   }
   const tidy = (item) => cleanItem(item, { keepSpaces: true });
-  const OVER = '표가 장 아래로 넘어갔어요. ', low = (item) => item.y + item.h / 2;
-  /** 줄이나 칸의 수를 바꾼 표: 장을 넘치면 글자와 줄 높이를 함께 줄이고, 다시 자리가 나면 처음 크기까지 키운다. end: 여기까지 내려와도 된다(장 높이의 %). */
-  function inPage(item, end) {
-    const { room, ...own } = item, most = autoSized(item) ? room.size : item.size, least = Math.min(most, Math.max(host.sizeRange(item).min, calmSize() * .4));
-    if (most === item.size && low(item) <= end) return own;
-    for (let size = most; ; size = Math.max(least, size * .97)) {
-      const next = tidy(fit(topFixed(own, tidy({ ...own, size, h: own.h * size / own.size }))));
-      if (low(next) <= end || size <= least) return size < most ? { ...next, room: { size: most, w: next.w, nowSize: next.size, nowW: next.w } } : next;
-    }
-  }
+  const OVER = '표가 장 아래로 넘어갔어요. ';
 
   // ---------- 칸에 글 쓰기 ----------
   const read = (td) => td.innerText.replace(/\u00a0/g, ' ');
@@ -400,8 +392,8 @@ export function createTableEditor(host) {
     if (grown !== next) host.put(tidy(grown));
     const more = next.rows.length > t.rows.length || next.cols.length > t.cols.length;
     if (!next.rot && (more || (autoSized(table()) && (next.rows.length < t.rows.length || next.cols.length < t.cols.length)))) {
-      host.put(inPage(table(), Math.max(97, Math.min(100, low(t)))));
-      if (more && low(table()) > 100.5) host.notify(`${OVER}더 줄이면 글자를 읽기 어려워요. 줄을 나눠 다음 장에 옮겨 주세요.`, 5000);
+      host.put(tableInPage(table(), Math.max(97, Math.min(100, tableLow(t))), fit));
+      if (more && tableLow(table()) > 100.5) host.notify(`${OVER}더 줄이면 글자를 읽기 어려워요. 줄을 나눠 다음 장에 옮겨 주세요.`, 5000);
     }
     host.renderUi();
     host.onChange();

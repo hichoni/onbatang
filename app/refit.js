@@ -1,6 +1,6 @@
 // 그림의 모양(비율)을 바꿀 때 틀에서 온 장을 새 모양의 틀 자리로 다시 놓는다. 화면을 모르는 순수 함수만 둔다.
 // 어느 틀에서 왔는지는 저장해 두지 않고, 지금 모양의 틀과 조각의 자리를 견주어 찾는다. 전에 만든 자료에도 통하고 저장하는 내용도 늘지 않는다.
-import { settings, backgroundOf, layoutList, layoutItems, cleanItem, reshapeItems } from '../src/model.js';
+import { settings, autoSized, backgroundOf, layoutList, layoutItems, cleanItem, joinedPlace, reshapeItems, unfitted } from '../src/model.js';
 import { newId } from '../src/document.js';
 import { coverCrop } from '../src/crop.js';
 import { restyleDeck } from './deck-style.js';
@@ -10,6 +10,8 @@ const near = (a, b, gap = 0.06) => Math.abs(a - b) <= gap;
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plain = (v) => String(v || '').replace(/[^\p{L}\p{N}]/gu, '');
 const piecesOf = (slide) => (slide?.items || []).filter((it) => it && !isSchoolLogo(it));
+// 저절로 줄거나 좁아진 제목과 표는 틀에 놓였던 크기와 자리로 되돌려서 본다
+const unfit = (slide, aspect = settings().aspect) => (slide?.items?.some(autoSized) ? { ...slide, items: slide.items.map((it) => unfitted(it, aspect)) } : slide);
 const cellsOf = (it) => it.cells.map((cell) => cell?.text || '').join('|');
 const samePlace = (f, s) => f.t === s.t && near(f.x, s.x) && near(f.y, s.y) && near(f.w, s.w);
 
@@ -31,7 +33,7 @@ export function sourcesOf(slides) {
   const pages = layoutList().filter((l) => typeof l.items === 'function' && !l.paper && !l.poster), drawn = new Map();
   let group = null;
   return slides.map((slide) => {
-    const pieces = piecesOf(slide);
+    const pieces = piecesOf(unfit(slide));
     if (pieces.length < 3) return null;
     let best = null, top = 0;
     // 앞 장과 같은 벌부터 본다. 자리가 같은 틀이 여럿이면 내용까지 같은 쪽을 고른다.
@@ -176,13 +178,13 @@ function placeAdded(added, pairs, made, from, to) {
   return out;
 }
 
-const SPOT = ['x', 'y', 'w', 'h', 'size', 'id', 'text', 'runs', 'url', 'crop', 'layout', 'long'];
+const SPOT = ['x', 'y', 'w', 'h', 'size', 'room', 'id', 'text', 'runs', 'url', 'crop', 'layout', 'long'];
 const part = (it, own) => Object.fromEntries(Object.entries(it).filter(([k]) => SPOT.includes(k) === !!own));
 
-function refitSlide(slide, source, pairs, added, dress, from, to) {
+function refitSlide(slide, source, pairs, added, dress, from, to, fit) {
   const target = layoutItems(source.id), roles = rolesOf(source.items, target), { to: tone, items: worn } = dress(target);
   const wrote = source.items.some((f) => f.t === 'text' && pairs.has(f) && pairs.get(f).text !== f.text);
-  const made = new Map(), next = [];
+  const made = new Map(), next = [], loose = new Set();       // loose: 내용이나 글꼴이 바뀌어 화면에서 크기를 맞춰야 하는 것
   target.forEach((g, i) => {
     const h = worn[i], list = roles.get(g), kept = (list || []).filter((f) => pairs.has(f)), f = kept[0], s = pairs.get(f);
     // 이 모양에만 있는 조각. 글을 고친 장에는 틀의 안내 글을 새로 들이지 않는다.
@@ -203,13 +205,21 @@ function refitSlide(slide, source, pairs, added, dress, from, to) {
         if (s.long) Object.assign(it, { long: true, layout: 'slide' });
       } else if (f.text === g.text && !alike(f.runs, s.runs)) { const runs = carry(f.runs, s.runs, g.runs, h.runs, tone, 'runs'); if (runs) it.runs = runs; else delete it.runs; }
       it.size = h.size * s.size / f.size;
-      if (edited || it.size > h.size * 1.01 || it.font !== g.font) Object.assign(it, fitWords(it, g, target, to));
+      const auto = h.room && s.size === f.size;               // 사람이 크기를 바꾸지 않은 큰 글: 새 자리에서도 저절로 맞는다
+      if (edited || it.size > h.size * 1.01 || it.font !== g.font) { Object.assign(it, fitWords(it, g, target, to), auto && { y: h.y }); loose.add(it); }
+      if (auto) {
+        // 새 모양에서 두 줄로 나뉜 제목이거나 두 줄로 나뉜 자리에 옮겨 온 제목이면 빠진 조각의 자리까지 쓴다
+        const lines = s.room?.text !== f.room?.text && s.room?.text.split('\n'), pieces = !edited || it.text.split('\n').length === parts.length ? [] : parts.length > 1 ? parts : lines ? target.filter((o) => o.t === 'text' && lines.includes(o.text)) : [];
+        Object.assign(it, { room: h.room }, joinedPlace(pieces));
+        it.room = { ...it.room, nowSize: it.size };
+      }
     } else if (g.t === 'image') {
       if (f.deco && !s.deco) it = fitPhoto({ ...it, url: s.url, crop: s.crop, w: s.w, h: s.h }, { x: h.x, y: h.y, w: h.w, h: h.h }, from, to);
     } else if (g.t === 'table') {
       if (s.cells.length !== f.cells.length) { const { rows, cols, cells } = s; Object.assign(it, { rows, cols, cells }); }
-      if (cellsOf(s) !== cellsOf(f)) { it.h = Math.min(96, h.h * s.h / f.h); it.y = h.y + (it.h - h.h) / 2; }   // 길어진 만큼 아래로
+      if (cellsOf(s) !== cellsOf(f)) { it.h = h.h * s.h / f.h; it.y = h.y + (it.h - h.h) / 2; }   // 길어진 만큼 아래로
       it.size = h.size * s.size / f.size;
+      if (cellsOf(s) !== cellsOf(f) || it.size !== h.size || it.font !== g.font) loose.add(it);
     }
     if (!made.has(s)) made.set(s, it);
     next.push(it);
@@ -225,15 +235,23 @@ function refitSlide(slide, source, pairs, added, dress, from, to) {
   // 한 장에 둘 수 있는 수를 넘으면 틀의 작은 꾸밈부터 뺀다
   const mine = new Set(put.values()), spare = next.filter((it) => !mine.has(it) && ['shape', 'art'].includes(it.t)).sort((a, b) => a.w * a.h - b.w * b.h);
   while (next.length + logos.length > settings().maxItems && spare.length) next.splice(next.indexOf(spare.shift()), 1);
-  return { ...slide, items: [...next, ...reshapeItems(logos, from, to, { fit: true })].map((it) => { const clean = cleanItem(it, { keepSpaces: true }) || it; return clean.id ? clean : { ...clean, id: newId('e') }; }) };
+  const ids = new Set(), items = [...next, ...reshapeItems(logos, from, to, { fit: true })].map((it) => {
+    const clean = cleanItem(it, { keepSpaces: true }) || it, out = clean.id ? clean : { ...clean, id: newId('e') };
+    if (autoSized(it)) out.room = { ...it.room, nowSize: out.size, nowW: out.w };
+    if (loose.has(it)) ids.add(out.id);
+    return out;
+  });
+  return { ...slide, items: fit(items, (it) => ids.has(it.id)) };
 }
 
 /**
  * 장들을 새 모양(to)에 맞춘다. sources: 옛 모양(from)에서 찾아 둔 sourcesOf 의 결과. 틀에서 온 장은 새 모양의 틀 자리로, 나머지는 통째로 줄여 맞춘다.
  * 고친 글과 사진, 표, 차트, 색과 글꼴, 로고, 더하거나 지운 것을 지킨다. 지금 설정의 모양이 to 일 때 부른다. 받은 장은 고치지 않는다.
+ * fit(조각들, 고친 것인가): 고친 큰 글과 표의 크기를 화면에서 재어 맞추는 함수. 없으면 글자 수로 어림한 크기로 둔다.
  */
-export function refitDeck(slides, sources, from, to) {
-  const found = slides.map((slide, i) => sources[i] && pairsOf(sources[i].items, piecesOf(slide)));
+export function refitDeck(slides, sources, from, to, fit = (items) => items) {
+  const own = slides.map((slide, i) => (sources[i] ? unfit(slide, from) : slide));
+  const found = own.map((slide, i) => sources[i] && pairsOf(sources[i].items, piecesOf(slide)));
   const paper = (bg) => backgroundOf(bg)?.bg, votes = (list) => { const out = new Map(); list.forEach((i) => { if (!found[i]) return; tally(paper(sources[i].bg), paper(slides[i].bg), out); for (const [f, s] of found[i].pairs) tally(f, s, out); }); return out; };
   const all = votes(slides.map((_, i) => i));
   const next = slides.map((slide, i) => {
@@ -245,7 +263,7 @@ export function refitDeck(slides, sources, from, to) {
       const worn = colors.length ? restyleDeck([{ bg: sources[i].bg, items }], { colors: {}, map: new Map(colors), aspect: to }).slides[0].items : items;
       return { to: tone, items: worn.map((it) => (it.font && tone(it.font) !== it.font ? { ...it, font: tone(it.font) } : it)) };
     };
-    return refitSlide(slide, sources[i], found[i].pairs, found[i].added, dress, from, to);
+    return refitSlide(own[i], sources[i], found[i].pairs, found[i].added, dress, from, to, fit);
   });
   const mine = slides.map((_, i) => i).filter((i) => sources[i]), seated = reseatLogos(mine.map((i) => next[i]), mine.map((i) => slides[i]), from, to);
   mine.forEach((i, k) => { next[i] = seated[k]; });

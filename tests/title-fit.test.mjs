@@ -5,6 +5,8 @@ import { autoSized, calmSize, carryTitle, cleanDesign, cleanItem, layoutItems, l
 import { cleanRecord, newRecord } from '../app/designs.js';
 import { setupApp } from '../app/setup.js';
 
+// 한 글자씩 내려 쓴 세로 제목은 줄이 많아도 제목이다
+const upright = (text) => text.split('\n').every((line) => line.trim().length <= 1);
 const texts = (items) => items.filter((it) => it.t === 'text');
 
 test('틀의 제목에는 원래 자리가 적히고, 본문과 긴 글에는 적히지 않는다', () => {
@@ -14,12 +16,12 @@ test('틀의 제목에는 원래 자리가 적히고, 본문과 긴 글에는 �
       const list = texts(layoutItems(layout.id)), most = Math.max(0, ...list.map((it) => it.size));
       for (const it of list) {
         if (it.room) {
-          assert.deepEqual(it.room, { text: it.text, size: it.size, w: it.w, nowSize: it.size, nowW: it.w }, layout.id);
+          assert.deepEqual(it.room, { text: it.text, font: it.font, size: it.size, w: it.w, nowSize: it.size, nowW: it.w }, layout.id);
           assert.ok(it.size === most || it.size >= calmSize() * 1.5, `${layout.id} ${it.text}`);
-          assert.ok(it.text.length <= 40 && it.text.split('\n').length <= 3, `${layout.id} ${it.text}`);
+          assert.ok(it.text.length <= 40 && (it.text.split('\n').length <= 3 || upright(it.text)), `${layout.id} ${it.text}`);
         }
       }
-      const title = list.filter((it) => it.size === most && it.text.length <= 40 && it.text.split('\n').length <= 3);
+      const title = list.filter((it) => it.size === most && it.text.length <= 40 && (it.text.split('\n').length <= 3 || upright(it.text)));
       assert.ok(title.every(autoSized), `${layout.id} ${ratio}`);
     }
   }
@@ -46,6 +48,9 @@ test('전에 만든 자료에는 자리가 생기지 않고, 어긋난 표는 �
   for (const room of [null, 1, {}, { text: '', size: 9, w: 80, nowSize: 9, nowW: 80 }, { text: '가'.repeat(41), size: 9, w: 80, nowSize: 9, nowW: 80 }, { text: '제목', size: '9', w: 80, nowSize: 9, nowW: 80 }, { text: '제목', size: 9, w: 80, nowSize: Infinity, nowW: 80 }])
     assert.ok(!('room' in cleanItem({ ...old, room })), JSON.stringify(room));
   assert.deepEqual(cleanItem({ ...old, room: { text: '제목', size: 12, w: 80, nowSize: 9, nowW: 80, more: 1 } }).room, { text: '제목', size: 12, w: 80, nowSize: 9, nowW: 80 });
+  // 틀의 글꼴도 함께 적는다. 글꼴 이름이 아닌 것은 버린다
+  assert.equal(cleanItem({ ...old, room: { text: '제목', font: 'jua', size: 12, w: 80, nowSize: 9, nowW: 80 } }).room.font, 'jua');
+  assert.ok(!('font' in cleanItem({ ...old, room: { text: '제목', font: '"><b>', size: 12, w: 80, nowSize: 9, nowW: 80 } }).room));
 });
 
 test('장의 모양을 바꾸며 통째로 줄이면 자리도 함께 줄고, 틀을 바꿔도 새 틀의 자리를 따른다', () => {

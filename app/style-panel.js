@@ -4,6 +4,7 @@ import { el, openModal, closeModal } from './ui.js';
 import { deckColors, deckFonts, restyleDeck } from './deck-style.js';
 import { fitFonts, loadFonts } from './deck-fit.js';
 import { growTables } from '../src/table-fit.js';
+import { fitRooms } from '../src/text-fit.js';
 import { cleanItems } from '../src/model.js';
 import { prepareLogo, logoColors, placeLogo, removeLogo, hasLogo } from './school-logo.js';
 import { listKits, saveKit, removeKit, MAX_KITS } from './my-shelf.js';
@@ -68,11 +69,11 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
     if (state.titleFont || state.bodyFont) {
       await loadFonts([state.titleFont, state.bodyFont, ...list.flatMap((s) => (s.items || []).map((it) => it.font))].filter(Boolean));
       next = fitFonts(list, next, view);
-      // 표도 새 글꼴에 맞춰 줄의 높이를 늘린다(그대로 두면 글이 표 밖으로 나온다)
+      // 틀의 큰 글은 원래 자리에 들어가게 맞추고, 표는 줄의 높이를 늘린다(그대로 두면 글이 표 밖으로 나온다)
       next = next.map((slide, s) => {
         if (slide === list[s] || !slide.items) return slide;
         const was = new Map(list[s].items.map((it, i) => [slide.items[i], it.font]));
-        const items = growTables(slide.items, aspect, (it) => it.font !== was.get(it));
+        const mine = (it) => it.font !== was.get(it), items = fitRooms(growTables(slide.items, aspect, mine), aspect, mine);
         return items === slide.items ? slide : { ...slide, items: cleanItems(items, { keepSpaces: true, strict: !!slide.id }) };
       });
     }

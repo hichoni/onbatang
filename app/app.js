@@ -23,7 +23,7 @@ import {createWallSetup,mountWall} from './wall.js';
 import {createHtmlLesson} from './html-lesson.js';
 import {htmlFlowPages} from './html-lesson-flow.js';
 import {designToHtmlFlow} from '../src/export.js';
-import {growTables} from '../src/table-fit.js';
+import {fitTables,growTables} from '../src/table-fit.js';
 import {fitRooms} from '../src/text-fit.js';
 import {cleanItems} from '../src/model.js';
 import {activityDefinitionHash} from './lesson-results.js';
@@ -3714,7 +3714,8 @@ function setRatio(O, id) {
   const [width, height] = r.id.split(':').map(Number), from = settings().aspect, to = r.aspect;
   // 틀의 배치와 크기의 한도가 설정의 모양을 따르므로, 셈하는 동안만 새 모양으로 바꿔 놓는다
   const inNew = (run) => { configure({ aspect: to }); try { return run(); } finally { configure({ aspect: from }); } };
-  const remake = (how, slides, sources) => inNew(() => (how === 'layout' ? refitDeck(slides, sources, from, to) : slides.map((d) => ({ ...d, items: reshapeItems(d.items, from, to, { fit: how === 'fit' }) }))));
+  const fit = (items, mine) => fitRooms(fitTables(items, to, mine), to, mine);
+  const remake = (how, slides, sources) => inNew(() => (how === 'layout' ? refitDeck(slides, sources, from, to, fit) : slides.map((d) => ({ ...d, items: reshapeItems(d.items, from, to, { fit: how === 'fit' }) }))));
   const apply = (next) => {
     const before = { ...deckState(O), shape: shapeOf(O) };
     keepStack(O);
@@ -3747,16 +3748,16 @@ function setRatio(O, id) {
     if (button.closest('[aria-busy]')) return;
     let next = m.next;
     if (m.how === 'layout') {
-      // 새 모양의 틀 그림을 자료 안에 담고, 고친 표는 새 너비에 맞춰 줄의 높이를 늘린다
+      // 새 모양의 틀 그림을 자료 안에 담고, 글꼴을 받은 뒤 고친 제목과 표의 크기를 다시 맞춘다
       const box = button.parentElement;
       box.setAttribute('aria-busy', 'true');
       try {
         const items = next.flatMap((d) => d.items);
         await settings().readyLayout?.(items);
-        await loadFonts(items.filter((it) => it.t === 'table').map((it) => it.font));
+        await loadFonts(items.filter((it) => it.t === 'table' || it.room).map((it) => it.font));
       } catch (error) { console.warn(error); toast('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4500); return; } finally { box.removeAttribute('aria-busy'); }
       if (!open || O.closed || S.open !== O) return;
-      next = remake(m.how, slides, sources).map((d, i) => { const items = sources[i] ? growTables(d.items, to) : d.items; return items === d.items ? d : { ...d, items }; });
+      next = remake(m.how, slides, sources);
     }
     // 창을 보는 사이에 같이 고치는 사람이 장을 바꾸었으면 덮어쓰지 않는다
     if (O.slides !== base) { closeModal(); toast('같이 고치는 사람이 방금 장을 바꿨어요. 모양을 다시 골라 주세요.', 4500); return; }

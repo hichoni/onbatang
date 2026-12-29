@@ -2,7 +2,7 @@
 // Package parts follow ISO/IEC 29500 PresentationML; ZIP creation stays dependency-free.
 import {projectCamera} from '../src/slide-flow.js';
 import {zipStore} from './zip.js';
-import {cleanDesign, settings, fontList, backgroundOf, hangsPunctuation} from '../src/model.js';
+import {autoSized, cleanDesign, settings, fontList, backgroundOf, hangsPunctuation} from '../src/model.js';
 import {designToBlob, designSheet} from '../src/export.js';
 import {itemView, paintCard} from '../src/render.js';
 import {sceneFrame} from '../src/scene.js';
@@ -323,7 +323,21 @@ async function tableHeights(item, size) {
   try { const list = [...node.querySelectorAll('tr')].map(tr => tr.getBoundingClientRect().height); return list.length === saved.length && list.every(h => h > 0) ? list.map(h => h / 960 * size.width) : saved; }
   finally { card.remove(); }
 }
+// 저절로 넘어간 줄을 화면과 같은 곳에서 나눈 글. 줄 앞의 빈칸을 줄 바꿈으로 바꾸어 글자 수가 같으니 부분 서식(runs)도 제자리다.
+// 낱말 가운데서 나뉜 줄이 있으면 나누지 않는다.
+function brokenText(node, text) {
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), range = document.createRange(), tops = [], out = text.split('');
+  for (let part = walk.nextNode(); part; part = walk.nextNode()) for (let k = 0; k < part.length; k++) { range.setStart(part, k); range.setEnd(part, k + 1); tops.push(range.getBoundingClientRect().top); }
+  if (tops.length !== text.length) return '';
+  for (let k = 1, last = 0; k < text.length; k++) {
+    if (/\s/.test(text[k])) continue;
+    if (tops[k] > tops[last] + 2 && !text.slice(last, k).includes('\n')) { if (last === k - 1) return ''; out[k - 1] = '\n'; }
+    last = k;
+  }
+  return out.join('');
+}
 // 글상자의 높이(EMU)와, 저절로 넘어간 줄이 없는지(whole: 화면이 없으면 모른다). 높이를 정한 글상자도 줄은 재어 본다.
+// 저절로 크기를 맞춘 제목은 자리에 빠듯해서, 넘어간 줄을 그 자리에서 나눈 글(text)을 함께 준다.
 async function textFrame(item, size, warn) {
   const fixed = item.h ? item.h * size.height / 100 : 0;
   if (typeof document !== 'undefined' && document.body) {
@@ -334,8 +348,8 @@ async function textFrame(item, size, warn) {
     try {
       // 아직 보지 않은 장의 글꼴은 이때 처음 받는다: 한 번 재어 받기 시작하게 한 뒤 기다린다
       tall(); await document.fonts?.ready;
-      const height = tall(); node.style.whiteSpace = 'pre';
-      if (height > 0) return {height: fixed || height / 960 * size.width, whole: Math.abs(tall() - height) < 1};
+      const height = tall(), text = autoSized(item) ? brokenText(node, item.text) : ''; node.style.whiteSpace = 'pre';
+      if (height > 0) return {height: fixed || height / 960 * size.width, whole: !!text || Math.abs(tall() - height) < 1, text: text || item.text};
     } finally { card.remove(); }
   }
   if (fixed) return {height: fixed, whole: false};
@@ -423,7 +437,7 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
         abort(signal); const item = design.items[itemIndex], itemWarn = warn(pageNumber, item.id), id = shapes.length + 2;
         if (item.t === 'text') {
           const frame = await cancellable(textFrame(item, slideSize, itemWarn), signal);
-          shapes.push(nativeText(item, itemBox(item, slideSize, frame.height), id, slideSize, itemWarn, frame.whole));
+          shapes.push(nativeText({...item, text: frame.text ?? item.text}, itemBox(item, slideSize, frame.height), id, slideSize, itemWarn, frame.whole));
         } else if (item.t === 'shape' && nativeShapes.has(item.shape)) shapes.push(nativeShape(item, itemBox(item, slideSize), id, slideSize));
         else if (item.t === 'link') { shapes.push(nativeLink(item, id, slideSize)); if (item.label) shapes.push(nativeLinkLabel(item, shapes.length + 2, slideSize)); }
         else if (item.t === 'image' && item.mask === 'none') {

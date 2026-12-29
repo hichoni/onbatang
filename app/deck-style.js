@@ -1,7 +1,7 @@
 // 모양 한 번에 바꾸기의 셈: 자료에 쓰인 색과 글꼴을 모으고, 학교 색과 글꼴로 모든 장을 바꾼다. 화면을 모르는 순수 함수만 둔다.
 // 자리 · 크기 · 잠금은 건드리지 않는다. 잠근 조각도 색과 글꼴은 바꾼다(잠금은 자리를 지키는 것이다).
 // 색은 OKLCH(밝기 L, 진하기 C, 색상 h)로 다룬다. 사람 눈에 비슷한 밝기가 비슷한 수가 되어, 밝고 어두운 차례를 지키며 색상만 옮길 수 있다.
-import { settings, backgroundOf, cleanColor, fontList, DEFAULT_FONT, COLORS } from '../src/model.js';
+import { settings, backgroundOf, cleanColor, firstSize, fontList, DEFAULT_FONT, COLORS } from '../src/model.js';
 import { artColorable } from '../src/art.js';
 import { chartColors } from '../src/chart.js';
 import { cleanRuns } from '../src/runs.js';
@@ -420,16 +420,16 @@ export function seriesColors({ main, accent } = {}, n = 1, { on = WHITE } = {}) 
 function titlesOf(slide) {
   const texts = itemsOf(slide).filter((it) => it?.t === 'text' && String(it.text || '').trim()), out = new Set();
   if (!texts.length) return out;
-  const length = (it) => String(it.text).replace(/\s/g, '').length, sizes = texts.slice().sort((a, b) => a.size - b.size), half = texts.reduce((n, it) => n + length(it), 0) / 2;
-  let passed = 0, body = sizes[0].size;
-  for (const it of sizes) { passed += length(it); body = it.size; if (passed >= half) break; }
+  const length = (it) => String(it.text).replace(/\s/g, '').length, sizes = texts.slice().sort((a, b) => firstSize(a) - firstSize(b)), half = texts.reduce((n, it) => n + length(it), 0) / 2;
+  let passed = 0, body = firstSize(sizes[0]);
+  for (const it of sizes) { passed += length(it); body = firstSize(it); if (passed >= half) break; }
   // "312" 같은 큰 숫자는 제목보다 더 크게 놓이기도 하므로, 가장 큰 글은 낱말이 든 글에서 찾는다
-  const most = (sizes.filter((it) => /[\uac00-\ud7a3A-Za-z]{2}/.test(it.text)).at(-1) || sizes.at(-1)).size, small = sizes[0].size;
+  const most = firstSize(sizes.filter((it) => /[\uac00-\ud7a3A-Za-z]{2}/.test(it.text)).at(-1) || sizes.at(-1)), small = firstSize(sizes[0]);
   for (const it of texts) {
-    const n = length(it), top = it.size >= most * 0.92;
-    const bigger = it.size >= body * 1.3 && it.size >= most * 0.5 && n <= 60;
+    const n = length(it), size = firstSize(it), top = size >= most * 0.92;
+    const bigger = size >= body * 1.3 && size >= most * 0.5 && n <= 60;
     // 글이 제목과 짧은 덧글뿐이면 가운데 크기가 제목의 크기다. 글상자가 하나뿐이면 크기와 길이만 본다.
-    const alone = top && n <= 40 && (small <= most * 0.8 || (texts.length <= 3 && it.size >= 5));
+    const alone = top && n <= 40 && (small <= most * 0.8 || (texts.length <= 3 && size >= 5));
     if (bigger || alone) out.add(it);
   }
   return out;

@@ -1,7 +1,7 @@
 // 그림의 모양을 바꿀 때 '틀에 맞게 다시 놓기': 틀에서 온 장을 찾고, 고친 글과 사진, 표, 차트, 색과 글꼴, 로고를 새 모양의 틀 자리로 옮긴다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { configure, cleanDesign, layoutItems, reshapeItems } from '../src/model.js';
+import { autoSized, configure, cleanDesign, layoutItems, reshapeItems, widenSide } from '../src/model.js';
 import { SHARED_LAYOUTS, MAX_CARD_ITEMS } from '../app/layouts.js';
 import { RATIOS, ratioOf, migrateRecord, cleanRecord, MAX_CARD_PHOTOS } from '../app/designs.js';
 import { ONBATANG_FONTS } from '../app/fonts.js';
@@ -183,4 +183,49 @@ test('틀에서 온 것이 아니거나 많이 벗어난 장은 전처럼 통째
   assert.deepEqual(got.sources.map(Boolean), [false, false, true]);
   assert.deepEqual(got.slides.slice(0, 2).map((s) => s.items), [far, own].map((s) => reshapeItems(s.items, a, 1, { fit: true })));
   assert.deepEqual(sourcesOf([{ bg: 'paper', items: [] }]), [null]);
+});
+
+// 화면에서 저절로 맞춘 것처럼: 글자를 줄이고 너비도 좁힌다(src/text-fit.js, src/table-edit.js)
+const squeeze = (it, aspect, text) => { const size = Math.max(3, Math.round(it.size * 400) / 1000), w = it.w < 25 ? it.w : Math.round(it.w * 6) / 10, { runs, ...rest } = it; return { ...widenSide(rest, w, aspect), text, size, room: { ...it.room, nowSize: size, nowW: w } }; };
+
+test('저절로 줄고 좁아진 제목도 틀의 제자리로 보고, 새 모양에서는 그 자리의 처음 크기에서 다시 맞춘다', () => {
+  const deck = openDeck(PAGES, '16:9'), aspect = ratioOf('16:9').aspect;
+  const titles = deck.map((slide) => texts(slide).filter((it) => it.room && it.text.length > 3).sort((a, b) => b.size - a.size)[0]);
+  const mine = deck.map((slide, i) => change(slide, (it) => (it === titles[i] ? squeeze(it, aspect, '우리 고장 역사 탐방') : it)));
+  for (const to of ['1:1', '9:16', '297:210']) {
+    const got = refit(mine, '16:9', to), plans = PAGES.map((l) => layoutItems(l.id));
+    PAGES.forEach((page, i) => {
+      if (!titles[i]) return;
+      const name = `${page.id} ${to}`, it = got.slides[i].items.find((v) => v.id === titles[i].id), plain = (v) => v.replace(/[^\p{L}\p{N}]/gu, '');
+      assert.ok(got.sources[i], name);
+      const slot = plans[i].find((v) => v.t === 'text' && plain(v.text) === plain(titles[i].text));
+      if (!slot?.room) return;
+      assert.ok(autoSized(it), `${name}: 다음에 고칠 때도 저절로 맞는다`);
+      assert.deepEqual([it.x, it.y, it.w, it.room.text, it.room.size, it.room.w], [slot.x, slot.y, slot.w, slot.text, slot.size, slot.w], name);
+    });
+  }
+  // 사람이 바꾼 크기는 새 모양에서도 저절로 바꾸지 않는다
+  const [cover] = openDeck(pagesOf('deck-solid-cover'), '16:9'), big = texts(cover).find((it) => it.room), own = change(cover, (it) => (it === big ? { ...it, text: '도형', size: it.size * 0.7 } : it));
+  const it = refit([own], '16:9', '1:1').slides[0].items.find((v) => v.id === big.id), slot = layoutItems('deck-solid-cover').find((v) => v.room);
+  assert.ok(!autoSized(it) && Math.abs(it.size - slot.size * 0.7) < 0.01);
+  // 자리가 적히지 않은 전 자료도 새 틀에 놓으면 그 자리를 따른다
+  const old = change(cover, ({ room, ...v }) => v);
+  assert.deepEqual(bare(refit([old], '16:9', '1:1').slides[0].items), layoutItems('deck-solid-cover'));
+});
+
+test('크기를 맞추는 함수를 주면 고친 글과 표만 맡기고, 그 결과를 피해 로고를 놓는다', () => {
+  const [cover] = openDeck(pagesOf('deck-solid-cover'), '16:9'), big = texts(cover).find((it) => it.room), a = shape('16:9'), mine = change(cover, (it) => (it === big ? { ...it, text: '우리 반 도형' } : it));
+  const sources = sourcesOf([mine]), b = shape('1:1'), asked = [];
+  const [slide] = refitDeck([mine], sources, a, b, (items, mine) => { asked.push(...items.filter(mine).map((it) => it.id)); return items.map((it) => (mine(it) ? { ...it, size: 5 } : it)); });
+  assert.deepEqual(asked, [big.id]);
+  assert.equal(slide.items.find((it) => it.id === big.id).size, 5);
+});
+
+test('저절로 줄인 표는 새 모양에서 처음 크기로 돌아가서 다시 맞춘다', () => {
+  shape('16:9');
+  const [slide] = openDeck([PAGES.find((l) => layoutItems(l.id).some((it) => it.t === 'table' && it.cells.some((c) => c.text)))], '16:9');
+  const table = slide.items.find((it) => it.t === 'table'), small = change(slide, (it) => (it === table ? { ...it, size: it.size * 0.5, h: it.h * 0.5, y: it.y - it.h / 4, cells: it.cells.map((c, k) => (k ? c : { ...c, text: '고친 칸' })), room: { size: it.size, w: it.w, nowSize: it.size * 0.5, nowW: it.w } } : it));
+  const plain = change(slide, (it) => (it === table ? { ...it, cells: it.cells.map((c, k) => (k ? c : { ...c, text: '고친 칸' })) } : it));
+  const at = (deck) => refit([deck], '16:9', '1:1').slides[0].items.find((it) => it.id === table.id), got = at(small), want = at(plain);
+  assert.deepEqual([got.size, Math.round(got.h), Math.round(got.y), got.room], [want.size, Math.round(want.h), Math.round(want.y), undefined]);
 });
