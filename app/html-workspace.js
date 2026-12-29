@@ -4,6 +4,7 @@ import {HTML_FILE_MAX_BYTES} from '../src/html-file.js';
 import {guardedHtml} from './slide-drop.js';
 import {inlineTextScript} from './html-inline-edit.js';
 import {HTML_TEXT_FONTS, embeddedHtmlFont} from './html-text-fonts.js';
+import {followEdits} from './html-edit/source.js';
 
 const textFont = id => HTML_TEXT_FONTS.find(font => font.id === id);
 const validDecorationLine = value => typeof value === 'string' && /^(none|(?:underline|overline|line-through)(?: (?:underline|overline|line-through))*)$/.test(value);
@@ -171,6 +172,7 @@ export function htmlTextDraft(source) {
           }
         }
       }
+      followEdits(output);
       const xml = new XMLSerializer();
       return [...output.childNodes].map(node => node.nodeType === Node.ELEMENT_NODE ? node.outerHTML : xml.serializeToString(node)).join('');
     },

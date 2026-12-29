@@ -27,3 +27,11 @@ test('모르는 번호는 버리고, 같은 번호는 앞의 것만 남긴다', 
   assert.deepEqual(tidyAll([{id: '3', css: {color: 'red'}}, null, {id: 'all-play', play: {total: 2, order: [1, 0]}}, {id: '3', css: {}}, {id: 'all-play', play: {total: 2, order: [0, 1]}}]).map(e => [e.id, e.play?.order]), [['3', undefined], ['all-play', [1, 0]]]);
   assert.deepEqual(tidyAll('목록'), []);
 });
+test('자리(path)에 요소를 만들 수 없는 태그 이름이 있으면 버린다', () => {
+  const at = tag => ({from: '', steps: [['main', 1], [tag, 1]]});
+  for (const tag of ['<bad tag>', 'p q', 'a"b', '1p', '', 'a:', 'a:b:c', 'p>i']) {
+    assert.equal(tidy({id: 'g1', sig: 'p|글', path: at(tag), html: '글'}), null, tag);
+    assert.equal(tidy({id: 'n1', html: '글', add: {tag: 'div', attrs: {}, path: at(tag)}}), null, tag);
+  }
+  for (const tag of ['h1', 'my-card', 'my-카드', 'foreignObject', 'svg:g', 'x.y_z']) assert.deepEqual(tidy({id: 'g1', sig: 'p|글', path: at(tag)}).path.steps, [['main', 1], [tag, 1]]);
+});

@@ -32,8 +32,8 @@ export function htmlEditSaving(app) {
       repaint(); const { made, at } = await result(!!save);
       if (save) {
         const answer = await save(made); if (answer === false) return false;
-        toast(typeof answer === 'string' ? answer : '고친 HTML을 저장했어요.', typeof answer === 'string' ? 6000 : undefined);
-      } else download(made, at);
+        const more = source.notice(at); toast([typeof answer === 'string' ? answer : '고친 HTML을 저장했어요.', more].filter(Boolean).join(' '), more ? 9000 : typeof answer === 'string' ? 6000 : undefined);
+      } else { download(made, at); if (source.notice(at)) toast(source.notice(at), 9000); }
       saved = at; done = ok = true; if (save) told.saved.forEach((fn) => fn(at));
       return true;
     } finally { keeping = false; failed = ok ? null : app.edits(); }
@@ -45,7 +45,7 @@ export function htmlEditSaving(app) {
   /** 온바탕에 든 발표를 파일로 내려받는다. 온바탕에는 아직 저장하지 않은 것이라 저장한 것으로 치지 않는다. */
   const down = () => run(async () => {
     const { made, at } = await result(); download(made, at);
-    if (dirty()) toast('HTML 파일로 내려받았어요. 온바탕에도 남기려면 저장을 눌러 주세요.', 5000);
+    const more = source.notice(at); if (dirty() || more) toast([dirty() && 'HTML 파일로 내려받았어요. 온바탕에도 남기려면 저장을 눌러 주세요.', more].filter(Boolean).join(' '), more ? 9000 : 5000);
     return true;
   });
   const saveBtn = button(save ? '저장' : 'HTML로 저장', keep, { class: 'btn btn-primary' }), downBtn = button('HTML 내려받기', down);

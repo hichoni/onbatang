@@ -4,7 +4,7 @@ import { HTML_TEXT_FONTS } from '../html-text-fonts.js';
 import { htmlEditWords } from './in-words.js';
 import { fontAs } from './words.js';
 
-const DATA = 'onba-html-edits-data', SHEET = 'onba-html-edits', PLAYER = 'onba-html-edits-player', ATTR = 'data-oe', NS = 'http://www.w3.org/2000/svg';
+const DATA = 'onba-html-edits-data', SHEET = 'onba-html-edits', PLAYER = 'onba-html-edits-player', ATTR = 'data-oe', NS = 'http://www.w3.org/2000/svg', SHUT = 'onba-html-noscript', LONG = 200000;
 const SKIP = new Set(['script', 'style', 'link', 'meta', 'title', 'base', 'template', 'noscript']);
 const json = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 /** pre 와 textarea 의 첫 줄바꿈은 다시 읽을 때 하나 사라진다. 빈 줄로 시작하는 것에는 하나를 더 적어 둔다. */
@@ -13,11 +13,33 @@ function padded(root) {
   for (const t of root.querySelectorAll('template')) padded(t.content);
   return root;
 }
+/** head 에 든 noscript 는 여기서 읽으면 안의 글과 그림이 body 로 나온다. 읽기 전에 원문을 담은 표시로 바꾸어 두고, 적을 때(write) 되돌린다. */
+function sealed(html) {
+  const find = /<noscript(?=[\s/>])[^>]*>[\s\S]*?<\/noscript\s*>/gi; let out = '', at = 0;
+  for (let m; (m = find.exec(html));) {
+    const before = out + html.slice(at, m.index), mark = new DOMParser().parseFromString(`${before}<noscript id="${SHUT}">`, 'text/html').getElementById(SHUT);
+    if (!mark) { find.lastIndex = m.index + 9; continue; }      // 주석이나 스크립트에 적힌 글
+    if (mark.parentNode.localName !== 'head') break;
+    out = `${before}<meta name="${SHUT}" content="${m[0].replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`; at = find.lastIndex;
+  }
+  return out + html.slice(at);
+}
 /** 문서를 글로 적는다. 문서에 손을 대므로 복사본을 준다. */
 const write = (doc) => {
-  const xml = new XMLSerializer(); padded(doc);
-  return [...doc.childNodes].map((node) => (node.nodeType === 1 ? node.outerHTML : xml.serializeToString(node))).join('');
+  const xml = new XMLSerializer(), shut = [...doc.querySelectorAll(`meta[name="${SHUT}"]`)].map((n, i) => { n.replaceWith(doc.createComment(SHUT + i)); return n.content; }); padded(doc);
+  return [...doc.childNodes].map((node) => (node.nodeType === 1 ? node.outerHTML : xml.serializeToString(node))).join('').replace(new RegExp(`<!--${SHUT}(\\d+)-->`, 'g'), (_, i) => shut[i]);
 };
+/** 보안 문구(CSP)가 적힌 발표에 우리 것(kind: script, style)을 넣을 때 함께 적을 nonce. 적지 않아도 되면 빈 글, 어떻게 넣어도 막히면 null */
+function passOf(doc, kind) {
+  let pass = '';
+  for (const m of doc.querySelectorAll('meta[http-equiv="content-security-policy" i]')) {
+    const rules = new Map(m.content.split(';').map((v) => v.trim().split(/\s+/)).reverse().map(([name, ...list]) => [name.toLowerCase(), list]));      // 같은 이름이 또 있으면 앞의 것이 맞다
+    const list = rules.get(`${kind}-src-elem`) || rules.get(`${kind}-src`) || rules.get('default-src'); if (!list) continue;
+    const nonce = list.map((v) => /^'nonce-(.+)'$/i.exec(v)?.[1]).find(Boolean);
+    if (nonce) pass = nonce; else if (!list.some((v) => /^'unsafe-inline'$/i.test(v)) || list.some((v) => /^'(sha\d+-|strict-dynamic')/i.test(v))) return null;
+  }
+  return pass;
+}
 // 글자 모음 표시. 우리는 늘 utf-8 로 내보내므로 다른 것(euc-kr 등)이 적혀 있으면 바꾸어야 한글이 깨지지 않는다.
 const charsets = (doc) => [...doc.querySelectorAll('meta[charset],meta[http-equiv="content-type" i]')];
 const foreign = (doc) => charsets(doc).some((m) => !/utf-?8/i.test(m.getAttribute('charset') || m.getAttribute('content')));
@@ -25,13 +47,15 @@ function utf8(out) {
   if (charsets(out).length && !foreign(out)) return out;
   charsets(out).forEach((m) => m.remove()); const meta = out.createElement('meta'); meta.setAttribute('charset', 'utf-8'); out.head.prepend(meta); return out;
 }
+/** 원본의 칸에 따로 넣은 것. 안쪽 번호(n…-1)는 넣은 것의 일부다. */
+const aparts = (root) => [...root.querySelectorAll(`[${ATTR}]`)].filter((n) => /^n[^-]+$/.test(n.getAttribute(ATTR)));
 const risky = (name, value) => /^on|^srcdoc$/i.test(name) || /^\s*javascript:/i.test(value);
 const bare = (n) => { const c = n.cloneNode(true); for (const v of [c, ...c.querySelectorAll('*')]) for (const a of [...v.attributes]) if (a.name.startsWith(ATTR)) v.removeAttribute(a.name); return c.outerHTML; };
 /** 원본에 글자까지 똑같은 코드가 있는지: 태그째(script, iframe 등), 또는 속성 하나(onclick 등) */
 const native = (doc, n, a) => [...doc.getElementsByTagName(n.localName)].some((v) => (a ? v.getAttribute(a.name) === a.value : bare(v) === bare(n)));
 /** 고친 글에서 돌아가는 코드를 뺀다(글을 고치는 칸으로 들어온 것은 글과 글자 꾸밈뿐이어야 한다). 원본(doc)에 처음부터 있던 코드는 남긴다. tag 는 그 글이 든 요소. */
 function safeHtml(html, doc, kept, tag = '') {
-  const box = doc.createElement('template'); box.innerHTML = String(html);
+  const box = doc.createElement('template'); box.innerHTML = String(html); aparts(box.content).forEach((n) => n.remove());
   // 원본에 있던 요소는 원본의 속성으로 되돌린다. 움직이던 중의 class 와 style 이 저장본에 굳지 않게 한다.
   for (const n of box.content.querySelectorAll(`[${ATTR}]`)) { const id = n.getAttribute(ATTR), was = /^\d+$/.test(id) && nodeAt(doc, id); if (was && was.localName === n.localName) { const first = was.cloneNode(false); first.append(...n.childNodes); n.replaceWith(first); } }
   for (const n of box.content.querySelectorAll('script,iframe,object,embed,link,meta,base,style')) if (!native(doc, n)) n.remove();
@@ -44,14 +68,12 @@ function safeHtml(html, doc, kept, tag = '') {
   return padded(box.content) && box.innerHTML;
 }
 const nodeAt = (doc, id) => doc.querySelector(`[${ATTR}="${CSS.escape(id)}"]`);
+const inkOf = (node) => { const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove()); return box.textContent.replace(/\s+/g, '').slice(0, 60); };
 /** 원본에 적힌 글이 고칠 때 보던 글과 같은지. 다르면 스크립트가 글을 채우는 요소라 원본에 적지 않고 목록으로만 입힌다. */
-function written(node, e) {
-  if (!node || !e.sig) return !!node; const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove());
-  return box.textContent.replace(/\s+/g, '').slice(0, 60) === e.sig.slice(e.sig.indexOf('|') + 1);
-}
+const written = (node, e) => !!node && (!e.sig || inkOf(node) === e.sig.slice(e.sig.indexOf('|') + 1));
 const ID = /^(root|all-(?:play|notes|fonts)|\d+|[gn][\w-]+)$/, WHOLE = /^(root|all-.+)$/, REFUSED = /^(script|object|embed|link|meta|base|style)$/i;
-const words = (v) => typeof v === 'string';
-const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
+const words = (v) => typeof v === 'string', TAG = /^[a-z][\w.\u3001-\ud7ff-]*(:[a-z_][\w.-]*)?$/i;
+const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && TAG.test(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
 const pairs = (o, name) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => name.test(k) && words(v)));
 /** 발표 전체에 하나씩 두는 것: 장 차례와 숨기기(all-play), 발표 메모(all-notes), 글꼴 바꾸기(all-fonts) */
 const TOTAL = (n) => Number.isInteger(n) && n >= 1 && n <= 500;
@@ -75,7 +97,7 @@ export function tidy(e) {
   if (wholes[e.id]) { const rest = wholes[e.id](e); return rest && { id: e.id, css: {}, ...rest }; }
   const out = { id: e.id, css: pairs(e.css, /^(--[\w-]+|[a-z-]+)$/) };
   for (const key of ['html', 'text', 'src', 'orig', 'cls']) if (words(e[key])) out[key] = e[key];
-  for (const key of ['split', 'live', 'svg']) if (e[key] === true) out[key] = true;
+  for (const key of ['split', 'live', 'svg', 'same']) if (e[key] === true) out[key] = true;
   if (words(e.sig) && e.sig.includes('|')) out.sig = e.sig;
   if (Number.isInteger(e.scene)) out.scene = e.scene;
   if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 12);
@@ -87,14 +109,26 @@ export function tidy(e) {
 }
 /** 고친 목록 전체를 추린다. 번호가 같은 것은 앞의 것만 남긴다. */
 export const tidyAll = (list) => (Array.isArray(list) ? list.map(tidy).filter((e, i, all) => e && all.findIndex((v) => v?.id === e.id) === i) : []);
+const listOf = (doc) => { try { return tidyAll(JSON.parse(doc.getElementById(DATA)?.textContent || '[]')); } catch { return []; } };
+/** 저장한 뒤에 본문의 글이 달라졌으면(온바탕의 '글 수정') 지금 글을 고친 글로 삼은 목록. 견줄 때 번호 표시와 그림의 주소는 뺀다. 그림은 따로 바꾼다. */
+function follow(doc, edits) {
+  const own = (node) => { const box = node.cloneNode(true); aparts(box).forEach((n) => n.remove()); return box; };
+  const bones = (node) => { const box = own(node); for (const n of box.querySelectorAll('*')) for (const a of [ATTR, ...(/^(img|image)$/.test(n.localName) ? ['src', 'srcset', 'href'] : [])]) n.removeAttribute(a); return box.innerHTML; };
+  return edits.map((e) => {
+    const node = e.html !== undefined && (e.add || e.orig !== undefined) && nodeAt(doc, e.id); if (!node) return e;
+    const was = node.cloneNode(false), style = node.getAttribute('style'); was.innerHTML = e.html;
+    const out = bones(was) === bones(node) ? e : { ...e, html: own(node).innerHTML };
+    return e.add && style !== null ? { ...out, add: { ...e.add, attrs: { ...e.add.attrs, style } } } : out;
+  });
+}
+/** 본문의 글을 바꾼 문서에서 고친 목록도 함께 맞춘다. 그냥 두면 열 때마다 목록에 있던 옛 글이 다시 나온다. */
+export function followEdits(doc) { const list = listOf(doc); if (list.length) doc.getElementById(DATA).textContent = json(follow(doc, list)); }
 /** 새로 넣은 그림의 자료가 적히는 속성. 문서에 자리 잡은 그림은 요소에만 자료를 두고 목록에는 담지 않는다. */
 const PICTURE = { img: 'src', image: 'href' };
 
 export function openSource(input) {
-  const doc = new DOMParser().parseFromString(input, 'text/html');
-  let edits = [];
-  try { edits = JSON.parse(doc.getElementById(DATA)?.textContent || '[]'); } catch { edits = []; }
-  edits = tidyAll(edits);
+  const doc = new DOMParser().parseFromString(sealed(input), 'text/html');
+  const edits = follow(doc, listOf(doc));
   for (const id of [DATA, SHEET, PLAYER]) doc.getElementById(id)?.remove();
   // 글꼴 바꾸기로 넣은 것도 떼어 내고 저장할 때 목록을 보고 다시 넣는다. 글꼴을 아직 불러오지 못했을 때 쓰게 자료는 들고 있는다.
   const worn = new Map(), swapsOf = (list) => Object.entries(list.find((e) => e.id === 'all-fonts')?.fonts || {});
@@ -102,13 +136,17 @@ export function openSource(input) {
   // 전에 고쳐 저장한 파일이면 고치기 전 모습으로 되돌려 놓고, 고친 것은 목록으로만 다룬다. 그래야 하나씩 되돌릴 수 있다.
   for (const e of edits) { const name = PICTURE[e.add?.tag], value = name && e.src === undefined && nodeAt(doc, e.id)?.getAttribute(name); if (value) e.src = value; }
   for (const e of [...edits].reverse()) { const node = nodeAt(doc, e.id); if (!node) continue; if (e.add) node.remove(); else if (typeof e.orig === 'string') node.innerHTML = e.orig; }
+  // 모양만 고친 것의 글이 그 뒤에 달라졌으면 지금 글로 알아본다. 스크립트가 글을 채우는 것(same 이 없는 것)은 그대로 둔다.
+  for (const e of edits) { const node = e.same && nodeAt(doc, e.id); if (node && !written(node, e)) e.sig = `${node.localName}|${inkOf(node)}`; delete e.same; }
   const all = [...doc.body.querySelectorAll('*')].filter((n) => !SKIP.has(n.localName));
   let next = Math.max(0, ...all.map((n) => Number(n.getAttribute(ATTR)) || 0)) + 1;
   for (const n of all) if (!/^\d+$/.test(n.getAttribute(ATTR) || '')) n.setAttribute(ATTR, String(next++));
 
   /** 고친 글과 그림, 원본의 칸에 넣은 것을 HTML 에 바로 적는다. 발표의 스크립트가 처음부터 고친 글로 시작한다. */
   function bake(out, list, kept = keptOf(list)) {
-    for (const e of list) {
+    // 원본의 글을 먼저 적는다. 넣은 것을 먼저 놓으면 그 칸의 글을 적을 때 지워진다.
+    const first = (e) => /^\d+$/.test(e.id);
+    for (const e of [...list.filter(first), ...list.filter((v) => !first(v))]) {
       if (WHOLE.test(e.id) || e.path) continue;
       if (e.add) {
         const home = e.add.path.from && !e.add.path.steps.length ? nodeAt(out, e.add.path.from) : null; if (!home) continue;
@@ -127,6 +165,13 @@ export function openSource(input) {
   const keptOf = (list) => { const kept = new Set(list.map((e) => e.id)); for (const e of list) for (const p of [e.path, e.add?.path]) if (p?.from) kept.add(p.from); return kept; };
   return {
     edits, inside: { doc, bake, at: nodeAt },
+    /** 저장한 파일에서 보던 것과 달라지는 것이 있으면 저장할 때 알릴 글 */
+    notice(list) {
+      const kept = keptOf(list), out = [];
+      if ([passOf(doc, 'script'), passOf(doc, 'style')].includes(null) && list.some((e) => e.add || e.path || WHOLE.test(e.id) || Object.keys(e.css || {}).length)) out.push('이 발표에 적힌 보안 설정 때문에 저장한 파일에는 글과 바꾼 그림만 나와요. 색이나 자리처럼 따로 고친 것은 나오지 않아요.');
+      if (list.some((e) => { const node = !e.path && !e.add && (e.html !== undefined || e.text !== undefined) && nodeAt(doc, e.id); return node && written(node, e) && safeOrig(node, kept).length > LONG; })) out.push('글이 아주 긴 칸은 고친 대로 저장되지만, 저장한 파일을 다시 열면 처음 글로 되돌릴 수 없어요.');
+      return out.join(' ');
+    },
     marked: () => write(bake(doc.cloneNode(true), edits)),
     /** 고친 내용을 넣은 HTML. 고친 것이 없으면 넣은 그대로 */
     build(list, fonts = new Map()) {
@@ -140,19 +185,20 @@ export function openSource(input) {
         const { html, text, src, orig, ...rest } = e, node = nodeAt(doc, e.id), old = node && (html !== undefined || text !== undefined) ? safeOrig(node, kept) : null;
         // 고친 글 안에 든 그림은 글을 되돌려 놓을 때 함께 사라지므로 목록에도 남긴다.
         if (src !== undefined && list.some((v) => v.html !== undefined && v.id !== e.id && nodeAt(doc, v.id)?.contains(node))) rest.src = src;
-        return old === null || old.length > 200000 ? rest : { ...rest, orig: old, ...(html === undefined ? { text } : { html: safeHtml(html, doc, kept, node.localName) }) };
+        return old === null || old.length > LONG ? { ...rest, ...(written(node, e) ? { same: true } : {}) } : { ...rest, orig: old, ...(html === undefined ? { text } : { html: safeHtml(html, doc, kept, node.localName) }) };
       }).filter((e) => e.path || e.add || !/^\d+$/.test(e.id) || e.src !== undefined || e.orig !== undefined || e.html !== undefined || e.text !== undefined || Object.keys(e.css || {}).length);
 
+      const passes = { script: passOf(doc, 'script'), style: passOf(doc, 'style') }, make = (kind) => { const n = out.createElement(kind); if (passes[kind]) n.setAttribute('nonce', passes[kind]); return n; };
       // 고른 글꼴을 파일에 함께 넣는다. 글꼴이 없는 컴퓨터에서도 같은 글씨로 보인다.
-      for (const [id, css] of fonts) if (list.some((e) => (e.css?.['font-family'] || '').includes(`"${id}"`)) && !out.querySelector(`style[data-onba-html-font="${CSS.escape(id)}"]`)) { const face = out.createElement('style'); face.dataset.onbaHtmlFont = id; face.textContent = css; out.head.append(face); }
+      for (const [id, css] of fonts) if (list.some((e) => (e.css?.['font-family'] || '').includes(`"${id}"`)) && !out.querySelector(`style[data-onba-html-font="${CSS.escape(id)}"]`)) { const face = make('style'); face.dataset.onbaHtmlFont = id; face.textContent = css; out.head.append(face); }
       // 바꾼 글꼴은 원본이 쓰는 이름으로 넣고, 원본이 굵기마다 정해 둔 글꼴까지 덮는 스크립트(in-words.js)를 함께 둔다.
       const swaps = swapsOf(list).map(([name, id]) => { const css = fonts.get(HTML_TEXT_FONTS.find((f) => f.id === id).family); return [name, css ? fontAs(css, name) : swapsOf(edits).some(([n, i]) => n === name && i === id) && worn.get(name)]; }).filter(([, css]) => css);
-      for (const [name, css] of swaps) { const face = out.createElement('style'); face.dataset.onbaHtmlFontAs = name; face.textContent = css; out.head.append(face); }
-      if (swaps.length) { const cover = out.createElement('script'); cover.dataset.onbaHtmlFontAs = ''; cover.textContent = `(${htmlEditWords.toString()})();`; out.head.append(cover); }
+      for (const [name, css] of swaps) { const face = make('style'); face.dataset.onbaHtmlFontAs = name; face.textContent = css; out.head.append(face); }
+      if (swaps.length) { const cover = make('script'); cover.dataset.onbaHtmlFontAs = ''; cover.textContent = `(${htmlEditWords.toString()})();`; out.head.append(cover); }
 
-      // 고친 목록과, 열 때마다 그것을 입히는 스크립트
-      const data = out.createElement('script'); data.id = DATA; data.type = 'application/json'; data.textContent = json(light);
-      const player = out.createElement('script'); player.id = PLAYER; player.textContent = `(${installEdits.toString()})(JSON.parse(document.getElementById(${JSON.stringify(DATA)}).textContent));`;
+      // 고친 목록과, 열 때마다 그것을 입히는 스크립트. 목록의 형식은 우리만 쓰는 이름으로 적는다. 자기 자료를 형식(application/json)으로 찾는 발표가 있다.
+      const data = out.createElement('script'); data.id = DATA; data.type = 'application/x-onba-edits'; data.textContent = json(light);
+      const player = make('script'); player.id = PLAYER; player.textContent = `(${installEdits.toString()})(JSON.parse(document.getElementById(${JSON.stringify(DATA)}).textContent));`;
       out.head.append(data, player);
       const made = write(utf8(out));
       // 내보내기 전에 다시 읽어 본다. 고친 것이나 원본의 스크립트가 빠졌으면 망가진 파일을 주지 않는다.

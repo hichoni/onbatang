@@ -74,13 +74,13 @@ export function installEdits(first) {
   }
 
   // ---------- 글과 지문 ----------
-  const added = (n) => /^n/.test(n.getAttribute?.(ATTR) || '');
+  const added = (n) => /^n/.test(n.getAttribute?.(ATTR) || ''), apart = (n) => /^n[^-]+$/.test(n.getAttribute?.(ATTR) || '');
   const skip = (n) => n.nodeType !== 1 || n.hasAttribute(OFF) || ['script', 'style', 'template', 'noscript'].includes(n.localName);
-  /** 보이는 글. orig 이면 고치기 전의 글로 읽는다(새로 넣은 것은 뺀다). */
+  /** 보이는 글. 그 안에 따로 넣은 것(apart)은 제 글이 따로 있어 늘 뺀다. orig 이면 고치기 전의 글로 읽는다. */
   function say(node, orig = false) {
     const was = orig && state.before.get(node); if (was?.touched) return was.say;
     let out = '';
-    for (const c of node.childNodes) if (c.nodeType === 3) out += c.data; else if (c.localName === 'br') out += '\n'; else if (!skip(c) && !(orig && added(c))) out += say(c, orig);
+    for (const c of node.childNodes) if (c.nodeType === 3) out += c.data; else if (c.localName === 'br') out += '\n'; else if (!skip(c) && !(orig ? added(c) : apart(c))) out += say(c, orig);
     return out;
   }
   const flat = (text) => text.replace(/\s+/g, '');
@@ -143,25 +143,25 @@ export function installEdits(first) {
   const numbers = (n) => [ATTR, AWAY].map((a) => n.getAttribute?.(a)).filter(Boolean), twin = (h, w) => numbers(w).some((id) => numbers(h).includes(id)), like = (...names) => (h, w) => names.every((a) => (h.getAttribute?.(a) || '') === (w.getAttribute?.(a) || ''));
   /** 새 글의 조각(w)마다 지금 있는 조각에서 짝을 찾는 차례: 번호, class 와 style, class, 태그. 앞의 것이 지워졌을 때 뒤의 것이 그 자리에 들어가 색이 바뀌지 않게 한다. */
   const WAYS = [twin, like('class', 'style'), like('class'), () => true];
-  /** 짜임이 같은 곳은 글자만 바꾸고, 남는 조각은 지우지 않고 비우거나 숨긴다. 속성은 발표가 스스로 바꾸는 것이라 건드리지 않는다. */
+  /** 짜임이 같은 곳은 글자만 바꾸고, 남는 조각은 지우지 않고 비우거나 숨긴다. 속성은 발표가 스스로 바꾸는 것이라, 따로 넣은 것은 목록에 따로 있어 건드리지 않는다. */
   function morph(node, want) {
-    const have = [...node.childNodes], wants = [...want.childNodes].filter(piece), now = have.filter(piece); let at = 0;
+    const have = [...node.childNodes].filter((n) => !apart(n)), end = have.length ? have.at(-1).nextSibling : node.firstChild, wants = [...want.childNodes].filter(piece), now = have.filter(piece); let at = 0;
     const even = now.length === wants.length && now.every((h, i) => kin(h, wants[i]) && (twin(h, wants[i]) || !numbers(h).length || !numbers(wants[i]).length));      // 지워진 것이 없으면 차례대로 짝짓는다
     for (const [i, w] of wants.entries()) {
       // 뒤에 올 것에 더 잘 맞는 조각은 차지하거나 건너뛰지 않는다. 그럴 때는 짝이 없는 것으로 보고 그 앞에 새로 넣는다.
       const taken = (h, way) => !even && wants.slice(i + 1).some((v) => kin(h, v) && WAYS.slice(0, way).some((ok) => ok(h, v)));
       let j = -1; for (let way = even || w.nodeType === 3 ? 3 : 0; j < 0 && way < 4; way++) for (let n = at; j < 0 && n < have.length && !taken(have[n], way); n++) if (kin(have[n], w) && WAYS[way](have[n], w)) j = n;
-      if (j < 0) { const n = document.importNode(w, true); node.insertBefore(n, have[at] || null); log.push(() => n.remove()); continue; }
+      if (j < 0) { const n = document.importNode(w, true); node.insertBefore(n, have[at] || end); log.push(() => n.remove()); continue; }
       while (at < j) vacate(have[at++]);
       const h = have[at++];
       if (w.nodeType === 3) write(h, w.data); else { if (h.hasAttribute(OFF)) h.removeAttribute(OFF); morph(h, w); }
     }
     while (at < have.length) vacate(have[at++]);
   }
-  const parsed = (node, html) => { const box = inert.importNode(node, false); box.innerHTML = html; return box; };
+  const parsed = (node, html) => { const box = inert.importNode(node, false); box.innerHTML = html; for (const n of [...box.querySelectorAll(`[${ATTR}]`)].filter(apart)) n.remove(); return box; };
   /** 글자나 낱말마다 쪼개 놓은 글: 쪼갠 조각에 새 글자를 나누어 담는다. 모자라면 마지막 조각에 몰아 담는다. */
   function spread(node, text) {
-    const all = [], walker = document.createTreeWalker(node, 4); while (walker.nextNode()) all.push(walker.currentNode);
+    const all = [], walker = document.createTreeWalker(node, 5, (n) => (n.nodeType === 3 ? 1 : apart(n) ? 2 : 3)); while (walker.nextNode()) all.push(walker.currentNode);
     const full = all.filter((t) => t.data.trim()), letters = full.every((t) => [...t.data.trim()].length <= 2);
     const slots = letters ? all.filter((t) => t.data.trim() || (t.data && t.parentElement !== node && t.parentElement.childNodes.length === 1)) : full;
     if (slots.length < 2) return false;
@@ -207,7 +207,7 @@ export function installEdits(first) {
         // 쪼갠 글을 이어서 고치면 앞에 나누어 담은 것을 먼저 거둔다. 그 위에 또 나누면 비운 조각이 빠져 빈칸이 사라진다.
         was = keep(node, edit); if (edit.split) for (const undo of (was.log || []).splice(0).reverse()) undo(); log = was.log ||= [];
         if (edit.text !== undefined) { lines(node, edit.text); was.want = flat(edit.text); } else {
-          const box = parsed(node, edit.html), text = say(box), whole = edit.split && [...node.children].some((c) => c.localName !== 'br' && !c.hasAttribute(OFF));
+          const box = parsed(node, edit.html), text = say(box), whole = edit.split && [...node.children].some((c) => c.localName !== 'br' && !c.hasAttribute(OFF) && !apart(c));
           was.want = flat(text);
           if (flat(say(node)) !== was.want || !whole) if (!(whole && !text.trim().includes('\n') && spread(node, text.trim()))) morph(node, box);
         }
@@ -280,10 +280,12 @@ export function installEdits(first) {
     for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n[^-]+$/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
   }
   const scaled = (value, fit) => (/^(w|h|wh)$/.test(fit || '') && !value.includes('url(') ? value.replace(/-?\d*\.?\d+px\b/g, (n) => `calc(${n}*var(--oe-${fit}))`) : value);
+  /** 길게 내려가는 쪽에 넣은 것(left 와 right 가 모두 0)은 옮기거나 넓혔어도 좁은 화면에서 너비 안에 머물게 한다. */
+  const within = (e, k, v) => (!e.add || e.css.left !== '0px' || e.css.right !== '0px' ? v : k === 'max-width' ? '100%' : k === 'translate' ? v.replace(/^-?[\d.]+px/, (x) => `clamp(min(0px,50% - 50vw + 12px),${x},max(0px,50vw - 50% - 12px))`) : v);
   function rules(edits) {
     const w = innerWidth / 1920, h = innerHeight / 1080, sizes = edits.some((e) => e.fit) ? `:root{--oe-w:${w};--oe-h:${h};--oe-wh:${Math.min(w, h)}}\n` : '';
     return `${sizes}[${OFF}]{display:none!important}\n` + edits.filter((e) => !/^all-/.test(e.id)).map((e) => {
-      const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${scaled(v, e.fit)}!important`).join(';');
+      const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${within(e, k, scaled(v, e.fit))}!important`).join(';');
       // 발표가 #id 로 적은 모양보다 앞서게 한다(없는 id 를 뺀다는 조건은 늘 맞고, 우선순위만 올린다)
       return css ? `${e.id === 'root' ? ':root' : `[${ATTR}="${e.id}"]`}:not(#_oe#_oe#_oe){${css}}` : '';
     }).join('\n');
@@ -291,7 +293,8 @@ export function installEdits(first) {
   function settle() { if (!document.body) return; observer.disconnect(); try { if (page !== document.documentElement) renew(); if (sheet && !sheet.isConnected) dress(); place(); } finally { watch(); } }
   function dress() {
     if (!sheet?.isConnected) { sheet = document.getElementById('onba-html-edits') || document.createElement('style'); sheet.id = 'onba-html-edits'; (document.head || document.documentElement).append(sheet); }
-    const css = rules(state.edits); if (sheet.textContent !== css) sheet.textContent = css;
+    // 보안 문구(CSP)가 적힌 발표는 그 발표의 nonce 가 있어야 스타일을 받아들인다.
+    const css = rules(state.edits), pass = (document.querySelector('style[nonce]') || document.querySelector('[nonce]'))?.nonce; if (pass) sheet.nonce = pass; if (sheet.textContent !== css) sheet.textContent = css;
   }
   /** 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 것이 모두 떨어진다. 새 문서에 다시 건다. */
   function renew() {

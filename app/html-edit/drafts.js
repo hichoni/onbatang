@@ -1,6 +1,6 @@
 // 고치던 것을 이 기기(브라우저의 IndexedDB '<저장소 이름>-html-edit')에 임시로 적어 두고 되살린다. 서버로는 보내지 않는다.
 //   files    칸: 처음 연 HTML. 열쇠는 그 글의 SHA-256
-//   pictures 칸: 고치면서 넣은 큰 그림의 자료. 열쇠는 그 자료의 SHA-256. 있는 것은 다시 쓰지 않는다.
+//   pictures 칸: 고치면서 넣은 큰 그림의 자료. 열쇠는 그 자료의 SHA-256(창이 닫히는 때에 적으면 임의의 이름). 있는 것은 다시 쓰지 않는다.
 //   jobs     칸: 고치던 것 { name, updated, count, edits }. 열쇠는 파일과 같다. 큰 그림이 있던 자리에는 그림의 열쇠(picture)를 적는다.
 // 치는 중인 글은 담지 않는다. 치기를 마쳐야 고친 목록에 들어온다.
 import { storageName } from '../store.js';
@@ -8,27 +8,29 @@ import { storageName } from '../store.js';
 const STORES = ['files', 'pictures', 'jobs'], BIG = 200000, KEEP = 5, DAYS = 14, DAY = 24 * 60 * 60 * 1000, WAIT = 600;
 const TROUBLE = '임시 저장 안 됨';
 
+const nameOf = (space) => `${space}-html-edit`;
+const connect = (name) => new Promise((resolve, reject) => {
+  const q = indexedDB.open(name, 1);
+  q.onupgradeneeded = () => { for (const s of STORES) q.result.createObjectStore(s); };
+  q.onsuccess = () => resolve(q.result);
+  q.onerror = () => reject(q.error);
+  q.onblocked = () => reject(new Error('blocked'));
+});
 let dbJob = null, dbName = '';
 function open() {
-  const name = `${storageName()}-html-edit`;
+  const name = nameOf(storageName());
   if (dbJob && dbName === name) return dbJob;
   dbName = name;
-  return (dbJob = new Promise((resolve, reject) => {
-    const q = indexedDB.open(name, 1);
-    q.onupgradeneeded = () => { for (const s of STORES) q.result.createObjectStore(s); };
-    q.onsuccess = () => resolve(q.result);
-    q.onerror = () => reject(q.error);
-    q.onblocked = () => reject(new Error('blocked'));
-  }).catch((error) => { dbJob = null; throw error; }));
+  return (dbJob = connect(name).catch((error) => { dbJob = null; throw error; }));
 }
 // 세 칸을 한 거래로 다룬다. hurry: 할 일을 다 건 뒤 바로 마친다(창이 사라져도 이미 마친 쓰기는 남는다).
-async function run(mode, work, hurry = false) {
-  const db = await open();
+async function run(mode, work, hurry = false, at = open()) {
+  const db = await at;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORES, mode);
     let q;
     tx.oncomplete = () => resolve(q?.result);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = (e) => reject(tx.error || e.target.error);
     tx.onabort = () => reject(tx.error || new Error('aborted'));
     try { q = work(Object.fromEntries(STORES.map((s) => [s, tx.objectStore(s)]))); } catch (error) { try { tx.abort(); } catch { /* 이미 끝남 */ } reject(error); return; }
     if (hurry) tx.commit?.();
@@ -37,7 +39,7 @@ async function run(mode, work, hurry = false) {
 const sum = async (blob) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** 14일이 지난 것, 최근 다섯 개를 넘는 것, gone(열쇠)이 참인 것을 지우고, 어디에도 쓰이지 않는 파일과 그림도 함께 지운다. 남은 것을 최근 차례로 돌려준다. */
-async function sweep(gone = () => false) {
+async function sweep(gone = () => false, at = open()) {
   let kept = [];
   await run('readwrite', ({ files, pictures, jobs }) => {
     const keys = jobs.getAllKeys(), all = jobs.getAll(), now = Date.now();
@@ -46,7 +48,7 @@ async function sweep(gone = () => false) {
       const used = new Set(kept.flatMap((job) => [job.key, ...job.edits.map((e) => e.picture)]));
       for (const store of [files, pictures, jobs]) { const names = store.getAllKeys(); names.onsuccess = () => { for (const name of names.result) if (!used.has(name)) store.delete(name); }; }
     };
-  });
+  }, false, at);
   return kept;
 }
 
@@ -63,6 +65,23 @@ export async function listDrafts() {
   } catch (error) { console.warn(error); return []; }
 }
 export const clearDrafts = () => run('readwrite', (stores) => { for (const store of Object.values(stores)) store.clear(); });
+/**
+ * 고치던 것을 다른 저장소 이름으로 옮기고 옮긴 개수를 돌려준다(로그인하기 전에 고치던 것을 그 계정의 저장소로).
+ * 새 저장소에 적힌 것만 앞 저장소에서 지운다. 자리가 모자라면 오류를 던지고, 못 옮긴 것은 앞 저장소에 남는다. 같은 파일이 양쪽에 있으면 나중에 고친 것을 둔다.
+ */
+export async function moveDrafts(from, to) {
+  const spaces = await indexedDB.databases?.(); if (from === to || (spaces && !spaces.some((d) => d.name === nameOf(from)))) return 0;      // 없는 저장소를 만들지 않는다
+  const [old, next] = await Promise.all([connect(nameOf(from)), connect(nameOf(to))]); let count = 0;
+  try {
+    for (const { key, ...job } of (await sweep(undefined, old)).reverse()) {
+      const pictures = new Map(), names = job.edits.map((e) => e.picture).filter(Boolean); let file;
+      await run('readonly', (stores) => { stores.files.get(key).onsuccess = (e) => { file = e.target.result; }; for (const id of names) stores.pictures.get(id).onsuccess = (e) => pictures.set(id, e.target.result); }, false, old);
+      await run('readwrite', (stores) => { stores.jobs.get(key).onsuccess = (e) => { if (e.target.result?.updated >= job.updated) return; stores.files.put(file, key); for (const [id, src] of pictures) stores.pictures.put(src, id); stores.jobs.put(job, key); }; }, false, next);
+      await sweep((k) => k === key, old); count++;
+    }
+  } finally { old.close(); next.close(); }
+  return count;
+}
 
 /** 파일 하나의 임시 저장. 연 뒤에 저장소 이름이 바뀌면(계정이 바뀜) 더 적지도 지우지도 않는다. */
 export async function openDraft(html, name) {
@@ -79,12 +98,14 @@ export async function openDraft(html, name) {
         return { ...job, edits: job.edits.map(({ picture, ...e }) => (picture ? { ...e, src: pictures.get(picture) } : e)) };
       } catch (error) { console.warn(error); return null; }
     },
+    /** 아직 재지 않은 큰 그림이 있는지 */
+    fresh: (edits) => edits.some((e) => e.src?.length > BIG && !sums.has(e.src)),
     /** 고친 목록을 적는다. hurry: 창이 숨겨지거나 닫히는 때 */
     async write(edits, hurry = false) {
       const mine = ++turn, big = new Map(), light = [];
       for (const e of edits) {
         if (!(e.src?.length > BIG)) { light.push(e); continue; }
-        if (!sums.has(e.src)) sums.set(e.src, await sum(new Blob([e.src])));
+        if (!sums.has(e.src)) sums.set(e.src, hurry ? crypto.randomUUID() : await sum(new Blob([e.src])));      // 창이 닫히는 때에는 재는 것을 기다릴 수 없다
         const { src, ...rest } = e, picture = sums.get(src);
         big.set(picture, src); light.push({ ...rest, picture });
       }
@@ -106,21 +127,22 @@ export async function openDraft(html, name) {
 
 /**
  * 고치는 화면(room, openHtmlEdit 이 돌려준 것)에서 고칠 때마다 0.6초 모아서 적고, 온바탕에 저장하면 지운다.
+ * 큰 그림을 넣으면 모으지 않고 바로 적는다. 창이 닫히는 때에 적기 시작하면 다 넘기지 못할 수 있다.
  * 돌려주는 함수를 부르면 남은 것을 마저 적고 그만둔다.
  */
 export function followDraft(draft, room) {
-  let timer = 0, waiting = false, trouble = false, safe = room.first;      // safe: 잃을 것이 없는 목록(파일을 처음 연 모습, 저장한 모습)
+  let timer = 0, waiting = false, writing = 0, trouble = false, safe = room.first;      // safe: 잃을 것이 없는 목록(파일을 처음 연 모습, 저장한 모습)
   room.spare(true);
   async function write(hurry = false) {
-    if (!waiting) return; waiting = false; clearTimeout(timer);
-    const edits = room.edits();
+    if (!waiting && !(hurry && writing)) return; waiting = false; clearTimeout(timer);      // 적는 중에 창이 닫히면 기다리지 않고 다시 적는다
+    const edits = room.edits(); writing++;
     try {
       if (!edits.length || edits === safe) await draft.drop(); else await draft.write(edits, hurry);
       if (trouble) { trouble = false; room.say(''); room.spare(true); }
-    } catch (error) { console.warn(error); trouble = true; room.say(TROUBLE); room.spare(false); }
+    } catch (error) { console.warn(error); trouble = true; room.say(TROUBLE); room.spare(false); } finally { writing--; }
   }
   const hidden = () => { if (document.visibilityState === 'hidden') void write(true); };
-  room.onChange(() => { waiting = true; clearTimeout(timer); timer = setTimeout(() => void write(), WAIT); if (trouble) room.say(TROUBLE); });
+  room.onChange(() => { waiting = true; clearTimeout(timer); timer = setTimeout(() => void write(), draft.fresh(room.edits()) ? 0 : WAIT); if (trouble) room.say(TROUBLE); });
   room.onSaved((edits) => { safe = edits; waiting = true; void write(); });
   document.addEventListener('visibilitychange', hidden);
   return () => { document.removeEventListener('visibilitychange', hidden); void write(true); };
