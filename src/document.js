@@ -199,3 +199,6 @@ export function validateReferences(record) {
   check(record, 'document');
   record.slides.forEach((p, i) => { check(p, `slides.${i}`); p.items.forEach((e, j) => check(e, `slides.${i}.items.${j}`)); });
 }
+
+/** 학교 로고로 넣은 그림의 설명. 이 설명으로 로고를 알아본다(app/school-logo.js). */
+export const LOGO_ALT = '우리 학교 로고';

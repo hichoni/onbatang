@@ -292,3 +292,20 @@ test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다
   assert.equal('colors' in chart(), false);
   host.close();
 });
+
+test('a change to more than 2,000 pieces at once reaches everyone whole', async (t) => {
+  const b = bus(), big = { ratio: '16:9', slides: Array.from({ length: 60 }, (_, s) => ({ id: `s${s}`, bg: '#fff', items: Array.from({ length: 38 }, (_, i) => text(`i${s}x${i}`)) })) };
+  const hostDoc = fakeDoc(big), doc = fakeDoc();
+  const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001', rate: 4000 }), me: { id: 'host00000001', name: '선생님' }, doc: hostDoc, ...fast, beat: 1500 });
+  const guest = createCoSession({ role: 'guest', wire: createWire(b.join(), { me: 'guest0000001', rate: 4000 }), me: { id: 'guest0000001', name: '친구' }, doc, ...fast, beat: 1500 });
+  t.after(() => { host.close(); guest.close(); });
+  await until(() => guest.live(), 20000);
+  const count = (d, color) => d.state.slides.reduce((n, s) => n + s.items.filter((it) => it.color === color).length, 0);
+  for (const s of doc.state.slides) for (const it of s.items) it.color = '#123456';
+  guest.changed();
+  await until(() => count(hostDoc, '#123456') === 60 * 38, 20000);
+  for (const s of hostDoc.state.slides) for (const it of s.items) it.color = '#654321';
+  host.changed();
+  await until(() => count(doc, '#654321') === 60 * 38, 20000);
+  assert.equal(stateHash(doc.state), stateHash(hostDoc.state));
+});

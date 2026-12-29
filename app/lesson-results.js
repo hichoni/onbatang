@@ -1,7 +1,7 @@
 // Data-only return envelope. Never load or execute HTML/app code from a result file.
 import {isId,isObject,newId} from '../src/document.js';
 import {cleanActivity} from '../src/activity.js';
-import {isDesignId,migrateRecord,MAX_SLIDES,aspectOf} from './designs.js';
+import {isDesignId,migrateRecord,MAX_SLIDES,aspectOf,recordWeight} from './designs.js';
 const bad=message=>{throw Error(message);};
 const canonical=v=>JSON.stringify(v,(_,x)=>isObject(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 export const resultDigest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(value)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -65,7 +65,7 @@ export async function planReturnedResults(raw,{target,records,pageOrder,selected
   for(const record of [owner,...next.filter(d=>d.id!==owner.id)]){
    if(record.slides.length>=MAX_SLIDES||Math.abs(aspectOf(record)-aspectOf(owner))>.000001)continue;
    const candidate=migrateRecord({...record,slides:[...record.slides,page]});
-   if(new TextEncoder().encode(JSON.stringify(candidate)).length<=500000){destination=record;break;}
+   if(recordWeight(candidate)<=500000){destination=record;break;}
   }
   if(!destination)bad('자료에 결과를 둘 공간이 부족해요. 선택한 결과를 줄여주세요. 아무 결과도 저장하지 않았어요.');
   destination.slides.push(page);let at=order.indexOf(source.id)+1;

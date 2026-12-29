@@ -151,7 +151,8 @@ export function applyOps(state, ops) {
 }
 
 /** 받은 ops 를 믿을 수 있는 모양만 남긴다(모르는 것 · 이상한 이름표는 버린다). 내용은 끼워 넣은 뒤 그림 쪽에서 다시 정리한다. */
-export function cleanOps(raw, { max = 2000 } = {}) {
+const MAX_OPS = 2000;
+export function cleanOps(raw, { max = MAX_OPS } = {}) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   const keys = (v) => (Array.isArray(v) ? v.filter((k) => typeof k === 'string' && k.length <= 40).slice(0, 80) : undefined);
@@ -323,11 +324,15 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     const ops = diffState(base, state);
     setBase(state);
     if (!ops.length) return;
-    if (host) { seq++; wire.send({ k: 'commit', seq, by: me.id, ops }); return; }
-    n++;
-    if (!pending.size) pendingSince = now();
-    for (const op of ops) for (const p of placesOf(op)) pending.set(p, n);
-    wire.send({ k: 'op', n, name: me.name, ops });
+    // 받는 쪽은 한 묶음에서 MAX_OPS 개까지만 읽는다. 모든 장의 모양을 바꾸면 그보다 많아지므로 나누어 보낸다.
+    for (let at = 0; at < ops.length; at += MAX_OPS) {
+      const part = ops.slice(at, at + MAX_OPS);
+      if (host) { seq++; wire.send({ k: 'commit', seq, by: me.id, ops: part }); continue; }
+      n++;
+      if (!pending.size) pendingSince = now();
+      for (const op of part) for (const p of placesOf(op)) pending.set(p, n);
+      wire.send({ k: 'op', n, name: me.name, ops: part });
+    }
   }
   function changed() {
     if (ended || phase !== 'live') return;

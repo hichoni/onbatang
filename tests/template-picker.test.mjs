@@ -8,7 +8,8 @@ const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
 
 test('every template has a kind named like the home tabs, and the kinds come in one run each', () => {
   const app = read('../app/app.js');
-  const tabs = [...app.match(/const STARTS = \[(.+)\];/)[1].matchAll(/\['[a-z]+', '([^']+)'\]/g)].map((m) => m[1]);
+  // '내 틀'은 이 기기에 저장한 것이라 틀 목록에는 없다
+  const tabs = [...app.match(/const STARTS = \[(.+)\];/)[1].matchAll(/\['[a-z]+', '([^']+)'\]/g)].map((m) => m[1]).filter((name) => name !== '내 틀');
   const kinds = [...new Set(SHARED_LAYOUTS.map((l) => l.kind))];
   // 단순한 짜임은 첫 화면에 놓지 않고 꾸미는 화면의 틀 목록 맨 뒤에만 둔다
   assert.equal(kinds.at(-1), BASIC_GROUP);

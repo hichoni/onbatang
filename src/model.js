@@ -1280,6 +1280,8 @@ export function fillPhotos(photos, items) {
     return cleanItem({ ...rest, x: it.x, y: it.y, w: it.w, h: it.h, rot: it.rot, op: it.op, mask: it.mask }, { keepSpaces: true });
   }) };
 }
+/** 모든 장에 넣은 학교 로고의 그림 설명. 이 글로 로고를 알아본다: 틀을 바꿀 때 사진 자리로 보내지 않고 맨 위에 그대로 둔다. */
+export { LOGO_ALT } from './document.js';
 /** 자리를 얻지 못한 내 사진은 새 틀의 맨 아래에 깔린다. 틀에 가득 깔린 그림이 있으면 그 바로 위에 둔다(그림 뒤에 숨어 버리지 않게). */
 export function underLayout(photos, items) {
   let at = 0;

@@ -16,6 +16,8 @@ export const CHART_PALETTES = Object.freeze({
 });
 export const CHART_PALETTE_NAMES = Object.freeze([['basic', '또렷하게'], ['warm', '따뜻하게'], ['cool', '시원하게'], ['mono', '차분하게']]);
 const TEXT = '#273f3a';
+// 색의 밝기(WCAG 상대 휘도)
+const light = (hex) => { const c = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex); return c ? c.slice(1).map((v) => parseInt(v, 16) / 255).reduce((n, v, i) => n + (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i], 0) : 0; };
 
 const plain = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const value = (v) => {
@@ -209,6 +211,7 @@ function roundBody(c, colors, size) {
     if (c.vals !== false && share >= 0.06) {
       const mid = (angle + end) / 2, r = (hole ? (1 + hole) / 2 : 0.62) * R, label = svg('text', { x: (Math.cos(mid) * r).toFixed(2), y: (Math.sin(mid) * r).toFixed(2), class: 'fc-pie-val' });
       label.textContent = `${Math.round(share * 100)}%`;
+      if (light(color) > 0.475) label.style.fill = TEXT;          // 옅은 조각 위에서는 흰 글이 보이지 않는다(흰색과의 대비가 2 아래)
       pic.append(label);
     }
     angle = end;
