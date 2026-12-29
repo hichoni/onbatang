@@ -1,7 +1,7 @@
 // HTML 고치기에서 여러 개 고르기, 함께 옮기기와 키우기, 정렬, 글쇠(브라우저).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alone, base, drag, leave, opened, options, save, setup} from './html-edit-kit.mjs';
+import {alone, base, drag, leave, opened, options, pick, png, retype, save, setup, start} from './html-edit-kit.mjs';
 
 // 3840x2160 으로 만든 장을 절반으로 줄여 그린 무대. 뒤에는 내용이 든 다른 장이 겹쳐 있다
 const box = (id, x, y, w, h, more = '', inner = '') => `<div id="${id}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;${more}">${inner}</div>`;
@@ -9,7 +9,7 @@ const stage = base(`<div id="stage" style="position:absolute;left:0;top:0;width:
 <section style="position:absolute;inset:0;background:#eef">${box('behind', 3000, 1500, 400, 300, 'background:#99c')}</section>
 <section id="page" style="position:absolute;inset:0;background:#fff">${box('a', 400, 300, 300, 200, 'background:#e55')}${box('b', 1000, 500, 500, 240, 'background:#5a5')}${box('c', 2100, 420, 240, 420, 'background:#55e;transform:rotate(25deg)')}
 ${box('card', 400, 1100, 900, 600, 'background:#fd8', '<h2 id="name" style="margin:60px">모둠 이름</h2><p id="text" style="margin:60px">모둠 설명</p>')}${box('low', 2000, 1200, 600, 400, 'background:#8df')}${box('high', 2300, 1400, 600, 400, 'background:#f8c')}</section></div>`);
-const soon = page => page.waitForTimeout(90);
+const soon = (page, ms = 90) => page.waitForTimeout(ms);
 /** 화면(1920x1080)의 점으로 잰 자리 */
 const spots = (doc, ids) => doc.evaluate(ids => ids.map(id => { const r = document.getElementById(id).getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: r.width, h: r.height}; }), ids);
 const close = (a, b, by = 1, note = '') => assert.ok(Math.abs(a - b) <= by, `${note} ${a} ${b}`);
@@ -106,4 +106,20 @@ test('발표가 다시 그려도 고른 것들이 남고, 4:3 무대는 바탕�
   await page.keyboard.press('Control+d'); await soon(page); assert.match(await page.locator('#toast').textContent(), /100개까지/); assert.equal(await doc.locator('[data-oe^="n"]').count(), 0);
   // 많이 골라도 끄는 동안 화면이 멈추지 않는다
   const spot = await at('.dot'); await page.mouse.move(spot.x + 5, spot.y + 5); await page.mouse.down(); const from = Date.now(); for (let i = 1; i <= 20; i++) await page.mouse.move(spot.x + 5 + i * 3, spot.y + 5); await page.mouse.up(); await soon(page); assert.ok(Date.now() - from < 6000, `${Date.now() - from}ms`); assert.ok((await lefts())[2] > first[2] + 40); await undo(page); assert.deepEqual(await lefts(), first); assert.deepEqual(errors, []);
+});
+
+test('길게 내려가는 쪽에 넣은 글과 그림은 옮기고 넓혀도 좁은 화면에서 너비 안에 머문다', {...options, timeout: 180000}, async t => {
+  const {page, context, errors} = await start(t); await pick(page, 'class-page'); const {doc, at} = await opened(page), NEW = '[data-oe^="n"]'; await soon(page, 500); const size = await doc.evaluate(() => ({width: innerWidth, height: innerHeight}));
+  const box = f => f.locator(NEW).evaluateAll(list => list.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map(Math.round); }));
+  const check = async name => {
+    const want = await box(doc), html = await save(page), one = await alone(context, html); await one.setViewportSize(size); await soon(one, 400); const got = await box(one); got.forEach((v, i) => v.forEach((n, j) => assert.ok(Math.abs(n - want[i][j]) <= 2, `${name}: ${got[i]} / ${want[i]}`)));
+    for (const width of [1024, 768, 390]) { await one.setViewportSize({width, height: 800}); await soon(one, 300); for (const [left, , w] of await box(one)) assert.ok(left >= 0 && left + w <= width, `${name}, 너비 ${width}: ${left}~${left + w}`); assert.ok(await one.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}, 너비 ${width}: 옆으로 밀리지 않는다`); }
+    await one.setViewportSize(page.viewportSize()); await one.close();      // 같은 창의 다른 쪽도 함께 좁아져 있으면 누르기가 닿지 않는다
+  };
+  await page.getByRole('button', {name: '글 넣기'}).click(); await soon(page, 200); const [first] = await box(doc); assert.ok(Math.abs(first[0] + first[2] / 2 - size.width / 2) < 12, `가운데에 놓인다 ${first}`); await check('넣은 그대로');
+  let r = await at(NEW); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [-380 * r.k, 40]); assert.ok(first[0] - (await box(doc))[0][0] > 350); await check('왼쪽으로 옮긴 뒤');
+  r = await at(NEW); await drag(page, [r.x + r.w, r.y + r.h / 2], [200 * r.k, 0]); assert.ok((await box(doc))[0][2] > first[2] + 150); await check('넓힌 뒤');
+  await retype(page, at, NEW, '3월 14일 금요일에는 체험 학습을 가요. 도시락과 물, 편한 신발을 챙겨 주세요.'); await check('길게 적은 뒤');
+  await page.keyboard.press('Escape'); await page.locator('.cv-hx-bar input[type=file]').first().setInputFiles({name: '우리 반.png', mimeType: 'image/png', buffer: await png(page, '#3aa0a8')}); await doc.locator('img' + NEW).waitFor(); await soon(page, 200);
+  r = await at('img' + NEW); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [300 * r.k, 30]); await check('그림을 넣고 오른쪽으로 옮긴 뒤'); assert.deepEqual(errors, []);
 });

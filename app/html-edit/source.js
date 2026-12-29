@@ -72,8 +72,8 @@ const inkOf = (node) => { const box = node.cloneNode(true); box.querySelectorAll
 /** 원본에 적힌 글이 고칠 때 보던 글과 같은지. 다르면 스크립트가 글을 채우는 요소라 원본에 적지 않고 목록으로만 입힌다. */
 const written = (node, e) => !!node && (!e.sig || inkOf(node) === e.sig.slice(e.sig.indexOf('|') + 1));
 const ID = /^(root|all-(?:play|notes|fonts)|\d+|[gn][\w-]+)$/, WHOLE = /^(root|all-.+)$/, REFUSED = /^(script|object|embed|link|meta|base|style)$/i;
-const words = (v) => typeof v === 'string';
-const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
+const words = (v) => typeof v === 'string', TAG = /^[a-z][\w.\u3001-\ud7ff-]*(:[a-z_][\w.-]*)?$/i;
+const route = (p) => (p && typeof p === 'object' && words(p.from) && /^(\d+|n[\w-]+)?$/.test(p.from) && Array.isArray(p.steps) && p.steps.every((s) => Array.isArray(s) && words(s[0]) && TAG.test(s[0]) && Number.isInteger(s[1])) ? { from: p.from, steps: p.steps.map(([a, b]) => [a, b]) } : null);
 const pairs = (o, name) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => name.test(k) && words(v)));
 /** 발표 전체에 하나씩 두는 것: 장 차례와 숨기기(all-play), 발표 메모(all-notes), 글꼴 바꾸기(all-fonts) */
 const TOTAL = (n) => Number.isInteger(n) && n >= 1 && n <= 500;
