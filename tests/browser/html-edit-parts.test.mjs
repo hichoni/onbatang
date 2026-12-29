@@ -96,7 +96,7 @@ test('고치던 목록을 받아 이어 열고, 바뀔 때와 저장한 때를 �
   await page.getByRole('button', {name: '실행 취소'}).click(); await soon(page); assert.equal(await doc.locator('#title').textContent(), '처음 제목'); assert.equal(await page.locator('.cv-hx-list li').count(), 0); await page.getByRole('button', {name: '다시 실행'}).click(); await soon(page);
   await press('#box'); const r = await at('#box'); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [40, 0]); await page.getByRole('button', {name: 'HTML 내려받기'}).click(); await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => seen), [0, 2, 2], '내려받기는 저장으로 치지 않는다');
-  assert.equal(await state.isVisible(), false); await page.evaluate(() => room.say('고치는 중')); assert.equal(await state.innerText(), '고치는 중');
+  assert.equal(await state.innerText(), '고치는 중'); await page.evaluate(() => room.say('밖에서 알린 말')); assert.deepEqual(await state.locator('span').allTextContents(), ['고치는 중', '밖에서 알린 말'], '저장한 형편을 지우지 않는다');
   await press('#box'); await page.keyboard.press('ArrowRight'); await soon(page); await page.getByRole('button', {name: '저장', exact: true}).click(); await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(() => seen), [0, 2, 2, 2, '저장 2']); assert.match(await page.evaluate(() => window.made), /@font-face\{font-family:"Onbatang HTML jua"/); await leave(page); assert.deepEqual(errors, []);
 });
 

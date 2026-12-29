@@ -23,7 +23,7 @@ export function el(tag, attrs = {}, ...children) {
 let toastTimer = 0;
 export function toast(message, ms = 2500) {
   let box = document.getElementById('toast');
-  if (!box) { box = el('div', { id: 'toast', class: 'toast' }); document.body.append(box); }
+  if (!box) { box = el('div', { id: 'toast', class: 'toast', role: 'status' }); document.body.append(box); }
   box.textContent = message;
   box.classList.add('show');
   clearTimeout(toastTimer);

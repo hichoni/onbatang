@@ -82,12 +82,18 @@ export function installEdits(first) {
   let log = [];
   const write = (t, data) => { const old = t.data; if (old === data) return; t.data = data; log.push(() => { if (t.data === data) t.data = old; }); };
   const vacate = (n) => { if (n.nodeType === 3) write(n, ''); else if (n.nodeType === 1 && !n.hasAttribute(OFF)) { n.setAttribute(OFF, ''); log.push(() => n.removeAttribute(OFF)); } };
-  /** 짜임이 같은 곳은 글자만 바꾸고, 남는 조각은 지우지 않고 비우거나 숨긴다. */
+  const real = (n) => n.nodeType === 1 || n.nodeType === 3, kin = (h, w) => h.nodeType === w.nodeType && h.localName === w.localName;
+  const numbers = (n) => [ATTR, AWAY].map((a) => n.getAttribute?.(a)).filter(Boolean), twin = (h, w) => numbers(w).some((id) => numbers(h).includes(id)), like = (...names) => (h, w) => names.every((a) => (h.getAttribute?.(a) || '') === (w.getAttribute?.(a) || ''));
+  /** 새 글의 조각(w)마다 지금 있는 조각에서 짝을 찾는 차례: 번호, class 와 style, class, 태그. 앞의 것이 지워졌을 때 뒤의 것이 그 자리에 들어가 색이 바뀌지 않게 한다. */
+  const WAYS = [twin, like('class', 'style'), like('class'), () => true];
+  /** 짜임이 같은 곳은 글자만 바꾸고, 남는 조각은 지우지 않고 비우거나 숨긴다. 속성은 발표가 스스로 바꾸는 것이라 건드리지 않는다. */
   function morph(node, want) {
-    const have = [...node.childNodes]; let at = 0;
-    for (const w of want.childNodes) {
-      if (w.nodeType !== 1 && w.nodeType !== 3) continue;
-      const j = have.findIndex((h, i) => i >= at && h.nodeType === w.nodeType && (w.nodeType === 3 || h.localName === w.localName));
+    const have = [...node.childNodes], wants = [...want.childNodes].filter(real), now = have.filter(real); let at = 0;
+    const even = now.length === wants.length && now.every((h, i) => kin(h, wants[i]) && (twin(h, wants[i]) || !numbers(h).length || !numbers(wants[i]).length));      // 지워진 것이 없으면 차례대로 짝짓는다
+    for (const [i, w] of wants.entries()) {
+      // 뒤에 올 것에 더 잘 맞는 조각은 차지하거나 건너뛰지 않는다. 그럴 때는 짝이 없는 것으로 보고 그 앞에 새로 넣는다.
+      const taken = (h, way) => !even && wants.slice(i + 1).some((v) => kin(h, v) && WAYS.slice(0, way).some((ok) => ok(h, v)));
+      let j = -1; for (let way = even || w.nodeType === 3 ? 3 : 0; j < 0 && way < 4; way++) for (let n = at; j < 0 && n < have.length && !taken(have[n], way); n++) if (kin(have[n], w) && WAYS[way](have[n], w)) j = n;
       if (j < 0) { const n = document.importNode(w, true); node.insertBefore(n, have[at] || null); log.push(() => n.remove()); continue; }
       while (at < j) vacate(have[at++]);
       const h = have[at++];
@@ -160,7 +166,7 @@ export function installEdits(first) {
 
   // ---------- 입히기 ----------
   function made(edit, home) {
-    const node = home.namespaceURI === NS && home.localName !== 'foreignObject' ? document.createElementNS(NS, edit.add.tag) : document.createElement(edit.add.tag);
+    const node = (home.namespaceURI === NS && home.localName !== 'foreignObject') || edit.add.tag === 'svg' ? document.createElementNS(NS, edit.add.tag) : document.createElement(edit.add.tag);
     for (const [name, value] of Object.entries(edit.add.attrs || {})) if (!/^on|^srcdoc$/i.test(name) && !/^\s*javascript:/i.test(value)) node.setAttribute(name, value);
     node.setAttribute(ATTR, edit.id);
     return node;

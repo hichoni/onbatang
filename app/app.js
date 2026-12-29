@@ -1561,11 +1561,16 @@ async function openHtmlFreeEditor(O) {
   O.htmlEditing = true; O.htmlWorkspace.pause();
   const done = () => { O.htmlEditing = false; syncHtmlWorkspace(O); };
   try {
-    openHtmlEdit({ html: source, filename: design.web.filename, onClose: done, save: html => {
+    openHtmlEdit({ html: source, filename: design.web.filename, onClose: done, save: async html => {
       const current = O.editor.getDesign();
       if (O.closed || O.leaving || O.recoveryRequired || current.id !== design.id || current.web?.html !== source) throw Error('자료가 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
       if (O.editor.replaceHtml(html)) source = O.editor.getDesign().web.html;
-      return true;
+      // 이 기기에(계정이 있으면 계정에도) 다 적힐 때까지 기다린다. 자료에 넣기만 하고 저장했다고 하지 않는다.
+      try { await persistEditorAction(O); return true; } catch (error) {
+        console.warn(error);
+        if (error?.message === 'EDITOR_SYNC_FAILED') return '이 기기에는 저장했어요. 계정에는 아직 올리지 못했으니 인터넷 연결을 확인해 주세요.';
+        throw Error(error?.message === 'EDITOR_BUSY' ? '자료가 닫혀서 저장하지 못했어요. HTML로 내려받은 뒤 다시 열어 주세요.' : '이 기기에 저장하지 못했어요. 자리가 모자랄 수 있으니 HTML로 내려받아 두세요.');
+      }
     } });
   } catch (error) { console.warn(error); done(); toast('HTML 고치기를 열지 못했어요. 다시 시도해 주세요.'); }
 }
