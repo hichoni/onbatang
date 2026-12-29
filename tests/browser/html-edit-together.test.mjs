@@ -1,7 +1,7 @@
 // HTML 고치기의 여러 기능을 섞어 쓸 때(브라우저): 여러 개 고르기와 장 목록, 낱말과 숨기기, 되살리기와 저장, 실행 취소의 차례, 칸의 자리.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alone, base, drag, leave, opened, options, pick, retype, save, setup, start, stored} from './html-edit-kit.mjs';
+import {alone, base, drag, leave, nothing, opened, options, pick, retype, save, setup, start, stored} from './html-edit-kit.mjs';
 
 const names = ['가', '나', '다', '라', '마', '바'], T = names.map(n => `${n} 장 새솔 이야기`);
 const six = base(`<style>.scene{position:absolute;inset:0;display:none;background:#fff}.scene.on{display:block}.scene h2{position:absolute;left:200px;top:150px;font-size:90px}.scene p{position:absolute;left:200px;top:400px;font-size:50px}.scene i{position:absolute;left:1200px;top:300px;width:300px;height:200px;background:#5a5}</style>
@@ -93,6 +93,35 @@ test('스크립트가 글자마다 쪼갠 글을 이어서 고쳐도 빈칸이 �
   const seen = [await text(doc, '#a')]; for (const [from, to] of [['새솔', '푸른'], ['봄길 이야기들', '봄'], ['푸른 봄', '새로운 글 하나'], ['글', '말']]) { await change(page, from, to); seen.push(await text(doc, '#a')); }
   assert.deepEqual(seen, ['새솔 봄길 이야기들', '푸른 봄길 이야기들', '푸른 봄', '새로운 글 하나', '새로운 말 하나']);
   for (const want of [...seen.slice(0, -1).reverse(), '새솔 봄길 이야기']) { await button(page, '실행 취소').click(); await soon(page); assert.equal(await text(doc, '#a'), want); } assert.deepEqual(errors, []);
+});
+
+// 장에 바로 적힌 글(#s)과 그 장에 따로 넣은 글을 나누어 읽는다. [장의 글, 넣은 글들, 넣은 글의 크기]
+const apart = root => { const s = root.querySelector('#s'), own = s.cloneNode(true), list = [...s.querySelectorAll('[data-oe^="n"]')].filter(n => !n.getAttribute('data-oe').includes('-')); own.querySelectorAll('[data-oe^="n"],[data-oe-off]').forEach(n => n.remove()); return [own.textContent.replace(/\s+/g, ' ').trim(), list.map(n => n.textContent), list.map(n => (n.isConnected && n.ownerDocument.defaultView ? getComputedStyle(n).fontSize : ''))]; };
+const plain = base('<style>html,body{height:100%;overflow:hidden}section{position:absolute;inset:0;padding:80px;background:#fff}</style><section id="s">안녕하세요 직접 적은 글</section>');
+const NEW = '새 글을 적어 주세요', seenIn = doc => doc.evaluate(`(${apart})(document)`), baked = (page, html) => page.evaluate(`(${apart})(new DOMParser().parseFromString(${JSON.stringify(html)}, 'text/html'))`).then(v => v.slice(0, 2));
+/** 장의 글을 고친다. keys 는 글을 모두 고른 상태에서 누를 것 */
+const slideText = async (page, at, ...keys) => { const r = await at('#s'); await page.mouse.dblclick(r.x + 200 * r.k, r.y + 110 * r.k); await soon(page, 60); for (const k of keys) if (k.startsWith('+')) await page.keyboard.press(k.slice(1)); else await page.keyboard.type(k); await page.keyboard.press('Escape'); await soon(page); await page.keyboard.press('Escape'); await soon(page); };
+
+test('장에 바로 적힌 글과 그 장에 넣은 글은 서로 건드리지 않는다', options, async t => {
+  const {page, context, doc, at, press, errors} = await setup(t, plain); await soon(page, 300);
+  const same = async (want, name) => { assert.deepEqual((await seenIn(doc)).slice(0, 2), want, `${name}: 고치는 화면`); const html = await save(page), one = await alone(context, html), look = await seenIn(one.mainFrame()); assert.deepEqual(look.slice(0, 2), want, `${name}: 저장본`); assert.ok(look[2].every(v => v === '48px'), `${name}: 넣은 글의 크기`); await one.close(); assert.deepEqual(await baked(page, html), want, `${name}: 파일에 적힌 글`); return html; };
+  await slideText(page, at, '여러분 안녕'); await button(page, '글 넣기').click(); await soon(page, 200); await same(['여러분 안녕', [NEW]], '고친 뒤 넣기');
+  await slideText(page, at, '+Control+Home', '1반 '); await same(['1반 여러분 안녕', [NEW]], '넣은 뒤 이어서 고치기');
+  await slideText(page, at, '모두 새로 적은 글'); await same(['모두 새로 적은 글', [NEW]], '모두 지우고 다시 적기');
+  await retype(page, at, '#s [data-oe^="n"]', '넣은 글도 고침'); const html = await same(['모두 새로 적은 글', ['넣은 글도 고침']], '넣은 글을 고치기');
+  await nothing(page); await page.locator('.cv-hx-list li').filter({hasText: '글: 모두'}).getByRole('button', {name: '되돌리기'}).click(); await soon(page); await same(['안녕하세요 직접 적은 글', ['넣은 글도 고침']], '장의 글만 되돌리기'); await button(page, '실행 취소').click(); await soon(page);
+  await press('#s [data-oe^="n"]'); await button(page, '지우기').click(); await soon(page); await same(['모두 새로 적은 글', []], '넣은 글을 지우기'); await nothing(page); assert.deepEqual(await listed(page), ['글: 모두 새로 적은 글']);
+  // 저장한 파일을 다시 열어 이어서 고친다
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); const two = await opened(page); await soon(page, 300);
+  assert.deepEqual((await seenIn(two.doc)).slice(0, 2), ['모두 새로 적은 글', ['넣은 글도 고침']]); await slideText(page, two.at, '+Control+Home', '앞에 '); assert.deepEqual((await seenIn(two.doc)).slice(0, 2), ['앞에 모두 새로 적은 글', ['넣은 글도 고침']]);
+  await nothing(page); await page.locator('.cv-hx-list li').filter({hasText: '글: 앞에'}).getByRole('button', {name: '되돌리기'}).click(); await soon(page); assert.deepEqual((await seenIn(two.doc)).slice(0, 2), ['안녕하세요 직접 적은 글', ['넣은 글도 고침']]); assert.deepEqual(errors, []);
+});
+
+test('글을 먼저 넣고 장의 글을 고치거나 낱말을 바꾸어도 넣은 글이 남는다', options, async t => {
+  const {page, context, doc, at, errors} = await setup(t, plain); await soon(page, 300); await button(page, '글 넣기').click(); await soon(page, 200); await page.keyboard.press('Escape'); await soon(page);
+  const same = async (want, name) => { assert.deepEqual((await seenIn(doc)).slice(0, 2), want, `${name}: 고치는 화면`); const html = await save(page), one = await alone(context, html); assert.deepEqual((await seenIn(one.mainFrame())).slice(0, 2), want, `${name}: 저장본`); await one.close(); assert.deepEqual(await baked(page, html), want, `${name}: 파일에 적힌 글`); };
+  await slideText(page, at, '우리 글 모음'); await same(['우리 글 모음', [NEW]], '넣은 뒤 고치기');
+  await change(page, '글', '말'); await same(['우리 말 모음', ['새 말을 적어 주세요']], '낱말 바꾸기'); assert.deepEqual(errors, []);
 });
 
 test('위 막대는 한 줄이고, 알림은 오른쪽 칸과 장 목록을 가리지 않는다', options, async t => {

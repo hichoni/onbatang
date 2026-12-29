@@ -25,13 +25,15 @@ function utf8(out) {
   if (charsets(out).length && !foreign(out)) return out;
   charsets(out).forEach((m) => m.remove()); const meta = out.createElement('meta'); meta.setAttribute('charset', 'utf-8'); out.head.prepend(meta); return out;
 }
+/** 원본의 칸에 따로 넣은 것. 안쪽 번호(n…-1)는 넣은 것의 일부다. */
+const aparts = (root) => [...root.querySelectorAll(`[${ATTR}]`)].filter((n) => /^n[^-]+$/.test(n.getAttribute(ATTR)));
 const risky = (name, value) => /^on|^srcdoc$/i.test(name) || /^\s*javascript:/i.test(value);
 const bare = (n) => { const c = n.cloneNode(true); for (const v of [c, ...c.querySelectorAll('*')]) for (const a of [...v.attributes]) if (a.name.startsWith(ATTR)) v.removeAttribute(a.name); return c.outerHTML; };
 /** 원본에 글자까지 똑같은 코드가 있는지: 태그째(script, iframe 등), 또는 속성 하나(onclick 등) */
 const native = (doc, n, a) => [...doc.getElementsByTagName(n.localName)].some((v) => (a ? v.getAttribute(a.name) === a.value : bare(v) === bare(n)));
 /** 고친 글에서 돌아가는 코드를 뺀다(글을 고치는 칸으로 들어온 것은 글과 글자 꾸밈뿐이어야 한다). 원본(doc)에 처음부터 있던 코드는 남긴다. tag 는 그 글이 든 요소. */
 function safeHtml(html, doc, kept, tag = '') {
-  const box = doc.createElement('template'); box.innerHTML = String(html);
+  const box = doc.createElement('template'); box.innerHTML = String(html); aparts(box.content).forEach((n) => n.remove());
   // 원본에 있던 요소는 원본의 속성으로 되돌린다. 움직이던 중의 class 와 style 이 저장본에 굳지 않게 한다.
   for (const n of box.content.querySelectorAll(`[${ATTR}]`)) { const id = n.getAttribute(ATTR), was = /^\d+$/.test(id) && nodeAt(doc, id); if (was && was.localName === n.localName) { const first = was.cloneNode(false); first.append(...n.childNodes); n.replaceWith(first); } }
   for (const n of box.content.querySelectorAll('script,iframe,object,embed,link,meta,base,style')) if (!native(doc, n)) n.remove();
@@ -108,7 +110,9 @@ export function openSource(input) {
 
   /** 고친 글과 그림, 원본의 칸에 넣은 것을 HTML 에 바로 적는다. 발표의 스크립트가 처음부터 고친 글로 시작한다. */
   function bake(out, list, kept = keptOf(list)) {
-    for (const e of list) {
+    // 원본의 글을 먼저 적는다. 넣은 것을 먼저 놓으면 그 칸의 글을 적을 때 지워진다.
+    const first = (e) => /^\d+$/.test(e.id);
+    for (const e of [...list.filter(first), ...list.filter((v) => !first(v))]) {
       if (WHOLE.test(e.id) || e.path) continue;
       if (e.add) {
         const home = e.add.path.from && !e.add.path.steps.length ? nodeAt(out, e.add.path.from) : null; if (!home) continue;

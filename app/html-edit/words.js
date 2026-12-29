@@ -16,6 +16,8 @@ const vectorText = (node) => { const rows = linesOf(node); return rows.length > 
 /** 한 줄로 이은 글. 줄바꿈과 칸의 사이는 띄운다. */
 const spoken = (node) => [...node.childNodes].map((c) => (c.nodeType === 3 ? c.data : c.nodeType !== 1 || c.matches(QUIET) ? '' : c.localName === 'br' ? ' ' : INLINE.has(c.localName) ? spoken(c) : ` ${spoken(c)} `)).join('');
 const hasWords = (e) => e.html !== undefined || e.text !== undefined;
+/** 칸 안에 따로 넣은 것들과, 그것을 뺀 그 칸만의 사본 */
+const aparts = (node) => [...node.querySelectorAll(`[${MARK}]`)].filter((n) => /^n[^-]+$/.test(n.getAttribute(MARK))), own = (node) => { const c = node.cloneNode(true); aparts(c).forEach((n) => n.remove()); return c; };
 
 /** 지금까지 고친 모습의 사본. 원본에 바로 적지 않는 것(스크립트가 만든 요소에서 고친 글, 여러 줄 벡터 글)도 목록의 글로 채운다. */
 function copyNow({ inside: { doc, bake, at } }, edits) {
@@ -27,7 +29,7 @@ function copyNow({ inside: { doc, bake, at } }, edits) {
       const tag = e.add?.tag || e.path?.steps.at(-1)?.[0]; if (!tag) continue;
       node = e.svg ? now.createElementNS('http://www.w3.org/2000/svg', tag) : now.createElement(tag); node.setAttribute(MARK, e.id); now.body.append(node);
     }
-    if (e.text === undefined) { const box = now.createElement('template'); box.innerHTML = e.html; if (flat(box.content.textContent) !== flat(node.textContent)) node.innerHTML = e.html; continue; }
+    if (e.text === undefined) { const box = now.createElement('template'); box.innerHTML = e.html; if (flat(own(box.content).textContent) !== flat(own(node).textContent)) { const put = aparts(node); node.innerHTML = e.html; aparts(node).forEach((n) => n.remove()); node.append(...put); } continue; }
     const rows = linesOf(node); if (rows.length < 2) { node.textContent = e.text; continue; }
     const list = e.text.split('\n'); while (rows.length < list.length) { const more = rows.at(-1).cloneNode(false); rows.at(-1).after(more); rows.push(more); }
     rows.forEach((row, i) => { row.textContent = list[i] ?? ''; });
@@ -55,11 +57,10 @@ function lookWords(source, word, edits) {
       else { const wall = INLINE.has(c.localName) ? '' : '\u0002'; line += wall; walk(c); line += wall; }
     }
   })(now.body);
-  // 고칠 곳끼리 안팎이면 바깥 하나로 합친다. 새로 넣은 것은 바깥 칸과 따로 적혀 있어 합치지 않고, 그것을 품은 바깥 칸의 글은 건드리지 않는다.
-  const places = new Map(), fresh = [...now.querySelectorAll(`[${MARK}^="n"]`)].filter((n) => editOf(n)?.add);
+  // 고칠 곳끼리 안팎이면 바깥 하나로 합친다. 새로 넣은 것은 바깥 칸과 따로 적혀 있어 합치지 않는다.
+  const places = new Map();
   for (const [node, v] of found) {
     let top = node; for (let p = node; p && !editOf(top)?.add; p = p.parentElement) if (found.has(p)) top = p;
-    if (fresh.some((n) => n !== top && top.contains(n))) { stuck += v.count; continue; }
     const at = places.get(top) || { texts: [], count: 0 }; at.texts.push(...v.texts); at.count += v.count; places.set(top, at);
   }
   return { places, broken: stuck + Math.max(0, times(line.replace(/\s*\u0001\s*/g, '\u0001'), acrossOf(word)) - whole), code: [...source.inside.doc.scripts].reduce((n, s) => n + times(s.textContent, codeOf(word)), 0) };
@@ -69,7 +70,7 @@ export function findWords(source, word, edits) {
   if (!word.trim()) return { places: [], broken: 0, code: 0 };
   const { places, broken, code } = lookWords(source, word, edits);
   return { broken, code, places: [...places].map(([node, { count }]) => {
-    const text = tidyLine(isVector(node) ? vectorText(node) : spoken(node)), from = Math.max(0, text.search(patternOf(word)) - 10);
+    const text = tidyLine(isVector(node) ? vectorText(node) : spoken(own(node))), from = Math.max(0, text.search(patternOf(word)) - 10);
     return { id: node.getAttribute(MARK), count, words: `${from ? '…' : ''}${text.slice(from, from + 70)}${text.length > from + 70 ? '…' : ''}` };
   }) };
 }
@@ -79,9 +80,9 @@ export function replaceWords(source, word, to, edits, only = null) {
   for (const [node, v] of places) {
     const id = node.getAttribute(MARK); if (only && !only.includes(id)) continue;
     for (const t of v.texts) t.data = t.data.replace(find, () => to);
-    const from = source.inside.at(source.inside.doc, id), old = next.find((e) => e.id === id), more = isVector(node) && old?.html === undefined ? { svg: true, text: vectorText(node) } : { html: node.innerHTML };
+    const from = source.inside.at(source.inside.doc, id), old = next.find((e) => e.id === id), more = isVector(node) && old?.html === undefined ? { svg: true, text: vectorText(node) } : { html: own(node).innerHTML };
     if (more.html?.length > LONG) { skipped.push(id); continue; }
-    const inner = new Set([...node.querySelectorAll(`[${MARK}]`)].map((n) => n.getAttribute(MARK)));      // 안쪽에서 따로 고친 글은 이 글에 함께 들어 있다
+    const inner = new Set([...own(node).querySelectorAll(`[${MARK}]`)].map((n) => n.getAttribute(MARK)));      // 안쪽에서 따로 고친 글은 이 글에 함께 들어 있다
     next = next.map((e) => { if (!inner.has(e.id) || !hasWords(e)) return e; const { html, text, split, orig, ...rest } = e; return rest; }).filter((e) => !inner.has(e.id) || Object.keys(e.css).length || e.src !== undefined);
     const box = from?.cloneNode(true); box?.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove());
     const made = { ...(from ? { sig: `${from.localName}|${flat(box.textContent).slice(0, 60)}` } : {}), css: {}, ...old, id, ...more };

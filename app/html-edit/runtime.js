@@ -320,9 +320,11 @@ function htmlEditRuntime(player, channel, parts = []) {
   // ---------- 화면에서 글 고치기 ----------
   /** 글을 고치기 전의 조각들. 발표의 스크립트가 쥐고 있을 수 있어 고친 뒤에 제자리로 돌려놓는다. */
   function snapshot(node) { const all = []; (function walk(n) { all.push([n, [...n.childNodes], n.nodeType === 3 ? n.data : null]); n.childNodes.forEach(walk); })(node); return () => { for (const [n, kids, data] of all) if (data !== null) { if (n.data !== data) n.data = data; } else if (n.childNodes.length !== kids.length || kids.some((c, i) => n.childNodes[i] !== c)) n.replaceChildren(...kids); }; }
-  /** 저장할 글: 고치느라 붙은 것과 숨긴 조각을 뺀다. */
+  /** 칸 안에 따로 넣은 것들. 글과 모양이 목록에 따로 있으므로 그 칸의 글로 치지 않는다. 안쪽 번호(n…-1)는 넣은 것의 일부다. */
+  const apart = (n) => /^n[^-]+$/.test(n.getAttribute(ATTR) || ''), aparts = (node) => [...node.querySelectorAll(`[${ATTR}]`)].filter(apart);
+  /** 저장할 글: 고치느라 붙은 것과 숨긴 조각, 따로 넣은 것을 뺀다. */
   function clean(node) {
-    const box = node.cloneNode(true); box.querySelectorAll(`[${OFF}]`).forEach((n) => n.remove());
+    const box = node.cloneNode(true); [...box.querySelectorAll(`[${OFF}]`), ...aparts(box)].forEach((n) => n.remove());
     for (const n of box.querySelectorAll('*')) { for (const a of [HOLD, AWAY, 'contenteditable']) n.removeAttribute(a); if (n.getAttribute('style') === '') n.removeAttribute('style'); }
     return box.innerHTML;
   }
@@ -342,7 +344,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     ui.querySelector('.box').classList.add('typing'); post('typing', { on: true });
   }
   /** 이미 글을 고친 바깥 칸이나 새로 넣은 칸 안의 글은 그 칸의 글로 함께 적는다. 둘이 서로 덮지 않게 한다. */
-  function owner(node) { for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) { const id = n.getAttribute(ATTR), e = id && editOf(id); if (e && (e.html !== undefined)) return n; } return null; }
+  function owner(node) { for (let n = node; !apart(n) && (n = n.parentElement) && n !== document.body;) { const id = n.getAttribute(ATTR), e = id && editOf(id); if (e && (e.html !== undefined)) return n; } return null; }
   function finish(cancel = false) {
     if (!typing) return;
     const { node, before, words, back, mode } = typing, changed = !cancel && node.innerHTML !== before && !(typing.split && node.innerText === words); typing = null;
@@ -350,8 +352,8 @@ function htmlEditRuntime(player, channel, parts = []) {
     ui.querySelector('.box').classList.remove('typing'); getSelection().removeAllRanges(); node.blur();
     let note = null;
     if (changed) {
-      const at = owner(node) || node, id = idOf(at), pieces = at === node && split(node), plain = document.createElement('i'); plain.textContent = node.innerText.replace(/\u00a0/g, ' ').trim();
-      note = { id, meta: metaOf(id), html: pieces ? plain.innerHTML.replace(/\n+/g, '<br>') : clean(at), split: pieces, inside: [...at.querySelectorAll(`[${ATTR}]`)].map((n) => n.getAttribute(ATTR)).filter((v) => { const e = editOf(v); return e && (e.html !== undefined || e.text !== undefined); }) };
+      const at = owner(node) || node, id = idOf(at), pieces = at === node && split(node), plain = document.createElement('i'), put = aparts(at); plain.textContent = (put.length ? player.say(node) : node.innerText).replace(/\u00a0/g, ' ').trim();
+      note = { id, meta: metaOf(id), html: pieces ? plain.innerHTML.replace(/\n+/g, '<br>') : clean(at), split: pieces, inside: [...at.querySelectorAll(`[${ATTR}]`)].filter((n) => !put.some((v) => v.contains(n))).map((n) => n.getAttribute(ATTR)).filter((v) => { const e = editOf(v); return e && (e.html !== undefined || e.text !== undefined); }) };
     }
     back(); player.state.hold = null;
     if (note) {
