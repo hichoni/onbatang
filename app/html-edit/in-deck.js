@@ -7,7 +7,22 @@ export function htmlEditDeck(kit) {
   const { player, post, step } = kit;
   let family = null, aimed = null, last = '', count = 0, trip = 0, seat = 0;
   const line = (text) => (text || '').replace(/\s+/g, ' ').trim();
-  const nameOf = (n) => { const head = n.querySelector('h1,h2,h3,h4,h5,h6'); return (line(n.dataset.title) || line(n.getAttribute('aria-label')) || line(head && player.say(head)) || line(player.say(n)).slice(0, 40)).slice(0, 160); };
+  const HEAD = 'h1,h2,h3,h4,h5,h6';
+  /** 글을 고친 요소마다 [요소, 고치기 전의 글(빈칸을 뺀 것), 고친 글이 든 칸]. 다른 장에 가 있으면 발표의 글은 원래대로 돌아가 있으므로 고친 목록에서 읽는다. */
+  const retold = () => player.state.edits.filter((e) => (e.html ?? e.text) !== undefined && e.sig).map((e) => {
+    const box = new DOMParser().parseFromString(e.html ?? '', 'text/html').body; if (e.html === undefined) box.textContent = e.text;
+    return [player.nodeOf(e.id), e.sig.slice(e.sig.indexOf('|') + 1), box];
+  });
+  /** 장의 이름: 발표가 적어 둔 이름(given), 제목, 앞부분 글의 차례로 쓴다. 그 이름의 글을 고쳤으면 고친 글로 바꾼다. */
+  function nameOf(n, news, given = '') {
+    const head = n.querySelector(HEAD); let name = given || line(n.dataset.title) || line(n.getAttribute('aria-label')) || line(head && player.say(head, true)) || line(player.say(n, true)).slice(0, 40);
+    for (const [at, was, box] of news) {
+      if (!at || !n.contains(at)) continue;
+      const now = line(player.say(box)), next = was.length < (head?.contains(at) ? 1 : 2) ? name : name.replace(new RegExp([...was].map((c) => (/[\p{L}\d]/u.test(c) ? c : `\\${c}`)).join('\\s*')), () => now);
+      name = next !== name ? next : at === head ? now : head && at.contains(head) ? line(player.say(box.querySelector(HEAD) || box)) : name;
+    }
+    return name.slice(0, 160);
+  }
   const laid = (n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   /** 화면을 얼마나 채우고 보이는지(0 부터 1) */
   function shown(n) {
@@ -36,8 +51,8 @@ export function htmlEditDeck(kit) {
   function read() {
     const s = player.deck();
     if (Number.isInteger(s?.index) && s.total > 1 && s.total <= 500) {
-      const marked = [...document.querySelectorAll('[data-title]')], rows = marked.length === s.total ? marked : families().find((g) => g.length === s.total) || [];
-      return { kind: 'linked', at: s.index, note: String(s.notes ?? '').slice(0, 4000), titles: Array.from({ length: s.total }, (_, i) => line(s.cues?.[i]?.title).slice(0, 160) || (rows[i] ? nameOf(rows[i]) : '')) };
+      const marked = [...document.querySelectorAll('[data-title]')], rows = marked.length === s.total ? marked : families().find((g) => g.length === s.total) || [], news = retold();
+      return { kind: 'linked', at: s.index, note: String(s.notes ?? '').slice(0, 4000), titles: Array.from({ length: s.total }, (_, i) => { const given = line(s.cues?.[i]?.title); return rows[i] ? nameOf(rows[i], news, given) : given.slice(0, 160); }) };
     }
     if (window.Reveal?.getIndices && window.Reveal.getCurrentSlide) { const list = [...document.querySelectorAll('.reveal .slides section')].filter((n) => !n.querySelector('section')); if (list.length > 1) return { kind: 'reveal', at: Math.max(0, list.indexOf(window.Reveal.getCurrentSlide())), nodes: list }; }
     if (!family?.every((n) => n.isConnected)) {
@@ -50,10 +65,11 @@ export function htmlEditDeck(kit) {
   function slides() {
     const { kind, at, note, titles, nodes = [] } = read();
     if (kind === 'linked') return { kind, at, note, list: titles.map((title, key) => ({ key, title })) };
-    if (kind !== 'scroll') return { kind, at, list: nodes.slice(0, 500).map((n, key) => ({ key, title: nameOf(n) })) };
+    const news = retold();
+    if (kind !== 'scroll') return { kind, at, list: nodes.slice(0, 500).map((n, key) => ({ key, title: nameOf(n, news) })) };
     // 눌러서 간 짧은 칸은 화면을 가장 많이 채우지 않아도, 더 내려가기 전까지 그 칸으로 본다.
     const on = nodes.indexOf(aimed?.node), stays = on >= 0 && laid(aimed.node) && Math.abs(aimed.node.getBoundingClientRect().top - aimed.top) < 2;
-    return { kind, at: stays ? on : Math.max(0, most(nodes)), list: nodes.slice(0, 500).map((n) => { const key = kit.idOf(n); return { key, title: nameOf(n), meta: kit.metaOf(key) }; }) };
+    return { kind, at: stays ? on : Math.max(0, most(nodes)), list: nodes.slice(0, 500).map((n) => { const key = kit.idOf(n); return { key, title: nameOf(n, news), meta: kit.metaOf(key) }; }) };
   }
   /** 바뀐 것이 있을 때만 알린다. */
   function tell() {
@@ -76,6 +92,7 @@ export function htmlEditDeck(kit) {
   /** key: 목록이 준 것. pick 이면 key 는 고친 요소의 번호이고, 그 요소가 있는 장(scene)으로 가서 고른다. */
   async function goto({ key, scene, pick }) {
     const turn = ++trip, mine = () => turn === trip, find = () => { const n = player.nodeOf(String(key)); return n?.isConnected ? n : null; }, { kind, nodes } = read();
+    if (!pick && kit.selected()) kit.pick([]);      // 보이지 않게 된 것이 고른 채로 남지 않게
     if (kind === 'scroll') { const n = find(); if (n) bring(n, pick ? 'center' : 'start'); }
     else if (kind === 'linked') { if (pick && Number.isInteger(scene) && scene !== player.scene()) step(0, scene); }
     else if (nodes) {

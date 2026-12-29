@@ -105,6 +105,25 @@ test('메모를 고치고, 고친 곳을 눌러 그 장으로 가고, 온바탕 
   assert.deepEqual(seen, [0, 1, 3, 2, 4]); assert.equal(await count.textContent(), '5 / 5'); assert.deepEqual(errors, []);
 });
 
+test('고친 제목이 장 이름과 고친 곳에 보이고, 다른 장의 이름은 그대로다', options, async t => {
+  const {page, errors} = await start(t), rows = page.locator('.cv-hx-list li span'), memoOf = () => page.locator('.cv-hx-group', {has: page.getByLabel(/^발표자 노트/)}).locator('p').textContent(); page.on('dialog', d => void d.accept());
+  await pick(page, 'spring-walk'); let room = await opened(page); await soon(page, 600); assert.deepEqual((await chips(page)).slice(0, 2), ['1 봄 숲 산책 <', '2 오늘 걷는 길']);
+  await retype(page, room.at, '#cover h1', '꽃길'); await page.keyboard.press('Escape'); await soon(page); assert.deepEqual((await chips(page)).slice(0, 2), ['1 꽃길 <', '2 오늘 걷는 길']); assert.equal(await memoOf(), '꽃길'); assert.deepEqual(await rows.allTextContents(), ['글: 꽃길']);
+  // 다른 장에 가 있어도 고친 이름이고, 제목이 아닌 글은 이름을 바꾸지 않는다
+  await chip(page, 1).click(); await soon(page, 700); assert.equal((await chips(page))[0], '1 꽃길'); await button(page, '실행 취소').click(); await soon(page); assert.equal((await chips(page))[0], '1 봄 숲 산책'); await button(page, '다시 실행').click(); await soon(page); assert.equal((await chips(page))[0], '1 꽃길'); await leave(page);
+  // 제목이 두 줄로 나뉜 벡터 글이면 고친 줄만 바뀐다
+  await pick(page, 'class-numbers'); room = await opened(page); await soon(page, 600); await room.press('.scene.on text.title'); await page.getByLabel('글 내용').fill('꽃으로 본'); await soon(page); assert.equal((await chips(page))[0], '1 꽃으로 본 우리 반 <');
+  await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page); assert.deepEqual(await rows.allTextContents(), ['글: 꽃으로 본']); assert.deepEqual(errors, []);
+});
+
+test('목록에서 다른 칸으로 가면 고른 것을 놓고, 장의 메뉴를 열면 알림이 메뉴를 가리지 않는다', options, async t => {
+  const {page, errors} = await start(t); page.on('dialog', d => void d.accept());
+  await pick(page, 'class-page'); let room = await opened(page); await soon(page, 600); await room.press('h1'); assert.equal(await page.locator('.cv-hx-picked').count(), 1);
+  await chip(page, 4).click(); await soon(page, 300); assert.equal(await page.locator('.cv-hx-picked').count(), 0); await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Delete'); await soon(page); assert.equal(await page.locator('.cv-hx-list').count(), 0, '보이지 않는 것이 지워지지 않는다'); await leave(page);
+  await pick(page, 'class-numbers'); room = await opened(page); await soon(page, 600); await menu(page, 0, '발표에서 숨기기'); assert.equal(await page.locator('#toast.show').count(), 1);
+  await page.locator('.cv-hx-more').last().click(); assert.equal(await page.locator('.cv-hx-menu').count(), 1); assert.equal(await page.locator('#toast.show').count(), 0); assert.deepEqual(errors, []);
+});
+
 test('연결이 없는 발표와 길게 내려가는 쪽은 목록에서 눌러 가고, 쪽의 칸은 숨기고 다시 보인다', options, async t => {
   const slides = (rule = '') => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:0;overflow:hidden;font-size:60px}.slide{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .2s;background:#fff}.slide.active{opacity:1;visibility:visible}</style></head><body>${names.map((n, i) => `<div class="slide${i ? '' : ' active'}"><h2>${n} 이야기</h2></div>`).join('')}<script>
 let n=0;const all=[...document.querySelectorAll('.slide')];function go(to){to=Math.max(0,Math.min(5,to));${rule}all[n].classList.remove('active');all[n=to].classList.add('active')}addEventListener('keydown',e=>{const b={ArrowRight:1,ArrowLeft:-1}[e.key];if(b)go(n+b)})</script></body></html>`;

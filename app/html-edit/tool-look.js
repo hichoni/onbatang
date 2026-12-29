@@ -7,7 +7,8 @@ const TAGS = { img: '그림', image: '그림', canvas: '코드가 그린 화면'
 const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (info.text ? '글' : /^h\d$|^p$/.test(info.tag) ? '글' : '칸'));
 
 export function lookTool(app) {
-  const { source, edits, tell, commit, put, patch, style, remove, newId, fonts, toast, button, field, number, color, toggle, group } = app;
+  let line = null;      // 한 줄짜리 벡터 글을 적는 칸
+  const { source, edits, tell, commit, put, patch, style, remove, drop, newId, fonts, toast, button, field, number, color, toggle, group } = app;
   /** 온바탕 글꼴을 틀에 넣고, 저장할 때 함께 담기게 적어 둔다. */
   async function bring(font) { const css = await embeddedHtmlFont(font.id); if (app.closed()) return; fonts.set(font.family, css); tell('font', { id: font.family, css }); }
   /** list 에 든 것마다 css(하나의 모양 또는 요소를 받아 모양을 돌려주는 함수)를 입힌다. 실행 취소 한 번이다. */
@@ -28,11 +29,12 @@ export function lookTool(app) {
   const refill = () => missing().forEach((font) => bring(font).catch(() => toast('글꼴을 불러오지 못했어요. 글꼴을 다시 골라 주세요.')));
   /** 되살리자마자 저장해도 고른 글꼴이 파일에 들어가게 마저 불러온다. */
   const before = () => Promise.all(missing().map((font) => bring(font).catch(() => { throw Error('고른 글꼴을 불러오지 못해 저장을 멈췄어요. 인터넷이 되는지 보고 다시 저장해 주세요.'); })));
+  const release = () => button('고른 것 놓기', drop, { title: 'Esc를 눌러도 놓아요' });
   /** 여럿을 골랐을 때: 함께 바꿀 수 있는 것만 보인다. 글자는 글에만, 바탕색은 칸에만(칸이 없으면 글에) 입힌다. */
   function several(i, many) {
     const texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && v.tag !== 'canvas'), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
     return [
-      group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove))),
+      group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())),
       arrangeGroup(app, many),
       texts.length ? group('글자', texts.length < many.length ? el('p', { class: 'muted', text: `글 ${texts.length}개에만 입혀요.` }) : null,
         field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name })))),
@@ -50,8 +52,11 @@ export function lookTool(app) {
     const css = edits().find((e) => e.id === i.id)?.css || {}, out = [];
     const font = worn(i.fontFamily) || HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
     out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : '') })),
-      el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove))));
-    if (i.text && i.svg) out.push(group('글', el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: (e) => patch(i.id, i.meta, {}, { text: e.target.value }, { merge: `${i.id}:text` }), onKeydown: (e) => { if (e.key === 'Escape') e.target.blur(); } })));
+      el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())));
+    if (i.text && i.svg) {
+      const one = !i.plain.includes('\n'), area = el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: () => { if (one && area.value.includes('\n')) area.value = area.value.replace(/\s*\n\s*/g, ' '); patch(i.id, i.meta, {}, { text: area.value }, { merge: `${i.id}:text` }); } });
+      line = one ? area : null; out.push(group('글', area));
+    }
     if (i.text) out.push(group('글자',
       field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '', text: font ? '원래 글꼴' : `원래 글꼴 (${i.fontFamily.slice(0, 20)})`, selected: !font }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name, selected: f === font })))),
       el('div', { class: 'cv-hx-two' }, number('크기', i.fontSize, (n) => style({ 'font-size': `${n}px` }), { min: 4, max: 600, unit: 'px' }), color('색', i.color, (v) => style({ [i.svg ? 'fill' : 'color']: v, ...(i.svg ? {} : { '-webkit-text-fill-color': v }) }, 'color'))),
@@ -59,6 +64,7 @@ export function lookTool(app) {
       i.svg ? null : el('div', { class: 'cv-hx-row', role: 'group', 'aria-label': '정렬' }, ...[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, text]) => toggle(text, i.align === v || (v === 'left' && i.align === 'start'), () => style({ 'text-align': v })))),
       i.svg ? null : el('div', { class: 'cv-hx-two' }, number('줄 간격', i.lineHeight || 1.4, (n) => style({ 'line-height': String(n) }), { min: 0.6, max: 4, step: 0.05 }), number('글자 사이', i.spacing, (n) => style({ 'letter-spacing': `${n}px` }), { min: -20, max: 60, step: 0.5, unit: 'px' }))));
     out.push(group('모양',
+      i.text ? null : number('크기', Math.round(parseFloat(css.scale || 1) * 100), (n) => tell('resize', { to: n }), { min: 5, max: 1000, unit: '%' }),
       i.shape ? el('div', { class: 'cv-hx-two' }, color('채우기', i.fill, (v) => style({ fill: v }, 'fill'), () => style({ fill: 'none' })), color('선', i.stroke, (v) => style({ stroke: v }, 'stroke'), () => style({ stroke: 'none' }))) : null,
       !i.svg && !i.image && !i.drawn ? color('바탕색', i.fill, (v) => style({ 'background-color': v, 'background-image': 'none' }, 'fill'), () => style({ 'background-color': 'transparent', 'background-image': 'none' })) : null,
       el('div', { class: 'cv-hx-two' }, number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' }), number('돌리기', i.rotate, (n) => tell('turn', { to: n }), { min: -180, max: 180, unit: '도' })),
@@ -68,5 +74,10 @@ export function lookTool(app) {
     if (edits().some((e) => e.id === i.id)) out.push(group('', button('이 요소를 처음대로', () => commit(edits().filter((e) => e.id !== i.id)))));
     return out;
   }
-  return { details, hear: { ready: refill } };
+  /** 한 줄짜리 벡터 글은 화면에서 줄이 나뉘지 않는다. */
+  function keys(e) {
+    if (e.target !== line || e.key !== 'Enter' || e.isComposing) return false;
+    toast('이 글은 한 줄이라 줄을 나눌 수 없어요. 다른 줄은 그 줄을 눌러 따로 고쳐 주세요.', 4000); return true;
+  }
+  return { details, keys, hear: { ready: refill } };
 }

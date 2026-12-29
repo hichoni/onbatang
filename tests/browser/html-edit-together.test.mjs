@@ -38,6 +38,34 @@ test('길게 내려가는 쪽에서 고른 것이 든 칸을 숨기면 고른 �
   assert.deepEqual(await picked(page), []); assert.equal(await page.locator('.cv-hx-chips li.off').count(), 1); assert.deepEqual(errors, []);
 });
 
+test('색을 바꾸고 되돌리면 견본도 함께 돌아오고, 장 목록이나 막대에 초점이 있어도 모두 고르기가 된다', options, async t => {
+  const {page, doc, press, errors} = await setup(t, base(`<style>:root{--main:#225588}</style><h1 id="t" style="padding:200px;color:var(--main)">제목</h1>${names.map(n => `<section style="height:700px"><p>${n}</p></section>`).join('')}`)), tint = page.getByLabel('전체 색 main'), ink = page.getByLabel('색', {exact: true}); await soon(page, 500);
+  await tint.fill('#cc2200'); await soon(page); await page.keyboard.press('Control+z'); await soon(page); assert.equal(await tint.inputValue(), '#225588'); await page.keyboard.press('Control+y'); await soon(page); assert.equal(await tint.inputValue(), '#cc2200'); await page.keyboard.press('Control+z'); await soon(page);
+  await press('#t'); await ink.fill('#00aa00'); await soon(page); assert.equal(await doc.locator('#t').evaluate(n => getComputedStyle(n).color), 'rgb(0, 170, 0)'); await page.keyboard.press('Control+z'); await soon(page); assert.equal(await ink.inputValue(), '#225588'); await page.keyboard.press('Control+Shift+z'); await soon(page); assert.equal(await ink.inputValue(), '#00aa00');
+  // 숫자를 적고 Enter 를 누른 뒤의 Ctrl+Z 도 고친 것을 되돌린다
+  const size = page.getByLabel('크기', {exact: true}), was = await size.inputValue(); await size.fill('70'); await page.keyboard.press('Enter'); await soon(page); await page.keyboard.press('Control+z'); await soon(page); assert.equal(await size.inputValue(), was); assert.equal(await doc.locator('#t').evaluate(n => getComputedStyle(n).fontSize), `${was}px`);
+  const marked = () => page.evaluate(() => getSelection().toString().trim());
+  await chip(page, await page.locator('.cv-hx-chips li').first().getAttribute('data-key')).focus(); await page.keyboard.press('Control+a'); await soon(page); assert.match((await picked(page))[0], /개를 골랐어요/); assert.equal(await marked(), '');
+  await button(page, '눌러 보기').click(); await button(page, '눌러 보기').focus(); await page.keyboard.press('Control+a'); await soon(page); assert.equal(await marked(), ''); assert.deepEqual(errors, []);
+});
+
+test('오른쪽 글 칸은 Esc로 나가고, 한 줄짜리 벡터 글은 줄이 바뀌지 않으며, 눌러 보기에서는 새로 넣지 않는다', options, async t => {
+  const {page, doc, press, errors} = await setup(t, base('<svg width="1600" height="700" font-size="80"><text id="v" x="100" y="150">한 줄 글</text><text id="w"><tspan x="100" y="350">첫 줄</tspan><tspan x="100" y="450">둘째 줄</tspan></text></svg>')), area = page.getByLabel('글 내용'), inside = () => page.evaluate(() => document.activeElement.localName);
+  await press('#v'); await area.click(); await page.keyboard.press('Control+a'); await page.keyboard.type('바꾼 글'); await page.keyboard.press('Enter'); await soon(page); assert.equal(await area.inputValue(), '바꾼 글'); assert.match(await page.locator('#toast.show').textContent(), /한 줄/);
+  await area.evaluate(n => { n.value = '붙인 글\n둘째'; n.dispatchEvent(new Event('input', {bubbles: true})); }); await soon(page); assert.equal(await area.inputValue(), '붙인 글 둘째'); assert.equal(await text(doc, '#v').catch(() => doc.locator('#v').textContent()), '붙인 글 둘째');
+  await page.keyboard.press('Escape'); assert.equal(await inside(), 'body'); assert.equal((await picked(page)).length, 1); await page.keyboard.press('Escape'); await soon(page); assert.deepEqual(await picked(page), []);
+  // 여러 줄로 된 글은 줄을 나눌 수 있다
+  await press('#w'); await button(page, '바깥 칸 고르기').click(); await soon(page); await area.focus(); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); assert.equal(await area.inputValue(), '첫 줄\n둘째 줄\n'); await page.keyboard.press('Escape'); assert.equal(await inside(), 'body');
+  await button(page, '눌러 보기').click(); for (const name of ['글 넣기', '그림 넣기']) assert.equal(await button(page, name).isDisabled(), true, name); await button(page, '고치기').click(); for (const name of ['글 넣기', '그림 넣기']) assert.equal(await button(page, name).isDisabled(), false, name); assert.deepEqual(errors, []);
+});
+
+test('화면을 덮은 그림을 골라도 회색 바깥이나 단추로 놓을 수 있고, 치던 글은 남는다', options, async t => {
+  const {page, doc, press, at, errors} = await setup(t, six), gray = async () => { const d = await page.locator('.cv-hx-desk').boundingBox(), f = await page.locator('.cv-hx-frame').boundingBox(); assert.ok(f.y - d.y > 10); await page.mouse.click(d.x + 30, d.y + 4); await soon(page); }; await soon(page, 400);
+  await press('#h0'); assert.equal((await picked(page)).length, 1); await gray(); assert.deepEqual(await picked(page), []); assert.equal(await note(page).count(), 1);
+  await press('#b0'); await button(page, '고른 것 놓기').click(); await soon(page); assert.deepEqual(await picked(page), []); await several(page, press, '#h0', '#p0'); await button(page, '고른 것 놓기').click(); await soon(page); assert.deepEqual(await picked(page), []);
+  const h = await at('#h0'); await page.mouse.dblclick(h.x + 40, h.y + h.h / 2); await page.keyboard.type('치던 글'); await gray(); assert.equal(await text(doc, '#h0'), '치던 글'); assert.deepEqual(await picked(page), []); assert.deepEqual(await listed(page), ['글: 치던 글']); assert.deepEqual(errors, []);
+});
+
 test('낱말을 바꾼 뒤 장을 숨기고 옮겨 저장하고, 다시 열어도 그대로다', options, async t => {
   const {page, doc, at, context, errors} = await setup(t, six); await soon(page, 400); await retype(page, at, '#h0', '직접 고친 새솔');
   await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page); await change(page, '새솔', '푸른'); assert.equal(await chip(page, 2).innerText().then(v => v.replace(/\s+/g, ' ')), '3 다 장 푸른 이야기');
@@ -93,6 +121,17 @@ test('스크립트가 글자마다 쪼갠 글을 이어서 고쳐도 빈칸이 �
   const seen = [await text(doc, '#a')]; for (const [from, to] of [['새솔', '푸른'], ['봄길 이야기들', '봄'], ['푸른 봄', '새로운 글 하나'], ['글', '말']]) { await change(page, from, to); seen.push(await text(doc, '#a')); }
   assert.deepEqual(seen, ['새솔 봄길 이야기들', '푸른 봄길 이야기들', '푸른 봄', '새로운 글 하나', '새로운 말 하나']);
   for (const want of [...seen.slice(0, -1).reverse(), '새솔 봄길 이야기']) { await button(page, '실행 취소').click(); await soon(page); assert.equal(await text(doc, '#a'), want); } assert.deepEqual(errors, []);
+});
+
+test('좁은 화면에서도 저장은 첫 줄 오른쪽 끝에 있고, 움직임을 이어서 돌리는 단추는 이름으로 알 수 있다', options, async t => {
+  const {page, errors} = await setup(t, six, {width: 1024, height: 768}); await soon(page, 400); page.on('dialog', d => void d.accept()); assert.equal(await button(page, '움직임 이어서').count(), 1);
+  const look = async (size, what) => {
+    await page.setViewportSize(size); await soon(page, 200); const b = await page.locator('.cv-hx-bar').boundingBox(), s = await button(page, '저장').boundingBox(), first = await button(page, '나가기').boundingBox();
+    assert.ok(Math.abs(s.y - first.y) < 2 && b.x + b.width - s.x - s.width < 20, `${what} ${size.width} ${JSON.stringify([b, s, first])}`);
+    for (const r of await page.locator('.cv-hx-bar button:visible').evaluateAll(all => all.map(n => { const r = n.getBoundingClientRect(); return [n.textContent, r.left, r.right]; }))) assert.ok(r[1] >= 0 && r[2] <= size.width, `${what} ${size.width} ${r}`);
+  };
+  for (const size of [{width: 1024, height: 768}, {width: 900, height: 700}, {width: 1280, height: 720}]) await look(size, '발표'); await page.setViewportSize({width: 1024, height: 768}); await leave(page);
+  await pick(page, 'class-page'); await opened(page); await soon(page, 400); await look({width: 1024, height: 768}, '긴 쪽'); assert.deepEqual(errors, []);
 });
 
 test('위 막대는 한 줄이고, 알림은 오른쪽 칸과 장 목록을 가리지 않는다', options, async t => {

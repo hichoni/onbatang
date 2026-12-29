@@ -44,6 +44,11 @@ test('셈: 예시 셋의 낱말이 찾은 수만큼 바뀌고, 다시 열어 되
   assert.deepEqual(errors, []);
 });
 
+test('발표가 스스로 그리는 글은 하나씩 고치라고 알려 준다', options, async t => {
+  const {page, errors} = await start(t); await pick(page, 'class-numbers'); await opened(page); await ask(page, '4월');
+  assert.deepEqual(await box(page).locator('p').allTextContents(), ['한 번에 바꿀 수 있는 글에는 없어요.', '발표를 움직이는 코드 안에도 1곳 있어요. 화면에 보이는 글이면 하나씩 골라 고쳐 주세요.']); assert.equal(await go(page).isVisible(), false); assert.deepEqual(errors, []);
+});
+
 test('화면: 찾아서 체크를 뺀 곳만 남기고 바꾸며, 실행 취소 한 번에 돌아오고, 저장본도 같다', options, async t => {
   const html = base(`<h1 id="a">새솔 이야기</h1><p id="b">우리 새솔, 새솔!</p><p id="c">남길 새솔</p><p id="d"></p><h2 id="s">새솔 봄</h2><svg width="900" height="200"><text id="v" y="50" font-size="40"><tspan x="0" y="50">새솔 첫 줄</tspan><tspan x="0" y="110">새솔 둘째 줄</tspan></text></svg><script>document.getElementById('d').textContent='새솔 코드';const s=document.getElementById('s');s.innerHTML=[...s.textContent].map(c=>'<span>'+c+'</span>').join('');</script>`);
   const {page, doc, at, press, context, errors} = await setup(t, html), text = (s, frame = doc) => frame.locator(s).evaluate(n => { const box = n.cloneNode(true); box.querySelectorAll('[data-oe-off]').forEach(v => v.remove()); return box.textContent; }), all = async f => Promise.all(['#a', '#b', '#c', '#d', '#s', '#v'].map(s => f(s)));
@@ -52,7 +57,7 @@ test('화면: 찾아서 체크를 뺀 곳만 남기고 바꾸며, 실행 취소 
   await press('#c'); assert.equal(await box(page).count(), 0); await page.keyboard.press('Control+f'); await wait(page, 150); assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '찾을 말');
   await page.keyboard.type('없는 말'); await wait(page); assert.match(await box(page).locator('p').first().textContent(), /찾는 말이 없어요/); assert.equal(await go(page).isVisible(), false);
   await ask(page, '새솔'); assert.equal(await go(page).textContent(), '모두 지우기'); await page.getByLabel('바꿀 말').fill('A&B<i>');
-  assert.equal(await go(page).textContent(), '모두 바꾸기'); assert.equal(await places(page).count(), 6); assert.deepEqual(await box(page).locator('p').allTextContents(), ['6곳에서 7번 찾았어요. 글을 누르면 그 자리로 가요.', '바꾸지 못하는 것: 발표 스크립트 안의 말 1']);
+  assert.equal(await go(page).textContent(), '모두 바꾸기'); assert.equal(await places(page).count(), 6); assert.deepEqual(await box(page).locator('p').allTextContents(), ['6곳에서 7번 찾았어요. 글을 누르면 그 자리로 가요.', '발표를 움직이는 코드 안에도 1곳 있어요. 화면에 보이는 글이면 하나씩 골라 고쳐 주세요.']);
   await places(page).filter({hasText: '남길'}).getByRole('checkbox').uncheck(); assert.equal(await go(page).textContent(), '고른 5곳 바꾸기'); await go(page).click(); await wait(page);
   const after = ['A&B<i> 새 제목', '우리 A&B<i>, A&B<i>!', '남길 새솔', '새솔 코드', 'A&B<i> 봄', 'A&B<i> 첫 줄A&B<i> 둘째 줄']; assert.deepEqual(await all(text), after); assert.match(await box(page).locator('p').first().textContent(), /^5곳을 바꿨어요/);
   await page.keyboard.press('Control+z'); await wait(page, 150); assert.deepEqual(await all(text), before, '한 번에 돌아온다'); await page.getByRole('button', {name: '다시 실행'}).click(); await wait(page, 150); assert.deepEqual(await all(text), after);
