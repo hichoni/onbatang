@@ -81,7 +81,10 @@ test('되살리자마자 저장해도 바꾼 글꼴이 파일에 들어가고, �
   assert.deepEqual(await state(p), ['고치는 중']); await button(p, '저장').click(); await p.waitForFunction(() => /저장했어요/.test(document.querySelector('.cv-hx-state').textContent)); const html = (await stored(p))[0]; assert.match(html, /data-onba-html-font-as="Onbatang HTML do-hyeon"/); assert.deepEqual(await kept(p), []);
   // 고쳐서 저장한 파일을 다시 열어 더 고치다 되살린 뒤, 그 파일의 모습으로 되돌린다
   await leave(p); await p.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); await opened(p); await soon(p, 500); await p.getByLabel(/^발표자 노트/).fill('더 적은 노트'); await soon(p, 1000); assert.deepEqual(await kept(p), [2]); await p.close();
-  const three = await resume(context, url, errors), q = three.page; await soon(q, 300); await button(q, '실행 취소').click(); await soon(q, 1000); assert.deepEqual([await state(q), await kept(q), await listed(q)], [[], [], ['글꼴 바꾸기']]); assert.deepEqual(errors, []);
+  const three = await resume(context, url, errors), q = three.page; await soon(q, 300); await button(q, '실행 취소').click(); await soon(q, 1000); assert.deepEqual([await state(q), await kept(q), await listed(q)], [[], [], ['글꼴 바꾸기']]);
+  // 나갈 때 묻는 말: 임시로 남을 때만 이어서 할 수 있다고 한다
+  const said = []; q.on('dialog', d => { said.push(d.message()); void d.dismiss(); }); const ask = async () => { await button(q, '나가기').click(); await soon(q, 300); return said.at(-1); };
+  await q.getByLabel(/^발표자 노트/).fill('또 적은 노트'); assert.match(await ask(), /이 기기에 남아서 나중에 이어서 할 수 있어요/); await button(q, '실행 취소').click(); await button(q, '되돌리기').click(); await soon(q); assert.deepEqual(await listed(q), []); assert.equal(await ask(), '저장하지 않은 내용이 있어요. 그대로 나갈까요?'); assert.deepEqual(errors, []);
 });
 
 test('스크립트가 글자마다 쪼갠 글을 이어서 고쳐도 빈칸이 사라지지 않는다', options, async t => {

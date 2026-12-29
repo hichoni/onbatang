@@ -62,14 +62,14 @@ export function htmlEditSaving(app) {
     paint() { saveBtn.disabled = busy || (!!save && !dirty()); downBtn.disabled = busy; tellState(); },
     /** 저장한 형편 옆에 한마디를 더 보인다. 빈 글이면 뺀다. */
     say(text) { note = text; tellState(); },
-    /** 고치던 것이 이 기기에 임시로 남는지. 나갈 때 묻는 말이 달라진다. */
+    /** 고치던 것이 이 기기에 임시로 남는지. 나갈 때 묻는 말이 달라진다. 고친 것이 하나도 없으면 남지 않는다(drafts.js). */
     spare(on) { spared = on; },
     /** onSaved 는 온바탕에 저장이 끝날 때마다, onDown 은 파일로 내려받을 때마다 부른다. */
     onSaved: (fn) => { told.saved.push(fn); }, onDown: (fn) => { told.down.push(fn); },
     /** 글을 치는 중에 실행 취소를 눌렀을 때: 친 글을 먼저 받아 두고 되돌린다. 그래야 다시 실행으로 되살릴 수 있다. */
     async cancel() { const before = app.edits(); if (await settle() && app.edits() !== before) app.undo(); },
     /** 나가도 되는지 묻는다. */
-    async leave() { await settle(); return !dirty() || confirm(keeping ? '아직 저장하는 중이에요. 그대로 나갈까요?' : `저장하지 않은 내용이 있어요.${spared ? ' 고치던 것은 이 기기에 남아서 나중에 이어서 할 수 있어요.' : ''} 그대로 나갈까요?`); },
+    async leave() { await settle(); return !dirty() || confirm(keeping ? '아직 저장하는 중이에요. 그대로 나갈까요?' : `저장하지 않은 내용이 있어요.${spared && app.edits().length ? ' 고치던 것은 이 기기에 남아서 나중에 이어서 할 수 있어요.' : ''} 그대로 나갈까요?`); },
     unload: (e) => { if (dirty()) e.preventDefault(); },
   };
 }
