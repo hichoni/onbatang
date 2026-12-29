@@ -86,6 +86,8 @@ async function inlineImages(card) {
   }));
 }
 
+// 사파리와 아이폰의 브라우저들(크롬 · 엣지 · 파이어폭스의 PC 판은 아니다)
+const LATE_PICTURES = typeof navigator === 'object' && /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent);
 // 요소(node)를 너비 W · 높이 H 의 그림으로 읽어 canvas 에 그린다. fontCss: 그 안에서 쓸 @font-face 들.
 async function paintNode(node, W, H, fontCss) {
   const css = await moduleCss(), base = node.textContent.trim() ? await baseFontRule() : '';
@@ -106,6 +108,12 @@ async function paintNode(node, W, H, fontCss) {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0, W, H);
+  // 사파리 계열은 처음 그릴 때 안에 든 사진이 아직 풀리지 않아 빈 채로 나온다. 잠깐 뒤에 같은 그림을 다시 그리면 나온다.
+  if (LATE_PICTURES && node.querySelector('img')) for (const wait of [60, 140]) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(img, 0, 0, W, H);
+  }
   return canvas;
 }
 
