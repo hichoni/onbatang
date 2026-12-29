@@ -13,7 +13,8 @@ function cover(a) {
   const s = sheet(a), H = s.H, alt = '이끼 낀 기와지붕의 처마 끝, 연꽃무늬를 새긴 둥근 기와가 줄지어 있다';
   if (s.mode === 'wide') {
     const high = H > 60, size = high ? 16.4 : 14.8, small = 2.9;
-    s.photo('history-eaves', 0, 0, 100, high ? 62 : H, { at: [high ? 0.6 : 0.5, 0], alt });
+    // 처마 그림자가 제목에 걸리지 않게 조금 당겨서 아래쪽에 맞춘다
+    s.photo('history-eaves', 0, 0, 100, high ? 62 : H, { at: [high ? 0.6 : 0.51, 1], zoom: high ? 1.06 : 1.14, alt });
     s.text('천 년\n지붕 아래', L1 - 0.9, H - (high ? 6.4 : 4.4) - size * 2.12, 72, size, serif(INK, { lh: 1.06 }));
     s.text('경주 답사 발표\n가람초 5학년 2반\n2027년 10월 29일', L4, H - 5.4 - small * 4.5, 25.5, small, { color: INK, lh: 1.5 });
     return s.items;
@@ -29,28 +30,29 @@ function cover(a) {
 // 2. 여는 글: 큰 말 하나와 박물관 진열장
 function left(a) {
   const s = sheet(a), H = s.H, alt = '박물관 조명 아래 놓인 목이 긴 항아리, 연꽃무늬 기와, 금귀걸이';
-  const next = '붉은 것은 처마 끝에 놓던 기와,\n연꽃을 새긴 수막새입니다.';
+  const next = '붉은 것은 연꽃무늬 수막새,\n처마 끝에 놓던 기와입니다.';
   if (s.mode === 'wide') {
-    const small = 3, y = H - 5.4 - small * 10.2;
-    s.photo('history-case', L3, 0, L3, H, { at: [0.5, 0.45], alt });
-    s.text('남은 것', L1 - 0.8, H > 60 ? 5 : 2.4, 45, 13.4, serif(INK));
-    s.text('10월 21일 목요일, 우리 반이\n경주에 다녀왔습니다.\n나무로 지은 집은 거의 사라졌지만\n흙과 돌로 만든 것은 남았습니다.', L1, y, 43, small, { color: INK, lh: 1.6 });
-    s.text(next, L1, H - 5.4 - small * 3.2, 43, small, { color: CLAY, bold: true, lh: 1.6 });
+    // A4 처럼 높은 장은 그림의 양옆이 잘리지 않게 줄이고, 설명을 그림 밑에 적는다
+    const high = H > 60, small = 3, y = H - 5.4 - small * (high ? 6.4 : 10.2);
+    s.photo('history-case', L3, 0, L3, high ? H - 16.8 : H, { at: [0.5, 0.45], alt });
+    s.text('남은 것', L1 - 0.8, high ? 5 : 2.4, 45, 13.4, serif(INK));
+    s.text('10월 21일 목요일, 우리 반이\n경주에 다녀왔습니다.\n나무로 지은 집은 거의 사라졌지만\n흙과 돌, 금은 남았습니다.', L1, y, 43, small, { color: INK, lh: 1.6 });
+    s.text(next, high ? L3 : L1, H - 5.4 - small * 3.2, 43, small, { color: CLAY, bold: true, lh: 1.6 });
     return s.items;
   }
-  if (a > 0.9) {
-    // 정사각형은 그림이 납작해지지 않게 글을 두 줄기로 나눈다
-    const small = 2.9, y = H - 5.5 - small * 6.1;
-    s.photo('history-case', 0, 0, 100, y - 17, { at: [0.5, 0.43], alt });
-    s.text('남은 것', L1 - 1, y - 16, 90, 13, serif(INK));
-    s.text('10월 21일 목요일, 우리 반이\n경주에 다녀왔습니다. 나무집은\n거의 사라졌지만 흙과 돌로\n만든 것은 남아 있었습니다.', L1, y, 43, small, { color: INK, lh: 1.5 });
-    s.text('붉은 것은 처마 끝에 놓던\n기와입니다. 수막새라고 하고\n연꽃을 새겼습니다.', L3 + 1, y, 43, small, { color: CLAY, bold: true, lh: 1.5 });
+  if (s.mode === 'even') {
+    // 진열장 그림이 잘리지 않게 오른쪽에 통째로 두고, 왼쪽 빈 줄기에 그림 설명을 적는다
+    const one = a > 0.9, five = a > 0.75, small = one ? 2.9 : five ? 3.4 : 3.9, lines = one ? 2 : 3, y = H - 5.5 - small * 1.55 * lines, size = five ? 19 : 24, end = one ? y - 3.4 : y - 2.4 - size * 1.1 - 1.4;
+    s.photo('history-case', L2, 0, 100 - L2, end, { at: [0.5, 0.45], alt });
+    if (one) s.text('남은\n것', L1 - 0.6, 3.6, 22, 11, serif(INK)); else s.text('남은 것', L1 - 1, end + 1.4, 90, size, serif(INK));
+    s.text('붉은 것은\n연꽃무늬\n수막새입니다.\n처마 끝에 놓던\n기와입니다.', L1, end - 3 * 7.5 - (one ? 0 : 0.6), 21, 3, { color: CLAY, bold: true, lh: 1.5 });
+    s.text(one ? '10월 21일 목요일, 우리 반이 경주에 다녀왔습니다.\n나무로 지은 집은 거의 사라졌지만 흙과 돌, 금은 남았습니다.' : '10월 21일 목요일, 우리 반이 경주에 다녀왔습니다.\n나무로 지은 집은 거의 사라졌지만\n흙과 돌, 금은 남았습니다.', L1, y, 89, small, { color: INK, lh: 1.55 });
     return s.items;
   }
-  const small = s.pick(0, 3.2, 4), low = s.pick(0, 5.5, 13), y = H - low - small * 10, five = a > 0.75, size = s.pick(0, five ? 17 : 20, 24), top = y - s.pick(0, 3, 5) - size * 1.1;
-  s.photo('history-case', 0, 0, 100, top - s.pick(0, five ? 2 : 3, 5), { at: [0.5, five ? 0.45 : 0.5], alt });
+  const small = 4, y = H - 13 - small * 10, size = 24, top = y - 5 - size * 1.1;
+  s.photo('history-case', 0, 0, 100, top - 5, { at: [0.5, 0.47], alt });
   s.text('남은 것', L1 - 1, top, 90, size, serif(INK));
-  s.text('10월 21일 목요일, 우리 반 스물네 명이\n경주에 다녀왔습니다. 나무로 지은 집은\n거의 사라졌지만 흙과 돌로 만든 것은\n남아 있었습니다.', L1, y, 89, small, { color: INK, lh: 1.55 });
+  s.text('10월 21일 목요일, 우리 반이\n경주에 다녀왔습니다.\n나무로 지은 집은 거의 사라졌지만\n흙과 돌, 금은 남았습니다.', L1, y, 89, small, { color: INK, lh: 1.55 });
   s.text(next, L1, y + small * 6.9, 89, small, { color: CLAY, bold: true, lh: 1.55 });
   return s.items;
 }
@@ -65,7 +67,7 @@ function dig(a) {
     s.text(by, L1, 5.4, 30, 2.9, { color: BONE, lh: 1.5 });
     return s.items;
   }
-  const one = a > 0.9, size = s.pick(0, 12.4, 12.8), small = s.pick(0, 3.3, 4.4), low = s.pick(0, 5.5, 14), y = H - low - small * 3;
+  const one = a > 0.9, size = s.pick(0, one ? 11.4 : 12.4, 12.8), small = s.pick(0, 3.3, 4.4), low = s.pick(0, 5.5, 14), y = H - low - small * 3;
   s.photo('history-dig', 0, 0, 100, H, { at: [s.pick(0, one ? 0.61 : 0.66, 0.74), 0.5], alt });
   s.text(by, L1, y, 80, small, { color: BONE, lh: 1.5 });
   s.text(words, L1 - 0.6, y - s.pick(0, 2.6, 6) - size * 2.36, 92, size, serif(BONE, { lh: 1.18 }));
@@ -73,7 +75,7 @@ function dig(a) {
 }
 
 // 4. 그림과 설명: 굽다리 접시가 두 글자 사이에 선다
-const NOTES = [['굽다리 접시', '굽이 높은 그릇입니다.\n뚜껑을 덮어 썼습니다.'], ['네모 구멍 두 줄', '위 구멍과 아래 구멍이\n서로 어긋나 있습니다.']];
+const NOTES = [['굽다리 접시', '굽이 높은 그릇입니다.\n뚜껑을 덮어 썼습니다.'], ['네모 구멍 두 줄', '신라 그릇은 두 줄이\n서로 어긋나 있습니다.']];
 function pottery(a) {
   const s = sheet(a), H = s.H, alt = '뚜껑을 덮은 잿빛 굽다리 접시, 굽에 네모 구멍이 두 줄로 뚫려 있다';
   const note = ([name, what], x, y, w, big, small) => s.text(what, x, s.text(name, x, y, w, big, serif(BONE, { lh: 1.2 })) + 0.8, w, small, { color: ASH, lh: 1.5 });
@@ -95,41 +97,40 @@ function pottery(a) {
   return s.items;
 }
 
-// 5. 비교: 해 질 녘의 돌탑과 밤의 첨성대가 맞붙는다
-const STONES = [['석가탑', '네모난 돌을 쌓아\n위로 갈수록 좁아집니다.', INK], ['첨성대', '돌을 둥글게 쌓고\n네모난 창을 냈습니다.', BONE]];
-const halfOf = (s, side, x, y, w, h, up, alt) => { const part = Math.min(1, w / h / plateRatio('history-stones')); s.photo('history-stones', x, y, w, h, { at: [side ? 0.752 : 0.248, up], zoom: Math.max(1, part / 0.494), alt }); };
+// 5. 비교: 해 질 녘의 돌탑은 위에서, 밤의 첨성대는 아래에서 한 단 어긋나게 맞붙는다. 어긋난 자리에 이름을 적는다
+const STONES = [['석가탑', '네모난 돌을 쌓아\n위로 갈수록 좁아집니다.'], ['첨성대', '돌을 둥글게 쌓고\n네모난 창을 냈습니다.']];
+const halfOf = (s, side, x, y, w, h, alt) => { const part = Math.min(1, w / h / plateRatio('history-stones')); s.photo('history-stones', x, y, w, h, { at: [side ? 0.752 : 0.248, 0.545], zoom: Math.max(1, part / 0.494), alt }); };
 function stones(a) {
-  const s = sheet(a), H = s.H, alts = ['해 질 녘 들판에 선 삼층 돌탑', '별이 뜬 밤, 조명을 받은 첨성대'], title = '돌을\n쌓는 법';
+  const s = sheet(a), H = s.H, alts = ['해 질 녘 들판에 선 삼층 돌탑', '별이 뜬 밤, 조명을 받은 첨성대'];
   if (s.mode === 'wide') {
-    const x = 43, w = (100 - x) / 2, small = 3;
-    alts.forEach((alt, i) => halfOf(s, i, x + w * i, 0, w, H, 0.5, alt));
-    s.text(title, L1 - 0.7, H > 60 ? 4.4 : 1.6, 37, H > 60 ? 12 : 9.8, serif(INK, { lh: 1.06 }));
-    // 이름은 그림 위에, 설명은 왼쪽 아래에
-    STONES.forEach(([name, , color], i) => s.text(name, x + w * i + 2.2, 2.6, 20, 4.4, serif(color, { lh: 1.2 })));
-    s.text('석가탑은 네모난 돌을 쌓아\n위로 갈수록 좁아집니다.', L1, H - 5.4 - small * 6.9, 36, small, { color: INK, lh: 1.5 });
-    s.text('첨성대는 돌을 둥글게 쌓고\n네모난 창을 냈습니다.', L1, H - 5.4 - small * 3, 36, small, { color: INK, lh: 1.5 });
+    const high = H > 60, x = high ? 40 : 43, w = (100 - x) / 2, small = 3, name = high ? 5.4 : 4.8, step = name * 1.2 + (high ? 6.2 : 4.2);
+    halfOf(s, 0, x, 0, w, H - step, alts[0]);
+    halfOf(s, 1, x + w, step, w, H - step, alts[1]);
+    s.text('돌을\n쌓는 법', L1 - 0.7, high ? 4.4 : 1.6, x - 6, high ? 10.4 : 9.8, serif(INK, { lh: 1.06 }));
+    s.text('석가탑', x + 0.4, H - step + 1.2, w, name, serif(CLAY, { lh: 1.2 }));
+    s.text('첨성대', x + w + 1.7, step - name * 1.2 - 1, w - 2, name, serif(CLAY, { lh: 1.2 }));
+    s.text('석가탑은 네모난 돌을 쌓아\n위로 갈수록 좁아집니다.', L1, H - 5.4 - small * 6.9, x - 7, small, { color: INK, lh: 1.5 });
+    s.text('첨성대는 돌을 둥글게 쌓고\n네모난 창을 냈습니다.', L1, H - 5.4 - small * 3, x - 7, small, { color: INK, lh: 1.5 });
     return s.items;
   }
-  const one = a > 0.9, five = a > 0.75, small = s.pick(0, one ? 2.9 : 3.2, 4), name = s.pick(0, one ? 5 : 6, 7.4), low = s.pick(0, 5, 13), row = name * 1.2 + 0.6 + small * 2.9, y = H - low - (s.mode === 'tall' ? row * 2 + 6 : row), size = s.pick(0, one ? 10 : 13, 17);
-  const head = one ? 0 : size * 1.1 + s.pick(0, 5.5, 14), end = y - s.pick(0, one ? 3 : 4, 6);
-  if (one) { alts.forEach((alt, i) => halfOf(s, i, 50 * i, 0, 50, end, 0.42, alt)); s.text('돌을 쌓는 법', L1, 3.4, 46, 6.4, serif(INK)); }
-  else {
-    s.text('돌을 쌓는 법', L1 - 0.8, s.pick(0, 4, 10), 90, size, serif(INK));
-    alts.forEach((alt, i) => halfOf(s, i, 50 * i, head, 50, end - head, 0.5, alt));
-  }
-  STONES.forEach(([n, what], i) => { const x = s.mode === 'tall' ? L1 : i ? L3 + 2 : L1, at = s.mode === 'tall' ? y + (row + 6) * i : y; s.text(what, x, s.text(n, x, at, 42, name, serif(CLAY, { lh: 1.2 })) + 0.6, s.pick(0, 43, 80), small, { color: INK, lh: 1.45 }); });
+  const one = a > 0.9, five = a > 0.75, small = s.pick(0, one ? 2.8 : 3.2, 4), name = s.pick(0, one ? 5 : 6, 7.4), size = s.pick(0, one ? 10.8 : 15.4, 15.6), up = s.pick(0, 3.4, 10);
+  const x = one ? L2 : 0, w = (100 - x) / 2, cap = name * 1.2 + 0.6 + small * 2.9, head = one ? 0 : up + size * 1.1 + s.pick(0, 3, 5), step = cap + s.pick(0, one ? 8 : 7.6, 16), tall = H - head - step;
+  halfOf(s, 0, x, head, w, tall, alts[0]);
+  halfOf(s, 1, x + w, head + step, w, tall, alts[1]);
+  s.text(one ? '돌을\n쌓는\n법' : '돌을 쌓는 법', L1 - 0.8, up, one ? 25 : 92, size, serif(INK, one ? { lh: 1.06 } : {}));
+  STONES.forEach(([n, what], i) => { const left = i ? x + w + (one ? 1.2 : 2) : one ? x + 0.6 : L1, y = i ? head + step - cap - 2.4 : head + tall + 2; s.text(what, left, s.text(n, left, y, w - 3, name, serif(CLAY, { lh: 1.2 })) + 0.6, one ? w - 1.4 : 44, small, { color: INK, lh: 1.45 }); });
   return s.items;
 }
 
 // 6. 연표: 땅을 자른 옆모습. 제목은 풀 뒤에 서고, 흙의 층마다 그때의 일을 적는다. BANDS 는 그림에서 층의 위아래 끝(그림 높이의 몇 배)이다
-const YEARS = [['2027년', '우리가 밟고 선 땅', BONE], ['935년', '신라가 고려에 항복', BONE], ['751년', '불국사를 짓기 시작', INK], ['676년', '신라가 삼국을 통일', BONE], ['기원전 57년', '신라를 세웠다고 전함', BONE]];
+const YEARS = [['2027년', '우리가 밟고 선 땅', BONE], ['935년', '신라가 고려에 항복', BONE], ['771년', '성덕대왕신종 완성', INK], ['676년', '신라가 삼국을 통일', BONE], ['기원전 57년', '신라를 세웠다고 전함', BONE]];
 const BANDS = [0.1, 0.26, 0.43, 0.625, 0.805, 1];
 function years(a) {
   const s = sheet(a), H = s.H, wide = s.mode === 'wide', one = !wide && a > 0.9, alt = '풀이 자란 땅의 옆모습. 다섯 층의 흙 사이로 목이 긴 항아리와 붉은 수막새, 기와 조각이 드러나 있다';
-  const slim = !wide && a < 0.75, ph = H * s.pick(0.815, one ? 0.8 : slim ? 0.76 : 0.79, 0.74), top = H - ph, seen = Math.min(1, plateRatio('history-strata') / (100 / ph)), at = (part) => top + (part / seen) * ph, ground = at(BANDS[0]);
-  const size = s.pick(H > 60 ? 13.4 : 11.2, one ? 13.4 : slim ? 17 : 14.2, 21), rows = slim ? 2 : 1;
-  // 글자의 발끝만 풀에 가린다
-  s.text(slim ? '깊을수록\n옛날' : '깊을수록 옛날', L1 - 0.8, ground - size * (1.06 * rows - 0.06) - ph * 0.048, 92, size, serif(INK, { lh: 1.06 }));
+  const slim = !wide && a < 0.75, ph = H * s.pick(0.8, one ? 0.83 : slim ? 0.745 : 0.83, 0.735), top = H - ph, seen = Math.min(1, plateRatio('history-strata') / (100 / ph)), at = (part) => top + (part / seen) * ph, ground = at(BANDS[0]);
+  const size = s.pick(H > 60 ? 13 : 10.6, one ? 13.4 : slim ? 17 : 14.2, 21), rows = slim ? 2 : 1;
+  // 긴 풀잎 끝만 글자의 발끝에 닿는다
+  s.text(slim ? '깊을수록\n옛날' : '깊을수록 옛날', L1 - 0.8, ground - size * (1.06 * rows - 0.06) - ph * s.pick(0.076, 0.07), 92, size, serif(INK, { lh: 1.06 }));
   // 오려 낸 그림이라 내 사진으로 바꾸는 자리에 들지 않는다
   s.photo('history-strata', 0, top, 100, ph, { at: [s.pick(0.6, one ? 0.72 : 0.755, 0.75), 0], deco: 'cut', alt });
   YEARS.forEach(([year, what, color], i) => {
@@ -154,11 +155,11 @@ function nations(a) {
 }
 
 // 8. 활동으로 마무리: 조명만 켜진 빈 진열대와, 직접 쓰는 유물 카드
-const CARD = [['이름', ''], ['본 곳', ''], ['재료', ''], ['까닭', '']];
+const CARD = [['이름', ''], ['본 곳', ''], ['재료', ''], ['고른 까닭', '']];
 function empty(a) {
-  const s = sheet(a), H = s.H, alt = '조명만 켜진 빈 진열대', title = '마지막 칸은\n비워 두었습니다', ask = '오늘 본 것 하나를 고르세요.';
+  const s = sheet(a), H = s.H, alt = '조명만 켜진 빈 진열대', title = '마지막 칸은\n비워 두었습니다', ask = '기억에 남는 것을 고르세요.';
   const looks = Object.fromEntries(CARD.flatMap((_, r) => [0, 1].map((c) => [`${r}:${c}`, { bl: 0, br: 0, ...(r ? {} : { bt: 0 }), ...(r === 3 ? { bb: 0 } : {}), color: c ? INK : CLAY, ...(c ? {} : { bold: true }) }])));
-  const card = (x, y, w, h, big, size) => { const top = y + 3.6 + big * 1.25 + size * 1.4; s.rect(x, y, w, h, BONE); s.text(ask, x + 3, s.text('유물 카드', x + 3, y + 2.2, w - 6, big, serif(INK, { lh: 1.25 })) + 0.2, w - 6, size, { color: INK, lh: 1.4 }); s.table(CARD, x + 1.5, top, w - 3, h - (top - y) - 1.6, { cols: [1, 2.6], size, align: 'l', looks, lc: '#A9A38F', line: 0.14 }); };
+  const card = (x, y, w, h, big, size) => { const top = y + 3.6 + big * 1.25 + size * 1.4; s.rect(x, y, w, h, BONE); s.text(ask, x + 3, s.text('유물 카드', x + 3, y + 2.2, w - 6, big, serif(INK, { lh: 1.25 })) + 0.2, w - 6, size, { color: INK, lh: 1.4 }); s.table(CARD, x + 1.5, top, w - 3, h - (top - y) - 1.6, { cols: [1.4, 2.3], size, align: 'l', looks, lc: '#A9A38F', line: 0.14 }); };
   if (s.mode === 'wide') {
     s.photo('history-empty', 0, 0, 100, H, { at: [0.5, 0.5], alt });
     s.text(title, L1 - 0.4, 4.4, 43, 6.4, serif(BONE, { lh: 1.2 }));

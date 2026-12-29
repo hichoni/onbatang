@@ -175,13 +175,13 @@ vec3 AIR(vec3 rd){ return vec3(.6,.9,1.)*1.6; }
 `) };
 
 // 네 생물: 위에서 내려다본 모래. 한 칸에 하나씩 들어가도록 같은 사이로 놓는다
-const four = { w: 1600, h: 500, flat: true, cam: [0, 8.6, 5.2], at: [0, .1, .16], fov: 14.8, apert: .05, exposure: 1.0, film: .85, spp: 260, quality: .82, post: calm(120, 2), glsl: water({ SURF: '11.', LIT: 'normalize(vec3(-.5,1.,-.28))', ABS: 'vec3(.026,.010,.010)', SUNC: 'vec3(3.7,2.75,2.1)', SCAT: 'vec3(0.)', WA: '.115', WN: '9', WK: '2.6', CK: '.80', FOC: '3.8', STP: '.8', STEPS: '130', FARW: '20.' }, `${SAND}${LIFE}${REEF}
+const four = { w: 1600, h: 500, flat: true, cam: [0, 8.6, 5.2], at: [0, .1, .16], fov: 14.8, apert: .05, exposure: 1.0, film: .85, spp: 260, quality: .82, post: calm(120, 2), glsl: water({ SURF: '11.', LIT: 'normalize(vec3(-.5,1.,-.28))', ABS: 'vec3(.026,.010,.010)', SUNC: 'vec3(3.7,2.75,2.1)', SCAT: 'vec3(0.)', WA: '.115', WN: '9', WK: '2.6', CK: '.52', FOC: '3.8', STP: '.8', STEPS: '130', FARW: '20.' }, `${SAND}${LIFE}${REEF}
 vec3 st(vec3 p){ p-=vec3(-3.12,.11,-.30); p.xz*=rot(.32); return p/.70; }
 vec3 ur(vec3 p){ return (p-vec3(-1.05,.30,-.26))/.66; }
-vec3 an(vec3 p){ return (p-vec3(1.05,-.10,-.26))/.66; }
+vec3 an(vec3 p){ return (p-vec3(1.05,-.08,-.36))/.55; }
 vec3 sc(vec3 p){ p-=vec3(3.05,.10,.22); p.xz*=rot(-.22); p.yz*=rot(1.40); return p/1.02; }
-vec2 map(vec3 p){ float g=p.y-sand(p.xz); vec2 d=vec2(g*.8,1.); if(g<.4){ vec2 e=grit(p,g,.55,.36); d=U(d,vec2(e.x*.8,20.+e.y)); }
- d=U(d,vec2(star(st(p),2.)*.70,2.)); d=U(d,vec2(urchin(ur(p))*.66,3.)); d=U(d,vec2(anem(an(p))*.66,6.)); d=U(d,vec2(scal(sc(p))*1.02,4.)); return d; }
+vec2 map(vec3 p){ float g=p.y-sand(p.xz); vec2 d=vec2(g*.8,1.); if(g<.4){ vec2 e=grit(p,g,.55,.17); d=U(d,vec2(e.x*.8,20.+e.y)); }
+ d=U(d,vec2(star(st(p),2.)*.70,2.)); d=U(d,vec2(urchin(ur(p))*.66,3.)); d=U(d,vec2(anem(an(p))*.55,6.)); d=U(d,vec2(scal(sc(p))*1.02,4.)); return d; }
 M mat(float id,vec3 p,vec3 n){ M m=mk(vec3(.6),.7); if(id<1.5){ float v=vn(p.xz*60.)*.5+fbm(p.xz*2.)*.5; m.c=mix(srgb(168.,146.,120.),srgb(222.,200.,170.),v); return m; }
  if(id<2.5){ m.c=mix(srgb(248.,86.,58.),srgb(255.,206.,168.),tipT*.85); m.sss=.3; m.coat=1.; m.rough=.55; return m; }
  if(id<3.5){ m.c=mix(srgb(40.,18.,58.),srgb(112.,60.,140.),tipU); m.coat=1.; m.rough=.3; return m; }
