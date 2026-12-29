@@ -164,6 +164,8 @@ export function placeItem(node, item) {
     node.style.justifyContent=item.h?({top:'flex-start',middle:'center',bottom:'flex-end'}[item.valign]||'flex-start'):'';
     node.style.lineHeight=item.lh?String(item.lh):'';node.style.whiteSpace=item.nowrap?'pre':'';
     node.style.fontWeight=slideWeight(item)?(item.bold?'700':'400'):'';
+    // 틀의 큰 글은 낱말 가운데에서 줄을 바꾸지 않는다(한 낱말이 한 줄보다 길 때만 나눈다)
+    node.style.wordBreak=item.room?'keep-all':'';node.style.overflowWrap=item.room?'anywhere':'';
   }
   else if (item.t === 'emoji') node.style.fontSize = `${item.w}cqw`;
   else {
