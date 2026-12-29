@@ -93,3 +93,47 @@ test('도형 고르는 창은 글쇠로도 쓰고, 고른 것을 건드리지 �
   await open.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter'); await soon(page); assert.equal(await picked(page), '둥근 네모'); assert.equal(await page.evaluate(() => document.activeElement.localName), 'iframe'); await undo(page); assert.equal(await doc.locator(SHAPE('round')).count(), 0);
   await button(page, '눌러 보기').click(); assert.equal(await open.isDisabled(), true); assert.deepEqual(errors, []);
 });
+
+test('글 넣기는 놓이는 자리의 바탕을 보고 글자색을 정한다: 어두운 색, 무늬, 벡터, 그림 위에서는 밝게', options, async t => {
+  const dark = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#081020"/></svg>');
+  const at = [['#ffffff', '#222'], ['#14213d', '#fff'], ['linear-gradient(135deg,#0b1e3f,#28406e)', '#fff'], [`url('${dark}')`, '#fff'], ['', '']], scenes = at.map(([bg, ink], i) => `<section class="s" style="${bg ? `background:${bg};background-size:cover` : ''};color:${ink}"><h1>${i + 1} 장</h1>${i === 4 ? '<svg viewBox="0 0 1920 1080" width="1920" height="1080" style="position:absolute;left:0;top:0"><rect width="1920" height="1080" fill="#102a43"/><rect x="560" y="340" width="800" height="400" fill="#fffbe6"/></svg>' : ''}</section>`).join('');
+  const {page, doc, errors} = await setup(t, base(`<style>.s{position:absolute;inset:0;display:none}.s.on{display:block}</style>${scenes}<script>let at=0;const all=[...document.querySelectorAll('.s')];window.onbatangPresentation={getState:()=>({index:at,total:5,title:'',notes:'',cues:[]}),go:i=>{at=i;all.forEach((n,k)=>n.classList.toggle('on',k===i));dispatchEvent(new Event('onbatang:change'))}};onbatangPresentation.go(0)</script>`)), got = [];
+  for (let i = 0; i < 5; i++) { if (i) { await button(page, '다음 장').click(); await soon(page, 250); } await button(page, '글 넣기').click(); await soon(page, 250); await page.keyboard.type('새 글'); await page.keyboard.press('Escape'); await soon(page); got.push(await doc.evaluate(() => getComputedStyle([...document.querySelectorAll('[data-oe^="n"]')].find(n => n.offsetWidth)).color)); await nothing(page); }
+  const ink = 'rgb(29, 36, 51)', white = 'rgb(255, 255, 255)'; assert.deepEqual(got, [ink, white, white, white, ink]); assert.deepEqual(errors, []);
+});
+
+test('긴 쪽에 넣거나 붙인 것은 위에 붙는 머리줄을 덮지 않고, 저장본도 같다', options, async t => {
+  const long = base(`<style>header{position:sticky;top:0;z-index:10;height:90px;background:#123}section{height:900px;background:#fff}.made{position:relative}</style><header id="head"></header><section id="a"></section><section id="b" class="made"></section><section id="c"><a id="float" style="position:fixed;right:20px;bottom:20px;z-index:20;width:120px;height:120px;background:#c33"></a><i style="position:absolute;z-index:-1;width:300px;height:300px;background:#0a0"></i></section><section></section>`), {page, doc, at, context, errors} = await setup(t, long);
+  const top = f => f.evaluate(() => { const n = document.querySelector('[data-oe^="n"]'), r = n.getBoundingClientRect(); scrollBy({top: r.top - 40, behavior: 'instant'}); const v = n.getBoundingClientRect(), hit = document.elementsFromPoint(v.left + v.width / 2, 60).filter(n => n.localName !== 'onba-edit-ui')[0]; return [v.top < 60 && v.bottom > 60, hit.id]; });
+  // 떠 있는 단추나 뒤로 보낸 장식이 든 칸(c)은 앞뒤 차례를 가두지 않는다
+  for (const id of ['a', 'b', 'c']) {
+    await doc.evaluate(id => document.getElementById(id).scrollIntoView({behavior: 'instant'}), id); await soon(page); await put(page, 'rect'); assert.equal(await doc.evaluate(() => document.querySelector('[data-oe^="n"]').parentElement.id), id); assert.equal(await doc.evaluate(id => getComputedStyle(document.getElementById(id)).isolation, id), id === 'c' ? 'auto' : 'isolate'); assert.deepEqual(await top(doc), [true, 'head'], id);
+    const shown = await alone(context, await save(page)); assert.deepEqual(await top(shown), [true, 'head'], `저장본 ${id}`); await shown.close(); await page.locator('.cv-hx-frame').focus(); await undo(page); assert.equal(await doc.locator('[data-oe^="n"]').count(), 0);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('글이 든 네모를 아래에서 줄여도 글이 밖으로 넘치지 않는다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, stage), fits = f => f.locator(SHAPE('rect')).evaluate(n => { const r = document.createRange(); r.selectNodeContents(n); const a = n.getBoundingClientRect(), b = r.getBoundingClientRect(); return [b.top >= a.top - 1, b.bottom <= a.bottom + 1]; });
+  const pull = async by => { const r = await at(SHAPE('rect')); await drag(page, [r.x + r.w / 2, r.y + r.h], [0, by]); await soon(page); return (await at(SHAPE('rect'))).h / r.k; };
+  await put(page, 'rect'); const full = (await at(SHAPE('rect'))), tall = full.h / full.k; close(await pull(40), tall + 40 / full.k, 3); close(await pull(-80), tall - 40 / full.k, 3); await button(page, '글 쓰기').click(); await page.keyboard.type('우리 반이 함께 지킬 약속을 모둠마다 하나씩 정하고 칠판에 크게 적어 봅시다'); await page.keyboard.press('Escape'); await soon(page);
+  assert.ok(await pull(-400) > 60); assert.deepEqual(await fits(doc), [true, true]); const shown = await alone(context, await save(page)); assert.deepEqual(await fits(shown), [true, true]); assert.deepEqual(errors, []);
+});
+
+test('도형이나 빈 표 칸을 고른 채 글자를 치면 바로 그 안에 적히고, 옮기고 지우는 글쇠는 전처럼 듣는다', options, async t => {
+  const {page, doc, context, at, press, errors} = await setup(t, stage.replace('</section>', '<table style="position:absolute;left:100px;top:300px"><tr><td id="cell" style="width:200px;height:90px;border:1px solid #333"></td></tr></table></section>')), said = (f, s = SHAPE('rect')) => f.locator(s).evaluate(n => n.innerText.trim()), spot = () => doc.locator(SHAPE('rect')).evaluate(n => n.getBoundingClientRect().left);
+  await put(page, 'rect'); const x = await spot(); await page.keyboard.press('ArrowRight'); await soon(page); close(await spot(), x + 1, 0.1); await page.keyboard.type('Hello 1'); await soon(page); assert.equal(await page.locator('.cv-hx.typing').count(), 1); await page.keyboard.press('Escape'); await soon(page); assert.equal(await said(doc), 'Hello 1');
+  // 이미 글이 있으면 뒤에 이어 적는다. 실행 취소는 한 번에 하나씩이다
+  await page.keyboard.type('23'); await page.keyboard.press('Escape'); await soon(page); assert.equal(await said(doc), 'Hello 123'); await undo(page); assert.equal(await said(doc), 'Hello 1'); await page.locator('.cv-hx-frame').focus(); await soon(page);
+  for (const key of ['Control+b', 'Control+Backspace', 'Space']) { await page.keyboard.press(key); await soon(page); assert.deepEqual([await page.locator('.cv-hx.typing').count(), await said(doc)], [0, 'Hello 1'], key); }
+  // 한글은 조합하는 첫 글쇠부터 그 안에 들어간다
+  const cdp = await context.newCDPSession(page); await cdp.send('Input.imeSetComposition', {text: '하', selectionStart: 1, selectionEnd: 1}); await soon(page); assert.equal(await page.locator('.cv-hx.typing').count(), 1); await cdp.send('Input.insertText', {text: '학교'}); await page.keyboard.press('Escape'); await soon(page); assert.equal(await said(doc), 'Hello 1학교');
+  await page.keyboard.press('Control+d'); await soon(page, 250); assert.equal(await doc.locator(SHAPE('rect')).count(), 2); await page.keyboard.press('Delete'); await soon(page); assert.equal(await doc.locator(SHAPE('rect')).count(), 1); assert.equal(await doc.locator('[contenteditable]').count(), 0);
+  await press('#cell'); await page.keyboard.type('3교시'); await page.keyboard.press('Escape'); await soon(page); assert.equal(await said(doc, '#cell'), '3교시'); await press('#title'); await page.keyboard.type('x'); await soon(page); assert.equal(await said(doc, '#title'), '우리 반 약속', '글은 두 번 눌러 고친다');
+  const shown = await alone(context, await save(page)); assert.deepEqual([await said(shown), await said(shown, '#cell'), await shown.locator('[contenteditable]').count()], ['Hello 1학교', '3교시', 0]); assert.deepEqual(errors, []);
+});
+
+test('글을 치는 칸에서는 글쇠를 듣지 않는 발표도, 도형을 고른 채 다음 장으로 넘어간다', options, async t => {
+  const {page, doc, errors} = await setup(t, base(`<style>.s{position:absolute;inset:0;display:none}.s.on{display:block}</style><section class="s on"><h1>첫 장</h1></section><section class="s"><h1>둘째 장</h1></section><script>addEventListener('keydown',e=>{if(e.target.isContentEditable)return;const all=[...document.querySelectorAll('.s')],at=all.findIndex(n=>n.classList.contains('on')),to=at+(e.key==='ArrowRight')-(e.key==='ArrowLeft');if(all[to])all.forEach((n,i)=>n.classList.toggle('on',i===to))})</script>`));
+  await put(page, 'rect'); await soon(page); assert.equal(await doc.locator('[contenteditable]').count(), 1); await button(page, '다음 장').click(); await soon(page, 250); assert.equal(await doc.locator('.s.on h1').innerText(), '둘째 장'); assert.deepEqual(errors, []);
+});

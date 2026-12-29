@@ -13,7 +13,7 @@ import { htmlEditShape } from './in-shape.js';
 import { htmlEditPicture } from './in-picture.js';
 
 function htmlEditRuntime(player, channel, parts = []) {
-  const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', SHAPE = 'data-onba-shape', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
+  const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', READY = 'data-oe-ready', SHAPE = 'data-onba-shape', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
   const metas = new Map();
   post('hello'); player.show(false);
   let k = 1, editing = true, chosen = [], selected = null, typing = null, drag = null, serial = 0, lastBox = null, host = null, ui = null, fit = '', made = [];
@@ -53,7 +53,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   const hold = (on) => { if (held !== on) { held = on; post('held', { held }); } pace(); };
   const editOf = (id) => player.state.edits.find((e) => e.id === id);
   const cssOf = (id) => editOf(id)?.css || {};
-  const LENT = 'data-onba-lent', OWN = `*:not([${LENT}],[${LENT}] *)`, lends = (value) => /url\(["']?#/.test(value);      // 같은 문서의 다른 것을 이름으로 빌려 쓰는 값인지
+  const LENT = 'data-onba-lent', OWN = `*:not([${LENT}],[${LENT}] *,[${OFF}],[${OFF}] *,script)`, lends = (value) => /url\(["']?#/.test(value);      // 같은 문서의 다른 것을 이름으로 빌려 쓰는 값인지
   const isSvg = (n) => n.namespaceURI === 'http://www.w3.org/2000/svg' && n.localName !== 'svg';
   const round = (n) => Math.round(n * 100) / 100;
 
@@ -84,13 +84,15 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   /** 작은 벡터 그림의 빈틈. 선으로 그린 아이콘은 선을 딱 누르기 어렵다. */
   const hollow = (n) => { if (n.localName !== 'svg' || painted(n) || !unit(n)) return false; const r = n.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.05 && seen(n); };
-  /** 글자를 쪼갠 조각(span · 한 글자씩)을 누르면 그 조각이 든 글 덩어리를 고른다. */
+  /** 배지나 단추처럼 색이나 테두리가 있는 작은 칸. 한 글자씩 쪼갠 조각과, 바탕을 글자 모양으로 오린 것은 치지 않는다. */
+  const chip = (n) => /^inline-/.test(getComputedStyle(n).display) && (n.localName === 'a' || n.textContent.trim().length > 1) && painted(n) && getComputedStyle(n).backgroundClip !== 'text';
+  /** 글자를 쪼갠 조각(span, 한 글자씩)을 누르면 그 조각이 든 글 덩어리를 고른다. 그 칸에 다른 덩어리나 배지, 단추가 함께 있으면 올라가지 않는다. */
   function block(n) {
     if (n.localName === 'tspan') { const t = n.closest('text'); return t.querySelectorAll('tspan').length > 1 && n.textContent.trim().length > 1 ? n : t; }
     const whole = unit(n); if (whole) return whole;
     if (n.closest('svg') && n.localName !== 'svg') return n;
     let at = n;
-    while (at.parentElement && at.parentElement !== document.body && !MEDIA.has(at.localName) && /^inline/.test(getComputedStyle(at).display) && !/flex|grid/.test(getComputedStyle(at.parentElement).display) && at.parentElement.textContent.trim().length > at.textContent.trim().length) at = at.parentElement;
+    while (at.parentElement && at.parentElement !== document.body && !MEDIA.has(at.localName) && /^inline/.test(getComputedStyle(at).display) && !/flex|grid/.test(getComputedStyle(at.parentElement).display) && at.parentElement.textContent.trim().length > at.textContent.trim().length && (written(at.parentElement) || worded(at.parentElement))) at = at.parentElement;
     return at;
   }
   /** inert 로 막아 둔 층은 누르기와 글 고치기에서 통째로 빠진다. 고치는 동안에만 풀고, 장을 넘기거나 눌러 볼 때 돌려놓는다. */
@@ -108,16 +110,16 @@ function htmlEditRuntime(player, channel, parts = []) {
     // 글 옆의 빈 곳(제목 줄의 오른쪽 등)을 눌러도 그 글을 고른다.
     // 화면을 통째로 덮은 비치는 무늬나 막은 지나쳐 그 밑의 것을 고른다. 밑에 아무것도 없을 때만 그 막을 고른다.
     // 작은 벡터 그림의 빈틈을 누르면 뒤의 칸보다 그 그림을 고른다. 빈틈으로 보이는 글이나 그림은 그것을 고른다.
-    const line = slim(list, x, y); if (line) return line; let cover = null, gap = null;
+    const line = slim(list, x, y); if (line) return line; let cover = null, gap = null, beside = null;
     for (const n of list) {
       if (hollow(n)) { gap ||= n; continue; }
-      if (!painted(n, x, y) || !seen(n)) continue;
+      if (!painted(n, x, y)) { if (!beside && !wide(n) && (cell(n) || level(n, y)) && seen(n)) beside = n; continue; } if (!seen(n)) continue;
       if (gap && (wide(n) || !solid(n, x, y))) return gap;
-      if (!wide(n)) return block(n);
+      if (!wide(n)) return block(beside && (floor(n) || (n.contains(beside) && (cell(beside) || among(beside, x, y)))) ? beside : n);
       if (n === selected) { cover = n; break; } if (sheer(n, x, y)) { cover ||= n; continue; }
       if (!cover || ['img', 'image', 'video'].includes(n.localName)) cover = n; break;
     }
-    const found = gap || cover || list.find((n) => hasText(n) && seen(n));
+    const found = gap || beside || cover || list.find((n) => hasText(n) && seen(n));
     return found ? block(found) : null;
   }
   const wide = (n) => { const r = n.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
@@ -126,6 +128,16 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (wide(n)) return true; if (hasText(n)) return false; const r = n.getBoundingClientRect(), w = r.width / innerWidth, h = r.height / innerHeight;
     return (w >= 0.9 && h >= 0.7) || (h >= 0.9 && w >= 0.7) || (w >= 0.9 && h >= 0.5 && !MEDIA.has(n.localName) && long());
   }
+  /** 글이 적힌 자리를 모두 감싼 네모 */
+  const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+  /** 글과 같은 줄인지(level), 글이 적힌 네모 안인지(among). 줄과 줄 사이도 그 글로 본다. */
+  const level = (n, y) => { if (!hasText(n)) return false; const r = lines(n); return y >= r.top - 4 && y <= r.bottom + 4; }, among = (n, x, y) => { const r = lines(n); return level(n, y) && x >= r.left - 4 && x <= r.right + 4; };
+  /** 아직 글이 없는 표 칸, 목록 줄, 문단. 여기에도 글을 쓸 수 있다. */
+  const blank = (n) => /^(td|th|li|p|h[1-6])$/.test(n.localName) && !n.textContent.trim() && !n.querySelector('img,svg,canvas,video,audio,iframe,input,button,hr');
+  /** 어디를 눌러도 그 칸을 고르는 것: 글이 바로 든 표 칸과, 글을 쓸 빈 칸 */
+  const cell = (n) => blank(n) || (/^t[dh]$/.test(n.localName) && hasText(n));
+  /** 장의 것을 통째로 담은 칸인지. 지우면 그 장이 비고, 복제하면 다른 장까지 덮는다. 화면을 덮은 그림이나 무늬는 아니다. */
+  const whole = (n) => (long() ? n.getBoundingClientRect().height >= document.documentElement.scrollHeight * 0.8 : floor(n)) && (/^(section|article|main)$/.test(n.localName) ? n.childElementCount > 0 : !!(n.innerText ?? n.textContent).trim());
   /** 이 요소가 놓인 장의 네모. 하나만 맞출 때와 맞춤선의 기준이다. 아래로 긴 쪽에서는 화면 너비를 채운 구역을 본다. */
   function room(node) {
     for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) if (!isSvg(n) && (long() ? n.getBoundingClientRect().width >= innerWidth * 0.9 : floor(n))) return n.getBoundingClientRect();
@@ -138,17 +150,18 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   /** 발표가 원래 누를 수 없게 해 둔 것인지. 고치는 동안 걸어 둔 규칙을 잠깐 끄고 읽는다. */
   const idle = new WeakMap(), passive = (n) => { if (!idle.has(n)) { reach.disabled = true; idle.set(n, getComputedStyle(n).pointerEvents === 'none'); reach.disabled = !editing; } return idle.get(n); };
-  let dot = null;
+  let pen = null; const sheetOf = () => (pen ||= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })), dot = () => [...pen.getImageData(0, 0, 1, 1).data];
+  /** 그림에서 그 자리의 점([빨강, 초록, 파랑, 진하기]). 그림이 없는 자리면 빈 목록, 읽을 수 없는 그림(다른 곳의 주소)이면 null */
+  function dotOf(n, x, y) {
+    const s = getComputedStyle(n), r = n.getBoundingClientRect(), iw = n.naturalWidth ?? n.videoWidth ?? n.width, ih = n.naturalHeight ?? n.videoHeight ?? n.height; if (!iw || !ih) return [];
+    const sx = r.width / iw, sy = r.height / ih, z = s.objectFit === 'cover' ? Math.max(sx, sy) : ['contain', 'scale-down'].includes(s.objectFit) ? Math.min(sx, sy) : 0, zx = z || sx, zy = z || sy;
+    const px = (x - r.left - (r.width - iw * zx) / 2) / zx, py = (y - r.top - (r.height - ih * zy) / 2) / zy; if (px < 0 || py < 0 || px >= iw || py >= ih) return [];
+    try { sheetOf().clearRect(0, 0, 1, 1); pen.drawImage(n, Math.floor(px), Math.floor(py), 1, 1, 0, 0, 1, 1); return dot(); } catch { pen = null; return null; }      // 다른 곳의 그림을 한 번 그리면 이 판은 더 읽을 수 없다
+  }
   /** 밑이 비쳐 보이는 막인지 */
   function sheer(n, x, y) {
     const s = getComputedStyle(n); if (Number(s.opacity) < 0.95 || s.mixBlendMode !== 'normal' || s.maskImage !== 'none') return true;
-    if (n.localName === 'img') {
-      // 그림은 누른 자리의 점이 비치는지 직접 본다. 읽을 수 없는 그림(다른 곳의 주소)은 막힌 것으로 본다.
-      const r = n.getBoundingClientRect(), iw = n.naturalWidth, ih = n.naturalHeight; if (!iw || !ih) return true;
-      const sx = r.width / iw, sy = r.height / ih, z = s.objectFit === 'cover' ? Math.max(sx, sy) : ['contain', 'scale-down'].includes(s.objectFit) ? Math.min(sx, sy) : 0, zx = z || sx, zy = z || sy;
-      const px = (x - r.left - (r.width - iw * zx) / 2) / zx, py = (y - r.top - (r.height - ih * zy) / 2) / zy; if (px < 0 || py < 0 || px >= iw || py >= ih) return true;
-      try { dot ||= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }); dot.clearRect(0, 0, 1, 1); dot.drawImage(n, Math.floor(px), Math.floor(py), 1, 1, 0, 0, 1, 1); return dot.getImageData(0, 0, 1, 1).data[3] < 200; } catch { return false; }
-    }
+    if (n.localName === 'img') { const v = dotOf(n, x, y); return !!v && !(v[3] >= 200); }      // 누른 자리의 점이 비치는지 직접 본다. 읽을 수 없으면 막힌 것으로 본다
     if (MEDIA.has(n.localName) || isSvg(n)) return n.localName !== 'video' && passive(n);
     const alpha = /^rgba\(.*,\s*([\d.]+)\)$/.exec(s.backgroundColor); if (!alpha || Number(alpha[1]) > 0.95) return clear(s.backgroundColor) && passive(n);
     return s.backgroundImage === 'none' || /transparent|rgba\(/.test(s.backgroundImage) || passive(n);
@@ -164,19 +177,27 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (node && !editOf(id) && !meta.live && player.signature(node) !== meta.sig && player.scene() === (meta.scene ?? null)) meta.live = true;
     return meta;
   }
-  const hex = (color) => {
-    if (!color || clear(color) || !CSS.supports('color', color)) return '';
-    const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true });
-    x.fillStyle = '#000'; x.fillStyle = color; x.fillRect(0, 0, 1, 1); return '#' + [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
-  };
-  const hasText = (n) => !!n.textContent.trim() && !['script', 'style', 'svg'].includes(n.localName) && (isSvg(n) ? ['text', 'tspan'].includes(n.localName) : [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) || [...n.querySelectorAll('*')].every((c) => /^inline|^contents$|^none$/.test(getComputedStyle(c).display) || c.localName === 'br'));
+  /** 색 글자를 [빨강, 초록, 파랑, 진하기]로 읽는다. */
+  const rgba = (color) => { const x = sheetOf(); x.clearRect(0, 0, 1, 1); x.fillStyle = '#000'; x.fillStyle = color; x.fillRect(0, 0, 1, 1); return dot(); };
+  const hex = (color) => (!color || clear(color) || !CSS.supports('color', color) ? '' : '#' + rgba(color).slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join(''));
+  const written = (n) => [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim());
+  // 배지나 단추만 늘어놓은 줄은 글이 아니다. 그 줄의 글로 고치면 배지와 단추가 사라진다.
+  const hasText = (n) => !!n.textContent.trim() && !['script', 'style', 'svg'].includes(n.localName) && (isSvg(n) ? ['text', 'tspan'].includes(n.localName) : written(n) || ((/^h[1-6]$/.test(n.localName) || ![...n.children].some(chip)) && [...n.querySelectorAll('*')].every((c) => /^inline|^contents$|^none$/.test(getComputedStyle(c).display) || c.localName === 'br')));
+  /** 여러 요소를 한꺼번에 볼 때(pieces) 같은 칸의 답을 거듭 구하지 않게 적어 둔다. */
+  let answers = null; const worded = (n) => { if (!answers) return hasText(n); if (!answers.has(n)) answers.set(n, hasText(n)); return answers.get(n); };
   const rowsOf = (node) => (node.localName === 'text' ? [...node.children].filter((c) => c.localName === 'tspan') : []);
-  const brief = (node) => { const svg = isSvg(node), id = idOf(node); return { id, meta: metaOf(id), tag: node.localName, svg, text: hasText(node), image: ['img', 'image'].includes(node.localName), shape: svg && !['text', 'tspan', 'g', 'image', 'use'].includes(node.localName) }; };
+  const brief = (node) => { const svg = isSvg(node), id = idOf(node); return { id, meta: metaOf(id), tag: node.localName, svg, text: hasText(node), image: ['img', 'image'].includes(node.localName), shape: svg && !['text', 'tspan', 'g', 'image', 'use'].includes(node.localName), whole: whole(node) }; };
+  /** 고른 것을 알아보게 보여 줄 글. 칸과 칸 사이를 띄우고, 긴 칸은 앞부분만 읽는다. */
+  function glance(node) {
+    if (isSvg(node) || node.localName === 'svg' || hasText(node)) return player.say(node); let out = '';
+    for (const c of node.childNodes) { if (out.length > 200) break; if (c.nodeType === 3) out += c.data; else if (c.nodeType === 1 && !c.hasAttribute(OFF) && !apart(c) && !['script', 'style', 'template', 'noscript'].includes(c.localName)) out += ` ${glance(c)} `; }
+    return out;
+  }
   function info(node = selected) {
     const s = getComputedStyle(node), trail = [];
     for (let p = node.parentElement; p && p !== document.body && trail.length < 6; p = p.parentElement) trail.push({ tag: p.localName, words: p.textContent.replace(/\s+/g, ' ').trim().slice(0, 24) });
     const svg = isSvg(node), background = s.backgroundImage.match(/^url\(/) ? true : false;
-    return { ...brief(node), words: player.say(node).replace(/\s+/g, ' ').trim().slice(0, 80), trail,
+    return { ...brief(node), roomy: !svg && roomy(node), words: glance(node).replace(/\s+/g, ' ').trim().slice(0, 80), trail,
       plain: svg ? (rowsOf(node).length > 1 ? rowsOf(node).map((n) => n.textContent).join('\n') : node.textContent) : null, background, drawn: node.localName === 'canvas',
       color: hex(svg ? s.fill : s.color), fill: svg ? hex(s.fill) : hex(s.backgroundColor), stroke: svg ? hex(s.stroke) : '',
       fontSize: round(parseFloat(s.fontSize)), fontFamily: s.fontFamily.split(',')[0].replace(/["']/g, '').trim(), fontWeight: Number(s.fontWeight), italic: s.fontStyle !== 'normal', underline: /underline/.test(s.textDecorationLine),
@@ -195,18 +216,18 @@ function htmlEditRuntime(player, channel, parts = []) {
   const picked = () => [...chosen];
   /** Shift 를 누른 채 누르면 고른 것에 넣거나 뺀다. */
   function toggle(node) { const list = chosen.filter((n) => !floor(n)), on = list.find((n) => n.contains(node)); pick(on ? list.filter((n) => n !== on) : [...list, node]); }
-  /** 이 장에서 고를 수 있는 것들(문서 차례로). 장의 바탕과, 위에 놓인 다른 장에 가려진 것은 뺀다. whole 이면 화면 밖에 있는 것까지 모은다. */
-  function pieces(whole = false) {
+  /** 이 장에서 고를 수 있는 것들(문서 차례로). 장의 바탕과, 위에 놓인 다른 장에 가려진 것은 뺀다. far 이면 화면 밖에 있는 것까지 모은다. */
+  function pieces(far = false) {
     open();
-    const out = new Set(), x = innerWidth / 2, y = innerHeight / 2, sheet = (n) => { let at = n; for (let p = n; p; p = p.parentElement) if (p.localName === 'svg') at = p; return at; };
+    answers = new Map(); const out = new Set(), x = innerWidth / 2, y = innerHeight / 2, sheet = (n) => { let at = n; for (let p = n; p; p = p.parentElement) if (p.localName === 'svg') at = p; return at; };
     const top = document.elementsFromPoint(x, y).find((n) => n !== host && wide(n) && painted(n, x, y) && seen(n) && !sheer(n, x, y)), lid = top && sheet(top);
     const bare = (n) => { const r = n.getBoundingClientRect(), list = document.elementsFromPoint((Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2), at = list.indexOf(sheet(n)), over = list.indexOf(lid); return at >= 0 && (!lid || lid.contains(n) || over < 0 || at < over); };
     for (const n of document.body.querySelectorAll('*')) {
-      if (out.size >= (whole ? 3000 : 300)) break; const r = n.getBoundingClientRect();
-      if (!(isSvg(n) ? r.width || r.height : r.width && r.height) || (!whole && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)) || !(hasText(n) || painted(n)) || !seen(n)) continue;
-      const at = block(n); if (!out.has(at) && !floor(at) && (whole || bare(at))) out.add(at);
+      if (out.size >= (far ? 3000 : 300)) break; const r = n.getBoundingClientRect();
+      if (!(isSvg(n) ? r.width || r.height : r.width && r.height) || (!far && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)) || !(hasText(n) || painted(n)) || !seen(n)) continue;
+      const at = block(n); if (!out.has(at) && !floor(at) && (far || bare(at))) out.add(at);
     }
-    return [...out];
+    answers = null; return [...out];
   }
   const tellPicked = () => post('selected', { info: selected ? info() : null, many: chosen.map(brief) });
 
@@ -262,7 +283,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     freeze(true); if (chosen.length === 1 && mover(selected) !== selected && type !== 'move') select(mover(selected));
     const all = hands(movers()), node = all[0].node, s = getComputedStyle(node);
     for (const v of all) { v.mid = middle(v.node); v.scale = getComputedStyle(v.node).scale; }
-    drag = { ...all[0], type, all, x: e.clientX, y: e.clientY, box: around(all.map((v) => v.node.getBoundingClientRect())), own: own(node), live: false, size: sizeOf(node),
+    drag = { ...all[0], type, all, x: e.clientX, y: e.clientY, box: around(all.map((v) => v.node.getBoundingClientRect())), own: own(node), live: false, size: sizeOf(node), seat: cssOf(all[0].id).translate || '',
       w: parseFloat(s.width), h: parseFloat(s.height), rotate: parseFloat(s.rotate) || 0 };
   }
   /** 붙들고 있을 곳(a, b: 가운데에서 가로 · 세로로 몇 번째 끝인지)의 화면 자리 */
@@ -333,15 +354,20 @@ function htmlEditRuntime(player, channel, parts = []) {
         // 그림은 한쪽만 늘이거나 줄여도 눌리지 않게, 틀의 두 쪽을 모두 적고 남는 쪽을 자른다(in-picture.js).
         const wide = d.type === 'e'; d.next = pinned(d, kit.framed(d.node, Math.max(8, d.w + (wide ? ox : 0)), Math.max(4, d.h + (wide ? 0 : oy))), wide ? -1 : 0, wide ? 0 : -1);
       } else if (d.type === 'e') d.next = pinned(d, { width: `${round(Math.max(8, d.w + ox))}px`, 'max-width': 'none', 'min-width': '0', ...grow(across) }, -1, 0);
-      else d.next = pinned(d, { height: `${round(Math.max(4, d.h + oy))}px`, 'max-height': 'none', 'min-height': '0', ...grow(!across) }, 0, -1);
+      else {
+        // 글이 든 도형은 글보다 작아지지 않게 가장 낮은 높이만 적는다.
+        const tall = `${round(Math.max(4, d.h + oy))}px`; d.next = pinned(d, { ...(d.node.hasAttribute(SHAPE) && roomy(d.node) ? { height: 'auto', 'min-height': tall } : { height: tall, 'min-height': '0' }), 'max-height': 'none', ...grow(!across) }, 0, -1);
+      }
     }
     preview(d.next); d.list = [{ id: d.id, css: d.next }]; frame();
   }
   function endDrag() {
     const d = drag; drag = null; line(null, null); ui.querySelector('.net').hidden = true; pace(); if (!d) return;
-    // 네모로 고르기. 끌지 않고 누르기만 했으면 누른 바탕을 고르고, Shift 를 누르고 있었으면 고른 것을 그대로 둔다.
-    if (d.type === 'net') { lastBox = null; if (d.live) pick(d.found.filter(seen)); else if (!d.add) select(d.pick); return; }
+    // 네모로 고르기. 끌지 않고 누르기만 했으면 누른 바탕이나 글을 고르고, Shift 를 누르고 있었으면 글만 더하거나 뺀다.
+    if (d.type === 'net') { lastBox = null; if (d.live) pick(d.found.filter(seen)); else if (!d.add) select(d.pick); else if (d.pick && !floor(d.pick)) toggle(d.pick); return; }
     nextFrame(() => unstill(d.all.map((v) => v.node)));
+    // 글처럼 차례로 놓인 것은 크기가 바뀌면 옆의 것과 함께 자리를 잡는다. 끄는 동안 붙들던 자리(translate)를 남기면 나란한 것끼리 어긋난다.
+    if (/^[es]$/.test(d.type) && d.next && !d.rotate && !isSvg(d.node) && /static|relative/.test(getComputedStyle(d.node).position)) d.list = [{ id: d.id, css: { ...d.next, translate: d.seat } }];
     if (d.live && d.list) changes(d.list); else { if (d.all.some((v) => v.css.display)) post('reset'); if ('pick' in d) select(d.pick); }
   }
 
@@ -356,7 +382,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   /** 저장할 글: 고치느라 붙은 것과 숨긴 조각, 따로 넣은 것을 뺀다. */
   function clean(node) {
     const box = node.cloneNode(true); [...box.querySelectorAll(`[${OFF}]`), ...aparts(box)].forEach((n) => n.remove());
-    for (const n of box.querySelectorAll('*')) { for (const a of [HOLD, AWAY, 'contenteditable']) n.removeAttribute(a); if (n.getAttribute('style') === '') n.removeAttribute('style'); }
+    for (const n of box.querySelectorAll('*')) { for (const a of [HOLD, AWAY, READY, 'contenteditable']) n.removeAttribute(a); if (n.getAttribute('style') === '') n.removeAttribute('style'); }
     return box.innerHTML;
   }
   /** 발표의 스크립트가 글자나 낱말마다 쪼개 놓은 글인지. 이런 글은 쪼갠 조각을 저장하지 않는다(다음에 열 때 두 번 쪼개진다). */
@@ -372,8 +398,13 @@ function htmlEditRuntime(player, channel, parts = []) {
     for (let n = node; n; n = n.parentElement) { const s = getComputedStyle(n); for (const at of n.contains(document.body) ? [n, root] : [n]) { if (fixed(s.overflowX)) all.push([at, 'scrollLeft', at.scrollLeft]); if (fixed(s.overflowY)) all.push([at, 'scrollTop', at.scrollTop]); } }
     return () => { for (const [at, side, was] of all) if (at[side] !== was) at[side] = was; };
   }
-  /** 넣은 도형 가운데 안에 글을 칠 수 있는 것(네모나 동그라미처럼 칸으로 만든 것). 비어 있어도 칠 수 있다. */
-  const roomy = (n) => n.hasAttribute(SHAPE) && n.localName !== 'svg' && !n.matches(THIN);
+  /** 비어 있어도 글을 칠 수 있는 것: 칸으로 만든 도형(네모, 동그라미)과 아직 글이 없는 표 칸, 목록 줄, 문단 */
+  const roomy = (n) => (n.hasAttribute(SHAPE) ? n.localName !== 'svg' && !n.matches(THIN) : blank(n));
+  /** 칸 안의 빈 곳(y)과 같은 줄에 있는 글. 여럿이면 가장 가까운 것이다. */
+  function inRow(node, x, y) {
+    const far = (n) => { const r = lines(n); return Math.max(r.left - x, x - r.right, 0); }, all = [...node.querySelectorAll('*')].filter((n) => !isSvg(n) && level(n, y) && seen(n));
+    return all.length ? block(all.sort((a, b) => far(a) - far(b))[0]) : null;
+  }
   /** 벡터 그림 안으로 들어가 그 자리의 조각을 고른다. 딱 맞는 조각이 없으면 가장 가까운 것(같으면 작은 것)을 고른다. */
   function enter(svg, [x, y] = middle(svg)) {
     const all = [...svg.querySelectorAll('*')].filter((n) => isSvg(n) && MEDIA.has(n.localName) && !n.closest('defs,symbol,clipPath,mask,pattern,marker') && seen(n)), at = document.elementsFromPoint(x, y).find((n) => all.includes(n));
@@ -382,15 +413,34 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   function type(node, spot) {
     if (node.localName === 'svg' && !node.hasAttribute(SHAPE) && unit(node)) { enter(node, spot); return; }
-    if (isSvg(node) || !(hasText(node) || roomy(node))) { post(node.hasAttribute(SHAPE) ? 'need-box' : 'need-text'); return; }
+    if (isSvg(node) || !(hasText(node) || roomy(node))) {
+      const near = spot && !isSvg(node) && !floor(node) && !node.hasAttribute(SHAPE) && inRow(node, ...spot); if (near) type(near); else post(node.hasAttribute(SHAPE) ? 'need-box' : 'need-text');
+      return;
+    }
     if (typing?.node === node) { node.focus({ preventScroll: true }); return; }
-    select(node); idOf(node); freeze(true);
+    select(node); prime(null); idOf(node); freeze(true);
     const back = snapshot(node); if (!node.hasChildNodes()) node.append(document.createElement('br'));      // 빈 칸에서도 커서가 글이 놓일 가운데에 보인다
-    typing = { node, put: aparts(node), before: node.innerHTML, words: node.innerText, back, split: split(node), mode: node.getAttribute('contenteditable'), seat: seats(node) }; player.state.hold = node;
-    node.setAttribute('contenteditable', 'true'); node.focus({ preventScroll: true });
+    typed(node, back); node.setAttribute('contenteditable', 'true'); node.focus({ preventScroll: true });
     const r = document.createRange(); r.selectNodeContents(node); if (typing.put.length) { const end = tail(); r.setEnd(end.startContainer, end.startOffset); } const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  /** 이제부터 이 요소의 글을 친다. */
+  function typed(node, back = snapshot(node), mode = node.getAttribute('contenteditable')) {
+    typing = { node, put: aparts(node), before: node.innerHTML, words: node.innerText, back, split: split(node), mode, seat: seats(node) }; player.state.hold = node;
     ui.querySelector('.box').classList.add('typing'); post('typing', { on: true });
   }
+  /**
+   * 도형이나 빈 칸을 고르면 커서를 보이지 않게 미리 넣어 둔다. 바로 글자를 치면 그 안에 적힌다(write). 다른 글쇠는 전처럼 고른 것에 쓴다.
+   * 글쇠를 누른 뒤에 넣으면 한글의 첫 글자가 영문으로 들어간다. 손가락으로 쓰는 기기에서는 화면 자판이 올라오므로 하지 않는다.
+   */
+  let primed = null; const keyed = matchMedia('(pointer: fine)');
+  function prime(node) {
+    if (primed === node) return;
+    if (primed) { primed.removeAttribute('contenteditable'); primed.removeAttribute(READY); if (document.activeElement === primed) primed.blur(); }
+    primed = node; if (!node) return;
+    node.setAttribute(READY, ''); node.setAttribute('contenteditable', 'true'); node.focus({ preventScroll: true }); getSelection().selectAllChildren(node); getSelection().collapseToEnd();
+  }
+  /** 미리 넣어 둔 커서에서 글자를 치기 시작한다. */
+  function write() { const node = primed; if (!node || typing) return; primed = null; node.removeAttribute(READY); if (document.activeElement !== node) node.focus({ preventScroll: true }); idOf(node); freeze(true); typed(node, snapshot(node), null); recall(); }
   /** 치는 칸에서 따로 넣은 것을 뺀 제 글의 끝. 넣은 것의 바로 앞자리는 브라우저가 넣은 것의 첫머리로 볼 때가 있어, 마지막 글이나 줄바꿈을 찾아 잡는다. */
   function tail() {
     const walker = document.createTreeWalker(typing.node, 5, (n) => (typing.put.includes(n) ? 2 : (n.localName === 'br' || (n.nodeType === 3 && n.data.trim())) && (n.nodeType === 3 ? n.parentElement : n).getClientRects().length ? 1 : 3)), r = document.createRange(); r.setStart(typing.node, 0);
@@ -433,14 +483,47 @@ function htmlEditRuntime(player, channel, parts = []) {
     }
     return document.body;
   }
-  /** 장 안에 자리를 잡으려면 그 장이 기준이 되어야 한다. 기준으로 삼아도 안의 것이 움직이지 않을 때만 그렇게 한다. */
+  /**
+   * 장 안에 자리를 잡으려면 그 장이 기준이 되어야 한다. 기준으로 삼아도 안의 것이 움직이지 않을 때만 그렇게 한다.
+   * 길게 내려가는 쪽에서는 앞뒤 차례도 그 칸 안에 가둔다(isolation). 그러지 않으면 넣은 것이 위에 붙는 머리줄을 덮는다. 안에 떠 있는 단추나 뒤로 보낸 것이 있으면 그 차례가 바뀌므로 가두지 않는다(rise).
+   */
   function ground(at) {
-    const s = getComputedStyle(at); if (at === document.body || s.position !== 'static' || s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || /paint|layout|strict|content/.test(s.contain)) return null;
-    const kids = [...at.querySelectorAll('*')].slice(0, 200), rects = () => kids.map((n) => { const r = n.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}`; }).join(), id = idOf(at), old = editOf(id), before = rects(), list = player.state.edits;
-    const css = { position: 'relative' }, next = { ...metaOf(id), ...old, id, css: { ...old?.css, ...css } }; player.apply(old ? list.map((e) => (e === old ? next : e)) : [...list, next]);
-    if (rects() !== before) { player.apply(list); return null; }
+    const id = at === document.body ? '' : idOf(at), old = editOf(id), list = player.state.edits, css = { ...based(at), ...(long() && at !== document.body && !sealed(at) && ![...at.querySelectorAll('*')].map((n) => getComputedStyle(n)).some((s) => Number(s.zIndex) < 0 || floats(s)) ? { isolation: 'isolate' } : {}) }; if (!Object.keys(css).length) return null;
+    const next = { ...metaOf(id), ...old, id, css: { ...old?.css, ...css } }; player.apply(old ? list.map((e) => (e === old ? next : e)) : [...list, next]);
     return { id, meta: metaOf(id), css };
   }
+  function based(at) {
+    const s = getComputedStyle(at); if (at === document.body || s.position !== 'static' || s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || /paint|layout|strict|content/.test(s.contain)) return {};
+    const kids = [...at.querySelectorAll('*')].slice(0, 200), rects = () => kids.map((n) => { const r = n.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}`; }).join(), id = idOf(at), old = editOf(id), before = rects(), list = player.state.edits;
+    const css = { position: 'relative' }, next = { ...metaOf(id), ...old, id, css: { ...old?.css, ...css } }; player.apply(old ? list.map((e) => (e === old ? next : e)) : [...list, next]);
+    const still = rects() === before; player.apply(list); return still ? css : {};
+  }
+  const INK = '#1d2433', LIGHT = '#ffffff';
+  /** 모양의 값에 적힌 색들의 가운데 색. 반 넘게 비치는 색은 뺀다. 남는 색이 없으면 null */
+  const mix = (...values) => { const all = values.flatMap((v) => v.match(/[a-z]+\([^()]*\)/g) || []).filter((v) => CSS.supports('color', v)).map(rgba).filter((v) => v[3] > 127); return all.length ? [0, 1, 2].map((i) => all.reduce((sum, v) => sum + v[i], 0) / all.length) : null; };
+  /** 그 자리에서 node 뒤로 보이는 바탕의 색. 사진 무늬처럼 알 수 없으면 null */
+  function backOf(node, x, y) {
+    for (const n of document.elementsFromPoint(x, y)) {
+      if (n === host || node.contains(n) || ['text', 'tspan'].includes(n.localName) || !painted(n, x, y) || !seen(n)) continue; const s = getComputedStyle(n), lent = isSvg(n) && /url\(["']?#([^"')]+)/.exec(s.fill);
+      if (['img', 'canvas', 'video'].includes(n.localName)) { const v = dotOf(n, x, y); if (v && !(v[3] > 127)) continue; return v; }
+      if (n.localName === 'image' || (!isSvg(n) && s.backgroundImage.includes('url('))) return null;
+      const color = isSvg(n) ? mix(...(lent ? [...document.getElementById(lent[1])?.querySelectorAll('stop') || []].map((v) => getComputedStyle(v).stopColor) : [s.fill])) : mix(s.backgroundImage) || mix(s.backgroundColor); if (color) return color;
+    }
+    return null;
+  }
+  /** 새로 넣은 글(node)을 (x, y)를 가운데로 놓을 때의 색. 뒤의 바탕이 어두우면 흰색이다. 바탕의 색을 알 수 없으면 이 장에서 가장 큰 글이 밝은지 본다(밝은 글을 쓴 장은 바탕이 어둡다). */
+  function inkOver(node, x, y) {
+    const light = (rgb) => rgb.slice(0, 3).map((v) => (v / 255 <= 0.04 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const across = node.getBoundingClientRect().width, backs = [-0.4, 0, 0.4].map((part) => backOf(node, Math.max(0, Math.min(innerWidth - 1, x + across * part)), y)).filter(Boolean).map(light), sizeOf = (n) => parseFloat(getComputedStyle(n).fontSize);
+    const least = (ink) => Math.min(...backs.map((v) => (Math.max(v, ink) + 0.05) / (Math.min(v, ink) + 0.05))); if (backs.length) return least(1) > least(light(rgba(INK))) ? LIGHT : INK;
+    const title = pieces().filter((n) => n !== node && hasText(n)).sort((a, b) => sizeOf(b) - sizeOf(a))[0]; return title && light(rgba(getComputedStyle(title)[isSvg(title) ? 'fill' : 'color'])) > 0.4 ? LIGHT : INK;
+  }
+  /** 안의 앞뒤 차례가 이미 바깥과 섞이지 않는 칸인지. 흔한 것만 본다. 놓쳐도 isolation 을 한 번 더 적을 뿐 모습은 같다. */
+  const sealed = (n) => { const s = getComputedStyle(n); return s.isolation === 'isolate' || (s.zIndex !== 'auto' && s.position !== 'static') || s.transform !== 'none' || Number(s.opacity) < 1; };
+  /** 화면에 붙어 떠 있는 것(위에 붙는 머리줄, 떠 있는 단추)인지 */
+  const floats = (s) => /fixed|sticky/.test(s.position) && Number(s.zIndex) > 0;
+  /** 넣은 것의 앞뒤 차례. 긴 쪽에서 앞뒤 차례를 가두지 못한 칸에 넣을 때는 떠 있는 것보다 아래에 둔다. */
+  const rise = (at) => (!long() || (at !== document.body && sealed(at)) ? '50' : String(Math.min(50, ...[...document.body.querySelectorAll('*')].map((n) => getComputedStyle(n)).filter(floats).map((s) => Number(s.zIndex) - 1))));
   /** size: 놓일 칸의 짧은 쪽을 100 으로 본 크기들({ width: 32 }). 어떤 크기의 무대에서도 비슷하게 보이도록 여기서 px 로 바꾼다. */
   async function insert({ id, tag, attrs, html, src, css, size = {} }) {
     if (tag === 'img') { const shot = new Image(); shot.src = src; try { await shot.decode(); } catch { /* 크기를 모르면 정한 너비로 넣는다 */ } const tall = shot.naturalHeight / (shot.naturalWidth || 1); if (tall && parseFloat(css.width) * tall > innerHeight * 0.8) css = { ...css, width: `${round(innerHeight * 0.8 / tall)}px` }; if (tall) css = { ...css, 'aspect-ratio': String(round(1 / tall * 1000) / 1000) }; }
@@ -448,7 +531,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     // 길게 내려가는 쪽은 좁은 화면으로도 본다. 가로 자리를 px 로 적지 않고 가운데에 두어 너비 안에 들게 한다(옮긴 뒤는 player.js 의 within).
     const page = long(); if (page) css = { right: '0px', margin: '0 auto', width: 'fit-content', 'max-width': '100%', ...css, 'white-space': 'normal' };
     const at = home(), body = at === document.body, short = Math.min((!body && at.clientWidth) || innerWidth, (!body && !page && at.clientHeight) || innerHeight); css = { ...css, ...Object.fromEntries(Object.entries(size).map(([name, v]) => [name, `${Math.round(short * v / 100)}px`])) };
-    const also = ground(at), scene = player.scene(), edit = { id, add: { tag, attrs, path: player.pathOf(at, true) }, ctx: player.chunks(at).slice(0, 12), html, src, css: { position: 'absolute', left: '0px', top: '0px', 'z-index': '50', margin: '0', ...css } };
+    const also = ground(at), scene = player.scene(), edit = { id, add: { tag, attrs, path: player.pathOf(at, true) }, ctx: player.chunks(at).slice(0, 12), html, src, css: { position: 'absolute', left: '0px', top: '0px', 'z-index': rise(at), margin: '0', ...css } };
     if (scene !== null) edit.scene = scene;
     player.apply([...player.state.edits, edit]);
     const node = player.nodeOf(id); if (!node) return; const r = node.getBoundingClientRect(), step = 24 / k; let x = innerWidth / 2, y = innerHeight / 2;
@@ -457,8 +540,18 @@ function htmlEditRuntime(player, channel, parts = []) {
     const rows = Math.max(1, Math.floor(Math.min(innerWidth - r.width, innerHeight - r.height) / 2 / step)) + 1;
     for (let i = 1; taken.some(([a, b]) => Math.hypot(a - x, b - y) < step / 2); i++) { x = innerWidth / 2 + (i % rows - 2 * Math.floor(i / rows)) * step; y = innerHeight / 2 + i % rows * step; }
     const p = basis(node).to(x - r.width / 2 - r.left, y - r.height / 2 - r.top);
+    if (tag === 'div' && !css.color) edit.css.color = inkOver(node, x, y);
     if (!page) edit.css.left = `${round(p[0])}px`; else if (Math.abs(p[0]) >= 1) edit.css.translate = `${round(p[0])}px 0px`; edit.css.top = `${round(p[1])}px`;
     post('add', { edit: JSON.parse(JSON.stringify(edit)), also });
+  }
+  /** 마우스를 올려 떠오른 모습(:hover)을 잠깐 풀고 일한다. 그러지 않으면 떠오른 자리와 색이 복사한 것에 굳는다. */
+  function calm(job) {
+    const HOVER = /(?<!\\):hover\b/g, off = [], walk = (rules) => { for (const r of rules) { if (r.selectorText?.match(HOVER)) off.push([r, r.selectorText]); if (r.cssRules) walk(r.cssRules); } }, hush = document.createElement('style');
+    for (const s of [...document.styleSheets, ...document.adoptedStyleSheets]) try { walk(s.cssRules); } catch { /* 다른 곳에서 불러온 모양은 읽을 수 없다 */ }
+    if (!off.length) return job();
+    // 천천히 바뀌는 모습(transition)이 끼면 떠오른 값이 그대로 읽힌다. 되돌릴 때도 한 번 읽어, 바뀌는 모습이 새로 돌지 않게 한다.
+    hush.textContent = '*:not(#_oe#_oe#_oe),*::before,*::after{transition:none!important}'; document.head.append(hush);
+    try { for (const [r, text] of off) r.selectorText = text.replace(HOVER, ':not(*)'); return job(); } finally { for (const [r, text] of off) r.selectorText = text; void document.body.offsetWidth; hush.remove(); }
   }
   /** #id 로 적은 모양은 복제한 것에 걸리지 않는다. 원래 것과 달라진 값을 직접 적어 같은 모습으로 만든다. */
   function alike(from, to, css) {
@@ -486,28 +579,37 @@ function htmlEditRuntime(player, channel, parts = []) {
     }
     for (const n of all) n.removeAttribute('id'); names.forEach(({ n }, i) => { n.id = `onba-${id}-${i}`; });
   }
-  /** 복제한 것을 고친 목록에 적을 모양으로 만든다. */
+  /** 캔버스에 그려진 것은 복사되지 않는다. 지금 모습의 그림(img)으로 바꾼다. 읽을 수 없으면 null */
+  function shot(canvas) {
+    let src = ''; try { src = canvas.toDataURL(); if (src.length > 2e6) src = canvas.toDataURL('image/webp', 0.9); } catch { return null; }
+    const out = document.createElement('img'), s = getComputedStyle(canvas); for (const a of canvas.attributes) if (!['width', 'height'].includes(a.name)) out.setAttribute(a.name, a.value);
+    out.alt = canvas.getAttribute('aria-label') || ''; out.src = src; for (const name of ['width', 'height']) out.style.setProperty(name, player.scaled(s[name], fit));
+    if (s.maxWidth !== 'none') Object.assign(out.style, { maxWidth: s.maxWidth, height: 'auto', aspectRatio: `${parseFloat(s.width)} / ${parseFloat(s.height)}` }); return out;      // 좁은 화면에서도 눌리지 않게
+  }
+  /** 복제한 것을 고친 목록에 적을 모양으로 만든다. 스크립트는 뺀다. 저장본에서 한 번 더 돈다. */
   function twin(node, id) {
-    const from = editOf(node.getAttribute(ATTR)), attrs = {}, inner = node.cloneNode(true); inner.querySelectorAll(`[${OFF}]`).forEach((n) => n.remove());
+    const from = editOf(node.getAttribute(ATTR)), attrs = {}; let inner = node.cloneNode(true); inner.querySelectorAll(`[${OFF}],script`).forEach((n) => n.remove());
     // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양과 css 로 빌려 쓰던 색은 그대로 옮겨 적는다. !important 로 적으면 나중에 그 안쪽을 고친 모양이 진다.
-    const deep = [node, ...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}]`));
+    const deep = [node, ...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}],script`));
     [inner, ...inner.querySelectorAll('*')].forEach((n, i) => {
-      const old = deep[i]; if (!old) return; if (isSvg(old) || old.localName === 'svg') for (const p of ['fill', 'stroke', 'filter', 'clip-path', 'mask']) { const v = getComputedStyle(old).getPropertyValue(p); if (lends(v)) n.style.setProperty(p, v); }
+      const old = deep[i], flat = old?.localName === 'canvas' && shot(old); if (!old) return; if (flat) { if (i) n.replaceWith(flat); else inner = flat; n = flat; } if (isSvg(old) || old.localName === 'svg') for (const p of ['fill', 'stroke', 'filter', 'clip-path', 'mask']) { const v = getComputedStyle(old).getPropertyValue(p); if (lends(v)) n.style.setProperty(p, v); }
       if (i) { for (const [name, value] of Object.entries(cssOf(old.getAttribute(ATTR)))) n.style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit)); n.setAttribute(ATTR, `${id}-${i}`); }
-      for (const a of [AWAY, HOLD]) n.removeAttribute(a);
+      for (const a of [AWAY, HOLD, READY]) n.removeAttribute(a);
     });
     borrow(inner, id, inner.localName === 'svg' ? inner : inner.querySelector('svg'));
     for (const a of inner.attributes) if (![ATTR, 'id', 'contenteditable'].includes(a.name)) attrs[a.name] = a.value;
-    const edit = { id, add: { tag: node.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css }, ...(isSvg(node) ? { svg: true } : {}) }, scene = player.scene();
-    if (scene !== null) edit.scene = scene; if (node.localName === 'img' && attrs.src) { edit.src = attrs.src; delete attrs.src; }      // 임시 저장이 같은 그림을 한 번만 담게
+    const edit = { id, add: { tag: inner.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css }, ...(isSvg(node) ? { svg: true } : {}) }, scene = player.scene();
+    if (scene !== null) edit.scene = scene; if (inner.localName === 'img' && attrs.src) { edit.src = attrs.src; delete attrs.src; }      // 임시 저장이 같은 그림을 한 번만 담게
     return edit;
   }
   /** 고른 것을 모두 복제한다. 여럿이면 새 번호는 id_0, id_1 … 이다. */
   function copy(id) {
-    if (typing) finish(); const nodes = movers(); if (!nodes.length) return; if (nodes.length > 100) { post('too-many'); return; }
+    if (typing) finish(); const nodes = movers(); if (!nodes.length) return; if (nodes.length > 100) { post('too-many'); return; } if (nodes.some(whole)) { post('whole'); return; }
     const base = player.state.edits, all = nodes.map((node, i) => ({ node, edit: twin(node, nodes.length > 1 ? `${id}_${i}` : id) })), put = () => player.apply([...base, ...all.map((v) => v.edit)]);
-    put(); for (const v of all) { v.made = player.nodeOf(v.edit.id); alike(v.node, v.made, v.edit.css); v.edit.html = v.made.innerHTML; }
+    calm(() => { put(); for (const v of all) { v.made = player.nodeOf(v.edit.id); alike(v.node, v.made, v.edit.css); v.edit.html = v.made.innerHTML; } });
     put(); for (const v of all) { const a = v.node.getBoundingClientRect(), b = v.made.getBoundingClientRect(); if (Math.hypot(a.left - b.left, a.top - b.top) < 12) v.edit.css.translate = shift(moved(v.made), basis(v.made).to(24 / k, 24 / k)).translate; }
+    // 긴 쪽에서는 목록의 맨 끝처럼 화면 밖에 놓일 때가 있다. 그 자리로 데려간다.
+    const last = all.at(-1).made, far = () => { const r = last.getBoundingClientRect(); return r.top >= innerHeight || r.bottom <= 0; }; if (long() && far()) { last.scrollIntoView({ block: 'nearest', behavior: 'instant' }); post('copied'); }
     adds(JSON.parse(JSON.stringify(all.map((v) => v.edit))));
   }
 
@@ -553,7 +655,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (kept.length < chosen.length) pick(kept, tell); else { chosen = kept; selected = kept.at(-1); }
   }
   function frame() {
-    follow();
+    follow(); prime(keyed.matches && editing && !typing && !drag && chosen.length === 1 && document.hasFocus() && !isSvg(selected) && roomy(selected) && (selected === primed || !selected.isContentEditable) ? selected : null);
     // 하나면 손잡이가 있는 테두리를, 여럿이면 저마다의 테두리와 그것을 모두 감싼 테두리를 그린다. 네모로 고르는 중에는 닿은 것의 테두리만 보인다.
     const box = ui.querySelector('.box'), net = drag?.type === 'net' && drag.live, nodes = !editing ? [] : net ? drag.found : chosen, rects = nodes.map((n) => n.getBoundingClientRect()), one = !net && nodes.length === 1, on = !net && rects.some((r) => r.width > 0 || r.height > 0);
     if (box.hidden === on) box.hidden = !on;
@@ -600,17 +702,18 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (made.some((p) => p.press?.(e))) { stop(e); return; }
     stop(e); if (e.button) return; hold(true);
     window.focus(); post('focus');       // 누르기를 막아 두어서 글쇠가 이 화면으로 오지 않는다. 직접 옮긴다.
-    const x = e.clientX, y = e.clientY, node = hit(x, y), bare = !node || floor(node); ui.querySelector('.hover').hidden = true;
+    const x = e.clientX, y = e.clientY, node = hit(x, y), bare = !node || floor(node), aside = !!node && (hasText(node) || blank(node)) && !painted(node, x, y) && !among(node, x, y); ui.querySelector('.hover').hidden = true;
     if (typing) finish();
     // Ctrl(Cmd)을 누른 채 누르면 그 자리에 겹친 것 가운데 바로 아래 것을 고른다. 거듭 누르면 차례로 내려가고, 맨 아래 다음은 맨 위다.
     if (e.ctrlKey || e.metaKey) { const list = layers(x, y); select(list[(Math.max(0, list.indexOf(selected)) + 1) % list.length] || node); return; }
-    if (e.shiftKey && !bare) { toggle(node); return; }
+    if (e.shiftKey && !bare && !aside) { toggle(node); return; }
     // 이미 고른 것 위에서 끌면 위에 다른 것이 겹쳐 있어도 고른 것이 움직이고, 끌지 않고 누르기만 하면 맨 위의 것 하나를 고른다. 화면을 덮은 것은 그림이나 글일 때만 끌린다.
     const under = document.elementsFromPoint(x, y), on = !e.shiftKey && chosen.find((n) => (floor(n) ? n === node && (hasText(n) || ['img', 'image', 'video', 'canvas'].includes(n.localName)) : under.includes(n) || n.contains(node)));
     if (on) { begin('move', e); if (on !== node || chosen.length > 1) drag.pick = node; return; }
     // 손가락으로 아래로 내려가는 쪽을 밀 때 요소가 끌려오지 않게, 손가락은 고른 뒤에 끌 때만 옮긴다.
     const swipe = e.pointerType === 'touch' && document.documentElement.scrollHeight > innerHeight * 1.2;
-    if (bare && !swipe) { drag = { type: 'net', x, y, live: false, add: e.shiftKey, base: e.shiftKey ? chosen.filter((n) => !floor(n)) : [], pick: node }; return; }
+    // 글 옆의 빈 곳을 누르면 그 글을 고르지만, 거기서 끌면 바탕에서처럼 네모로 여럿을 고른다.
+    if ((bare || aside) && !swipe) { drag = { type: 'net', x, y, live: false, add: e.shiftKey, base: e.shiftKey ? chosen.filter((n) => !floor(n)) : [], pick: node }; return; }
     select(node); if (!swipe) begin('move', e);
   }, true);
   addEventListener('pointermove', (e) => {
@@ -631,6 +734,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     const mod = e.ctrlKey || e.metaKey, key = letter(e);
     if (!editing) return;
     if (!typing && made.some((p) => p.key?.(e, mod, key))) { stop(e); return; }
+    if (primed && !mod && !e.altKey && (e.isComposing || e.key === 'Process' || (e.key.length === 1 && e.key !== ' '))) { e.stopImmediatePropagation(); write(); return; }
     if (typing) { e.stopImmediatePropagation(); recall(); if (e.key === 'Escape') { e.preventDefault(); finish(); } else if (mod && key === 's') { e.preventDefault(); finish(); post('save'); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
     if (mod && 'zys'.includes(key)) { stop(e); post('key', { key: key === 'z' && e.shiftKey ? 'y' : key }); return; }
     if (e.key === 'Tab' && !mod && !e.altKey) {
@@ -643,6 +747,8 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (!mod && !selected && [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && long()) { e.stopImmediatePropagation(); return; }
     stop(e); strike(e.key, key, e.shiftKey, mod);
   }, true);
+  // 미리 넣어 둔 커서에서는 글자만 받는다. 굵게나 낱말 지우기 같은 브라우저의 글쇠는 듣지 않는다.
+  addEventListener('compositionstart', write, true); addEventListener('beforeinput', (e) => { if (!primed) return; if (/^insert(Composition)?Text$/.test(e.inputType)) write(); else e.preventDefault(); }, true);
   for (const name of ['keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut']) addEventListener(name, (e) => {
     if (!editing || e.__oe) return; e.stopImmediatePropagation();
     if (!typing && made.some((p) => p.clip?.(e))) e.preventDefault();
@@ -658,7 +764,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   const deck = () => { try { const s = window.onbatangPresentation?.getState?.(); return Number.isInteger(s?.index) && Number.isInteger(s?.total) ? { index: s.index, total: s.total } : null; } catch { return null; } };
   const tellDeck = () => post('deck', { deck: deck() });
   function step(by, to = null) {
-    if (typing) finish(); select(null); close();
+    if (typing) finish(); select(null); prime(null); close();
     const d = deck();
     try {
       if (d && window.onbatangPresentation.go) window.onbatangPresentation.go(Math.max(0, Math.min(d.total - 1, to ?? d.index + by)));
@@ -712,7 +818,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (css) { const s = document.createElement('style'); s.dataset[key] = name; s.textContent = css; document.head.append(s); }
   }
   // 발표에는 누를 수 없게 해 둔 글과 그림이 많다. 고치는 동안에는 모두 고를 수 있게 한다.
-  const reach = document.createElement('style'); reach.textContent = '*:not(#_oe#_oe#_oe){pointer-events:auto!important;user-select:auto!important}[data-oe-hold]:not(#_oe#_oe#_oe){transition:none!important}';
+  const reach = document.createElement('style'); reach.textContent = '*:not(#_oe#_oe#_oe){pointer-events:auto!important;user-select:auto!important}[data-oe-hold]:not(#_oe#_oe#_oe){transition:none!important}[data-oe-ready]:not(#_oe#_oe#_oe){caret-color:transparent!important;outline:none!important}';
   /** 창 크기에 따라 글이 커지고 작아지는 발표인지 바깥에서 잴 수 있게, 글마다 놓인 크기를 알려 준다(무대를 통째로 줄이는 transform 은 세지 않는다). */
   function sizes() {
     const all = [...document.body.querySelectorAll('*')].filter((n) => n.localName !== 'script' && n.localName !== 'style' && !n.closest('button') && [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()));
@@ -727,7 +833,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     player, post, k: () => k, fit: () => fit, editing: () => editing, typing: () => !!typing, selected: () => selected, picked, pick, pieces,
     idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, unit, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, movers, round, clear, hex, hasText, room, carry, land, scaled: player.scaled,
     type, finish, freeze, hold, step, changes, adds,
-    twin, borrow, lends, long, OWN,
+    twin, borrow, lends, long, OWN, whole, rise, calm,
     later,      // 발표의 시간을 멈춘 동안에도 도는 setTimeout
   };
   const ready = () => { if (host) return; page = document.documentElement; document.head.append(reach); build(); listen(); loop(); announce(); };

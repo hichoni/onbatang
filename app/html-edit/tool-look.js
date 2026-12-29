@@ -59,8 +59,8 @@ export function lookTool(app) {
     if (many.length > 1) return several(i, many);
     const css = edits().find((e) => e.id === i.id)?.css || {}, art = app.art(i), out = [];      // art: 넣은 도형이나 통째로 고른 벡터 그림(tool-shape.js)
     const font = worn(i.fontFamily) || HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
-    out.push(head(art?.name || nameOf(i), i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : art?.hint),
-      (i.text || art?.roomy) && !i.svg ? button(i.text ? '글 고치기' : '글 쓰기', () => { tell('type'); app.focus(); }) : i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length));
+    out.push(head(art?.name || nameOf(i), i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : art?.hint || (i.roomy ? '두 번 누르면 안에 글을 써요' : '')),
+      (i.text || i.roomy) && !i.svg ? button(i.text ? '글 고치기' : '글 쓰기', () => { tell('type'); app.focus(); }) : i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length));
     if (i.text && i.svg) {
       const one = !i.plain.includes('\n'), area = el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: () => { if (one && area.value.includes('\n')) area.value = area.value.replace(/\s*\n\s*/g, ' '); patch(i.id, i.meta, {}, { text: area.value }, { merge: `${i.id}:text` }); } });
       line = one ? area : null; out.push(group('글', area));

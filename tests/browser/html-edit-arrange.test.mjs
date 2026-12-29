@@ -160,3 +160,37 @@ test('길게 내려가는 쪽에 넣은 글과 그림은 옮기고 넓혀도 좁
   r = await at('img' + NEW); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [300 * r.k, 30]); await check('그림을 넣고 오른쪽으로 옮긴 뒤');
   await page.getByLabel('크기', {exact: true}).fill('160'); await page.keyboard.press('Enter'); await soon(page); await check('그림을 크기 칸으로 키운 뒤'); assert.deepEqual(errors, []);
 });
+
+test('제목 줄의 빈 곳에서 끌면 네모로 여럿이 골라지고, 벡터 무대에서도 누르던 것이 그대로 골라진다', options, async t => {
+  const letters = [...'봄 숲 산책'].map(c => c === ' ' ? ' ' : `<span style="display:inline-block">${c}</span>`).join('');
+  const {page, doc, at, errors} = await setup(t, base(`<section id="page" style="position:absolute;inset:0;background:#fff"><h1 id="title" style="margin:90px 100px 60px;font-size:100px">${letters}</h1><div style="display:flex;gap:60px;margin-left:100px">${['a', 'b', 'c'].map(id => `<div id="${id}" style="width:260px;height:200px;background:#5a5"></div>`).join('')}</div></section>`)), said = () => page.locator('.cv-hx-picked span').textContent(), first = await spots(doc, ['title', 'a']);
+  const from = await at('#page'), point = (x, y) => [from.x + x * from.k, from.y + y * from.k], [title] = first;
+  await drag(page, point(1500, title.y), [-1200 * from.k, 200 * from.k]); assert.equal(await names(page), '4개를 골랐어요', '제목 오른쪽 빈 곳에서 끌면 제목과 닿은 칸 셋이 골라진다'); assert.deepEqual(await spots(doc, ['title', 'a']), first, '제목이 끌려오지 않는다');
+  await page.keyboard.press('Escape'); await soon(page); await click(page, at, 'a'); await holding(page, 'Shift', async () => { await page.mouse.click(...point(1500, title.y)); await soon(page); }); assert.equal(await names(page), '2개를 골랐어요', 'Shift를 누르고 빈 곳을 눌러도 그 글을 더한다');
+  // 고른 뒤에는 빈 곳을 끌어도 제목이 움직인다
+  await page.keyboard.press('Escape'); await soon(page); await page.mouse.click(...point(1500, title.y)); await soon(page); assert.equal(await said(), '봄 숲 산책'); await holding(page, 'Alt', () => drag(page, point(1500, title.y), [40, 30])); const [now] = await spots(doc, ['title']); close(now.l - title.l, 40 / from.k, 2); assert.deepEqual(errors, []);
+});
+
+test('벡터 무대: 글 옆의 빈 곳은 바탕이고, 글과 도형은 누른 것이 골라지며, 바탕을 끌면 네모로 고른다', options, async t => {
+  const {page, at, errors} = await setup(t, base(`<svg id="v" viewBox="0 0 1920 1080" width="1920" height="1080" style="position:absolute;left:0;top:0"><g id="all"><rect id="back" width="1920" height="1080" fill="#eef"/><text id="big" x="200" y="300" font-size="120">벡터 제목</text><g id="cards">${[0, 1].map(i => `<rect id="r${i}" x="${200 + i * 500}" y="500" width="400" height="200" fill="#5a5"/><text id="w${i}" x="${240 + i * 500}" y="620" font-size="60">칸 ${i}</text>`).join('')}</g></g></svg>`)), picked = () => page.locator('.cv-hx-picked').innerText();
+  const from = await at('#v'), point = (x, y) => [from.x + x * from.k, from.y + y * from.k], tap = async (...p) => { await page.mouse.click(...point(...p)); await soon(page); };
+  await tap(300, 270); assert.match(await picked(), /벡터 제목/); await tap(270, 600); assert.match(await picked(), /칸 0/); await tap(580, 520); assert.match(await picked(), /^도형/); await tap(1500, 270); assert.match(await picked(), /^도형/);
+  await drag(page, point(1700, 900), [-1650 * from.k, -500 * from.k]); assert.equal(await names(page), '4개를 골랐어요');
+  // 장의 것을 모두 묶은 칸은 지우거나 복제하지 않는다
+  await tap(580, 520); await page.getByRole('button', {name: '바깥 칸 고르기'}).click(); await soon(page); await page.getByRole('button', {name: '바깥 칸 고르기'}).click(); await soon(page); assert.match(await picked(), /^묶음/); await page.keyboard.press('Control+d'); await soon(page, 200); await page.keyboard.press('Delete'); await soon(page, 200);
+  assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true); assert.match(await page.locator('#toast').textContent(), /장/); assert.deepEqual(errors, []);
+});
+
+test('세로 가운데로 놓인 사진들의 아래 손잡이를 하나씩 끌어도 윗선이 나란하고, 따로 놓은 것은 붙든 쪽이 그대로다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, base(`<section style="position:absolute;inset:0;background:#fff;display:flex;flex-direction:column;justify-content:center"><div style="display:flex;gap:40px;padding:0 100px;align-items:center">${['a', 'b'].map(id => `<div id="${id}" style="width:500px;height:300px;background:#5a5"></div>`).join('')}</div></section><div id="free" style="position:absolute;left:1400px;top:300px;width:300px;height:200px;background:#e55"></div>`));
+  const pull = async (id, by) => { await click(page, at, id); const r = await at('#' + id); await drag(page, [r.x + r.w / 2, r.y + r.h], [0, by]); await soon(page); };
+  await pull('a', 60); await pull('b', 60); const [a, b] = await spots(doc, ['a', 'b']); assert.ok(a.h > 380, String(a.h)); close(a.h, b.h, 3); close(a.t, b.t, 2); close(a.y, 540, 2);
+  const [was] = await spots(doc, ['free']); await pull('free', 50); const [now] = await spots(doc, ['free']); assert.ok(now.h > was.h + 60); close(now.t, was.t, 0.5);
+  const shown = await alone(context, await save(page)), [c, d] = await spots(shown, ['a', 'b']); close(c.t, a.t, 1); close(d.t, b.t, 1); assert.deepEqual(errors, []);
+});
+
+test('긴 쪽에서 복제한 것이 화면 밖에 놓이면 그 자리로 데려가고 알려 준다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, base(`<section style="padding:40px;background:#fff"><h2>일정</h2><ul id="list">${Array.from({length: 14}, (_, i) => `<li id="i${i}" style="padding:30px;font-size:40px">${i + 1}일 하는 일</li>`).join('')}</ul></section><section style="height:900px;background:#eef"></section>`)), made = () => doc.evaluate(() => { const r = document.querySelector('[data-oe^="n"]').getBoundingClientRect(); return [r.top >= 0, r.bottom <= innerHeight + 1, r.height > 20]; });
+  await click(page, at, 'i1', 0.1); await page.keyboard.press('Control+d'); await soon(page, 250); assert.deepEqual(await made(), [true, true, true]); assert.match(await page.locator('#toast').textContent(), /맨 끝에 하나 더/); assert.equal(await doc.locator('#list li').count(), 15);
+  await page.getByRole('button', {name: '지우기', exact: true}).click(); await soon(page); assert.equal(await doc.locator('#list li').count(), 14); assert.deepEqual(errors, []);
+});

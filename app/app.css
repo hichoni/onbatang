@@ -2052,7 +2052,7 @@ body.cv-hx-open{overflow:hidden}
 .cv-hx-foot{grid-area:3/1;min-width:0}      /* 비어 있으면 높이가 없다 */
 .cv-hx-wait{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;background:#e9ecf3}
 .cv-hx-panel{grid-area:2/2/4/3;overflow:auto;padding:4px 16px 24px;background:var(--card);border-left:1px solid var(--line);overscroll-behavior:contain}
-.cv-hx-group{display:grid;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}.cv-hx-group:last-child{border:0}
+.cv-hx-group{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}.cv-hx-group:last-child{border:0}
 .cv-hx-group h3{margin:0;font-size:.92rem}.cv-hx-group p{margin:0;font-size:.9rem}
 .cv-hx-adds{display:flex;gap:inherit}      /* 넣기 단추들은 좁아도 떨어지지 않는다 */
 .cv-hx-picked{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}.cv-hx-picked span{order:1;width:100%;color:var(--muted);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2080,7 +2080,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 /* 저장한 형편은 파일 이름 바로 밑에 적는다. 글이 나타나고 바뀌어도 막대의 단추가 밀리지 않는다. */
 .cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}.cv-hx-note{color:var(--warn)}
 @media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-state:not(:empty){position:absolute;left:86px;top:31px;display:flex;gap:6px}.cv-hx-kept.bad+.cv-hx-note{display:none}.cv-hx-bar:has(.cv-hx-state:not(:empty)) :is(.cv-hx-name,.cv-hx-beta){translate:0 -8px}}
-@media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}.cv-hx-bar .btn{padding:6px 9px}.cv-hx-state:not(:empty){left:80px}}      /* 1280 너비에서 막대가 한 줄에 들어가게 */
+@media(min-width:900px) and (max-width:1479px){.cv-hx-name{max-width:112px}.cv-hx-bar .btn{padding:6px 9px}.cv-hx-state:not(:empty){left:80px}}      /* 1280 너비에서 막대가 한 줄에 들어가게 */
 /* hx-arrange */
 .cv-hx-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cv-hx-tiles.two{grid-template-columns:1fr 1fr}
 .cv-hx-tiles .btn{display:grid;justify-items:center;gap:3px;padding:7px 4px;font-size:.84rem;line-height:1.2}.cv-hx-tiles .fe-ic{width:20px;height:20px}
@@ -2123,7 +2123,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-shapes h3{margin:10px 4px 4px;font-size:.88rem;color:var(--muted)}.cv-hx-shapes>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px}
 .cv-hx-shapes button{display:grid;grid-template-rows:34px auto;justify-items:center;gap:4px;padding:7px 2px 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);font:inherit;font-size:.78rem;line-height:1.2;white-space:nowrap;cursor:pointer}
 .cv-hx-shapes button:hover{background:var(--soft)}.cv-hx-shapes button:focus-visible{outline-offset:-2px}.cv-hx-shapes i{display:grid;place-items:center;width:100%;height:100%}
-@media(min-width:900px) and (max-width:1399px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
+@media(min-width:900px) and (max-width:1479px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
 /* hx-picture */
 .cv-hx-spot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;color:var(--muted);font-size:.84rem}
 .cv-hx-spot input{width:100%;height:32px;margin:0;accent-color:var(--primary);cursor:pointer}

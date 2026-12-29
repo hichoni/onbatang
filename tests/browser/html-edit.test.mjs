@@ -143,7 +143,7 @@ test('1초마다 다시 그리는 장에서도 고른 것이 남고, 치던 글�
 test('글을 길게 바꾸거나 길게 넣어도 장이 옆으로 밀리지 않는다', options, async t => {
   // 글이 넘치면 커서를 따라 장(overflow:hidden)이 밀린다. 발표가 스스로 밀어 둔 칸은 그 자리에 두어야 한다
   const wide = base(`<style>body{overflow:hidden}</style><section id="s" style="position:absolute;inset:0;overflow:hidden"><h1 id="h" style="position:absolute;left:0;right:0;top:200px;text-align:center;white-space:nowrap;font-size:376px">봄 숲 산책</h1>
-<div id="roll" style="position:absolute;left:100px;top:800px;width:600px;overflow:hidden"><p id="p" style="width:2400px;padding-left:500px;box-sizing:border-box;white-space:nowrap">밀어 둔 글</p></div></section><p id="out" style="position:absolute;left:1500px;top:900px;white-space:nowrap">장 바깥 글</p><script>document.getElementById('roll').scrollLeft=420</script>`);
+<div id="roll" style="position:absolute;left:100px;top:800px;width:600px;overflow:hidden"><p id="p" style="width:2400px;padding-left:500px;box-sizing:border-box;white-space:nowrap">밀어 둔 글</p></div></section><p id="out" style="position:absolute;left:1500px;top:900px;white-space:nowrap">장 바깥 글</p><script>(function roll(){const n=document.getElementById('roll');n.scrollLeft=420;if(n.scrollLeft!==420)requestAnimationFrame(roll)})()</script>`);      // 느린 PC 에서는 틀이 아직 크기를 갖기 전이라 밀리지 않는다. 밀릴 때까지 거듭한다
   const {page, doc, at, errors} = await setup(t, wide), where = () => doc.evaluate(() => [document.getElementById('s').scrollLeft, document.getElementById('roll').scrollLeft, Math.round(scrollX)]);
   await retype(page, at, '#h', '온샘초등학교 봄 숲 산책'); assert.deepEqual(await where(), [0, 420, 0]); assert.equal(await words(doc, '#h'), '온샘초등학교 봄 숲 산책');
   await retype(page, at, '#out', '장 바깥에 적은 글을 아주 길게 고쳐서 화면을 넘어가게 한다 화면을 넘어가게 한다'); assert.deepEqual(await where(), [0, 420, 0]);
@@ -308,4 +308,48 @@ test('우리 반 안내: 내려가며 글과 사진을 바꾸고 칸을 지운 �
   const html = await save(page), shown = await alone(context, html); for (const size of [{width: 1920, height: 1080}, {width: 390, height: 844}]) { await shown.setViewportSize(size); await shown.waitForTimeout(150); assert.deepEqual(await look(shown), want, JSON.stringify(size)); } await shown.close();
   await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '안내.html', mimeType: 'text/html', buffer: Buffer.from(html)});
   const again = await opened(page); await page.waitForTimeout(300); assert.deepEqual(await look(again.doc), want); assert.deepEqual(errors, []);
+});
+
+// 배지와 단추(색이 든 inline-block), 한 자씩 쪼갠 제목, 두 줄 글이 든 카드, 표가 한 장에 든 발표
+const mixed = base(`<style>.s{position:absolute;inset:0;padding:70px 100px;box-sizing:border-box;background:#fdf6e3}.badge,.btn{display:inline-block;padding:10px 28px;border-radius:40px;background:#cc3333;color:#fff;font-size:36px}.btn{background:none;border:3px solid #224488;color:#224488}
+h1{margin:20px 0;font-size:110px}h1 span{display:inline-block}#card{position:relative;margin:24px 0;width:1100px;height:260px;padding:30px;box-sizing:border-box;background:#fff}#card p{font-size:34px;line-height:2.6}td{width:260px;height:90px;font-size:34px}</style>
+<section class="s" id="s"><span class="badge" id="badge">2학기 체험학습</span><h1 id="title">${[...'봄숲산책'].map(c => `<span>${c}</span>`).join('')}</h1><p id="mix">오늘은 <span class="badge" id="in">꼭</span> 챙겨 오세요</p>
+<div id="card"><p id="lines">첫째 줄은 준비물이에요<br>둘째 줄은 시간이에요</p></div><div id="row"><a class="btn" id="one">신청하기</a> <a class="btn" id="other">자세히 보기</a></div><table><tr><td id="full">국어</td><td id="blank"></td></tr></table></section>`);
+const said = page => page.locator('.cv-hx-picked span').textContent(), heard = page => page.locator('#toast').textContent(), hush = page => page.evaluate(() => { const n = document.getElementById('toast'); if (n) n.textContent = ''; }), named = page => page.locator('.cv-hx-picked b').textContent();
+const tap = async (page, at, selector, fx, fy, times = 1) => { const r = await at(selector); await page.mouse.click(r.x + r.w * fx, r.y + r.h * fy, {clickCount: times}); await page.waitForTimeout(80); };
+
+test('배지와 단추가 하나씩 골라져 모양 그대로 글만 바뀌고, 쪼갠 제목과 글 속의 배지는 전처럼 글 전체가 골라진다', options, async t => {
+  const {page, doc, at, press, context, errors} = await setup(t, mixed), looks = f => f.evaluate(() => ['badge', 'one', 'other'].map(id => { const n = document.getElementById(id), s = getComputedStyle(n); return [n.innerText.trim(), s.backgroundColor, s.borderTopWidth, s.borderTopLeftRadius, s.fontSize]; }));
+  await press('#badge'); assert.equal(await said(page), '2학기 체험학습'); await press('#one'); assert.equal(await said(page), '신청하기'); await press('#other'); assert.equal(await said(page), '자세히 보기');
+  await press('#title span:nth-child(2)'); assert.equal(await said(page), '봄숲산책'); await press('#in'); assert.equal(await said(page), '오늘은 꼭 챙겨 오세요');
+  // 두 단추 사이를 두 번 눌러 쳐도 단추가 사라지지 않는다
+  const one = await at('#one'), other = await at('#other'); await page.mouse.dblclick((one.x + one.w + other.x) / 2, one.y + one.h / 2); await page.keyboard.type('가'); await page.keyboard.press('Escape'); await page.waitForTimeout(100); assert.equal(await doc.locator('#row .btn').count(), 2);
+  await retype(page, at, '#badge', '우리 반 소식'); await retype(page, at, '#one', '지금 신청');
+  const want = [['우리 반 소식', 'rgb(204, 51, 51)', '0px', '40px', '36px'], ['지금 신청', 'rgba(0, 0, 0, 0)', '3px', '40px', '36px'], ['자세히 보기', 'rgba(0, 0, 0, 0)', '3px', '40px', '36px']]; assert.deepEqual(await looks(doc), want);
+  // Tab 으로도 닿고, 지우면 그것만 사라진다
+  await nothing(page); await page.locator('.cv-hx-frame').focus(); const met = []; for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); await page.waitForTimeout(60); met.push(await said(page)); } assert.deepEqual([met[0], met[1], met.includes('지금 신청')], ['우리 반 소식', '봄숲산책', true], met.join(' / '));
+  await press('#other'); await page.keyboard.press('Delete'); await page.waitForTimeout(80); assert.deepEqual(await doc.evaluate(() => ['s', 'badge', 'one', 'other'].map(id => document.getElementById(id).offsetHeight > 0)), [true, true, true, false]);
+  const shown = await alone(context, await save(page)); assert.deepEqual((await looks(shown)).slice(0, 2), want.slice(0, 2)); assert.equal(await shown.evaluate(() => document.getElementById('other').offsetHeight), 0); assert.deepEqual(errors, []);
+});
+
+test('글 옆의 빈 곳을 누르면 그 글이 골라지고, 장의 바탕은 지워지지 않으며 숨기는 길을 알려 준다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, mixed), alive = () => doc.evaluate(() => ['s', 'title', 'card', 'full'].map(id => document.getElementById(id).offsetHeight > 0));
+  await tap(page, at, '#title', 0.9, 0.5); assert.equal(await said(page), '봄숲산책'); await page.keyboard.press('Delete'); await page.waitForTimeout(80); assert.deepEqual(await alive(), [true, false, true, true]); await page.keyboard.press('Control+z'); await page.waitForTimeout(80);
+  // 카드 안에서는 줄과 줄 사이면 글, 글이 없는 곳이면 카드다. 표의 칸은 빈 곳도 그 칸이다
+  const box = await doc.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('lines')); const [a, b] = [...r.getClientRects()].filter(v => v.width > 9), c = document.getElementById('card').getBoundingClientRect(); return [(a.left + 90 - c.left) / c.width, ((a.bottom + b.top) / 2 - c.top) / c.height]; });
+  await tap(page, at, '#card', ...box); assert.match(await said(page), /^첫째 줄은/); await tap(page, at, '#card', 0.95, 0.5); assert.equal(await named(page), '칸'); await tap(page, at, '#full', 0.9, 0.85); assert.equal(await said(page), '국어');
+  // 정말 빈 곳은 바탕이다. 지우기 글쇠와 단추, 잘라내기 어느 것으로도 장이 사라지지 않는다
+  for (const by of [() => page.keyboard.press('Delete'), () => page.getByRole('button', {name: '지우기', exact: true}).click(), () => page.keyboard.press('Control+x')]) { await hush(page); await tap(page, at, '#s', 0.97, 0.97); assert.equal(await named(page), '구역'); await by(); await page.waitForTimeout(150); assert.deepEqual(await alive(), [true, true, true, true]); assert.match(await heard(page), /장/); }
+  assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true); assert.deepEqual(errors, []);
+});
+
+test('표와 목록의 빈 칸에 글을 쓰고, 카드의 빈 곳을 두 번 누르면 그 줄의 글을 치며, 쓸 수 없는 곳은 알려 준다', options, async t => {
+  const {page, doc, at, press, context, errors} = await setup(t, mixed), typing = () => page.locator('.cv-hx.typing').count();
+  await press('#blank'); assert.equal(await named(page), '표 칸'); assert.equal(await page.getByRole('button', {name: '글 쓰기'}).count(), 1); await page.keyboard.press('Enter'); await page.waitForTimeout(80); assert.equal(await typing(), 1); await page.keyboard.type('수학'); await page.keyboard.press('Escape'); await page.waitForTimeout(80); assert.equal(await words(doc, '#blank'), '수학');
+  // 카드 오른쪽 빈 곳을 두 번 누르면 같은 높이의 글을 친다
+  const row = (await doc.evaluate(() => { const c = document.getElementById('card').getBoundingClientRect(), p = document.getElementById('lines').getBoundingClientRect(); return (p.top + 60 - c.top) / c.height; })); const c = await at('#card'); await page.mouse.dblclick(c.x + c.w * 0.995, c.y + c.h * row); await page.waitForTimeout(80); assert.equal(await typing(), 1); await page.keyboard.type('준비물을 챙겨요'); await page.keyboard.press('Escape'); await page.waitForTimeout(80); assert.equal(await words(doc, '#lines'), '준비물을 챙겨요');
+  // 글이 없는 바탕에서는 까닭을 알린다. 그대로 모두 고르고 지우는 일로 이어지지 않는다
+  await hush(page); const s = await at('#s'); await page.mouse.dblclick(s.x + s.w * 0.97, s.y + s.h * 0.97); await page.waitForTimeout(100); assert.equal(await typing(), 0); assert.match(await heard(page), /글 넣기/);
+  const html = await save(page), shown = await alone(context, html); assert.deepEqual([await words(shown, '#blank'), await words(shown, '#full'), await words(shown, '#lines')], ['수학', '국어', '준비물을 챙겨요']); await shown.close();
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); const next = await opened(page); assert.equal(await words(next.doc, '#blank'), '수학'); await retype(page, next.at, '#blank', '과학'); assert.equal(await words(next.doc, '#blank'), '과학'); assert.deepEqual(errors, []);
 });

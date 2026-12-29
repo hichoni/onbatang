@@ -27,7 +27,7 @@ function recipe({ id, css: plain, thin, w, h, r, color }) {
 
 export function shapeTool(app) {
   const { edits, style, color, number, button, tell } = app; let fresh = '', menu = null, ink = null;
-  const addText = () => { fresh = app.newId(); tell('insert', { id: fresh, tag: 'div', attrs: {}, html: '새 글을 적어 주세요', css: { 'font-size': '48px', 'line-height': '1.35', color: '#1d2433', 'white-space': 'nowrap', 'font-weight': '700' } }); app.focus(); }, text = button('글 넣기', addText);
+  const addText = () => { fresh = app.newId(); tell('insert', { id: fresh, tag: 'div', attrs: {}, html: '새 글을 적어 주세요', css: { 'font-size': '48px', 'line-height': '1.35', 'white-space': 'nowrap', 'font-weight': '700' } }); app.focus(); }, text = button('글 넣기', addText);
 
   // ---------- 도형 고르는 창 ----------
   const open = button('도형 넣기', () => (menu ? shut() : show()), { 'aria-expanded': 'false', title: '네모, 화살표, 말풍선 같은 도형을 넣어요' });
@@ -53,7 +53,7 @@ export function shapeTool(app) {
   /** 고른 것이 넣은 도형이거나 통째로 고른 벡터 그림이면 그 이름, 한 줄 안내, 색과 두께 칸. 아니면 null (tool-look.js 가 쓴다) */
   app.art = (i) => {
     const edit = edits().find((e) => e.id === i.id), css = edit?.css || {}, shape = shapeOf(edit), roomy = !!shape?.css && !shape.thin;
-    if (shape) return { name: shape.name, roomy, thin: shape.thin, corner: shape.corner, hint: roomy ? '두 번 누르면 안에 글을 써요' : shape.thin ? '옆 손잡이를 끌면 길이가 바뀌어요' : '', fields: [color('도형 색', shape.css ? i.fill : i.color, (v) => style(inked(shape, v), 'made')), ...(shape.thin ? [number('두께', Math.round(parseFloat(css.height)), (n) => style({ height: `${n}px` }), { min: 1, max: 200, unit: 'px' })] : [])] };
+    if (shape) return { name: shape.name, thin: shape.thin, corner: shape.corner, hint: roomy ? '두 번 누르면 안에 글을 써요' : shape.thin ? '옆 손잡이를 끌면 길이가 바뀌어요' : '', fields: [color('도형 색', shape.css ? i.fill : i.color, (v) => style(inked(shape, v), 'made')), ...(shape.thin ? [number('두께', Math.round(parseFloat(css.height)), (n) => style({ height: `${n}px` }), { min: 1, max: 200, unit: 'px' })] : [])] };
     if (i.tag !== 'svg' || ink?.id !== i.id) return null;
     return ink.by ? { hint: '두 번 누르면 안의 조각을 골라요', fields: [color('그림 색', css[ink.by] || ink.color, (v) => style({ [ink.by]: v }, 'ink'))] }
       : { fields: [el('p', { class: 'muted', text: '조각마다 색이 정해진 그림이에요. 두 번 눌러 조각을 골라 바꾸세요.' })] };

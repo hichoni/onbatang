@@ -187,3 +187,19 @@ test('위 막대는 한 줄이고, 알림은 오른쪽 칸과 장 목록을 가�
   }
   assert.deepEqual(errors, []);
 });
+
+test('고른 것의 글이 길어도 오른쪽 칸이 옆으로 넘치지 않고, 칸과 칸의 글은 띄어 보인다', options, async t => {
+  const {page, press, errors} = await setup(t, base(`<section style="position:absolute;inset:0;background:#fff"><p id="long" style="width:1500px">${'봄이 오면 숲길을 걸으며 새로 돋은 잎을 살펴보고 '.repeat(4)}</p><div id="card" style="margin-top:60px;width:700px;padding:40px;background:#eef"><h2>활동지 만들기</h2><p>수업 목표를 정해요</p><p><span style="display:inline-block">모</span><span style="display:inline-block">둠</span> 이름</p></div></section>`));
+  const box = s => page.locator(s).first().boundingBox();
+  for (const size of [{width: 1024, height: 768}, {width: 1440, height: 860}]) {
+    await page.setViewportSize(size); await soon(page, 200); await press('#long'); assert.equal(await page.locator('.cv-hx-panel').evaluate(n => n.scrollWidth - n.clientWidth), 0, `${size.width}`); const panel = await box('.cv-hx-panel');
+    for (const name of ['지우기', '고른 것 놓기']) { const r = await button(page, name).boundingBox(); assert.ok(r.x + r.width <= panel.x + panel.width, `${size.width} ${name}`); }
+  }
+  const frame = await box('.cv-hx-frame'), k = frame.width / 1920, c = await page.frames()[1].evaluate(() => { const r = document.getElementById('card').getBoundingClientRect(); return [r.right - 15, r.bottom - 15]; }); await page.mouse.click(frame.x + c[0] * k, frame.y + c[1] * k); await soon(page); assert.equal(await page.locator('.cv-hx-picked span').textContent(), '활동지 만들기 수업 목표를 정해요 모둠 이름'); assert.deepEqual(errors, []);
+});
+
+test('숫자 예시를 열어도 위 막대가 한 줄에 들어간다', options, async t => {
+  const {page, errors} = await start(t, {width: 1440, height: 860}); await pick(page, 'class-numbers'); await opened(page);
+  for (const width of [1280, 1399, 1400, 1440, 1470, 1480, 1600]) { await page.setViewportSize({width, height: 860}); await soon(page, 200); assert.ok((await page.locator('.cv-hx-bar').boundingBox()).height < 60, `${width} 막대`); }
+  assert.deepEqual(errors, []);
+});

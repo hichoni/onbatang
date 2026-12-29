@@ -36,7 +36,7 @@ export function clipTool(app) {
   function write(text) {
     if (typeof text !== 'string' || !text.trim()) return; if (text.length > LETTERS) { toast(`글은 한 번에 ${LETTERS.toLocaleString()}자까지 붙일 수 있어요. 나누어 붙여 주세요.`, 5000); return; }
     const box = document.createElement('i'), lines = text.split('\n'), size = text.length > 400 || lines.length > 12 ? 24 : text.length > 60 ? 32 : 48, wide = Math.max(...lines.map((v) => v.length)) * size > ROW; box.textContent = text;
-    tell('insert', { id: newId(), tag: 'div', attrs: {}, html: box.innerHTML.replaceAll('\n', '<br>'), css: { 'font-size': `${size}px`, 'line-height': '1.4', color: '#1d2433', ...(wide ? { width: `${ROW}px` } : { 'white-space': 'nowrap' }), 'font-weight': size === 48 ? '700' : '400' } });
+    tell('insert', { id: newId(), tag: 'div', attrs: {}, html: box.innerHTML.replaceAll('\n', '<br>'), css: { 'font-size': `${size}px`, 'line-height': '1.4', ...(wide ? { width: `${ROW}px` } : { 'white-space': 'nowrap' }), 'font-weight': size === 48 ? '700' : '400' } });
   }
 
   const free = (e) => app.editing() && !app.typing() && !e.target.closest?.('input:not([type=color],[type=range]),textarea,select');

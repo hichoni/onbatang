@@ -114,6 +114,7 @@ export function deckTool(app) {
 
   /** 숨긴 장은 파일에서 빠지지 않는다. 한 번 알리되, 저장이 어떻게 되었는지 먼저 읽을 수 있게 조금 뒤에 띄운다. */
   const remind = (what) => () => { if (warned || !hide().length) return; warned = true; setTimeout(() => toast(`방금 ${what} 파일 안에는 숨긴 장도 그대로 남아 있어요.`, 5000), 3000); };
+  app.hides = () => linked() || slides.kind === 'scroll';      // 장이나 칸을 숨길 수 있는 목록인지
   app.onSaved(remind('저장한')); app.onDown(remind('내려받은')); app.onChange(paint);
   return {
     step, overview: memo,
