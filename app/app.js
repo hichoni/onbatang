@@ -4,7 +4,8 @@
 // 화면의 짜임: 첫 화면(소개·새로 만들기 + 템플릿 + 내 그림), 편집 화면(상단 문서·도구, 그 아래 고른 조각의 속성 줄, 가운데 캔버스, 맨 아래 장 목록).
 //             편집 화면은 창을 채우고, 좁은 화면에서는 장 목록·속성·삽입 칸을 필요할 때 연다(app.css).
 // HTML 고치기는 처음부터 함께 묶는다: 따로 부르면 함께 쓰는 모듈까지 잘게 갈라져 처음 받는 파일이 늘어난다(tests/browser/bundle-app)
-import {openHtmlSource, loadHtmlSample} from './html-edit/samples.js';
+import {openHtmlSource, loadHtmlSample, askDraft} from './html-edit/samples.js';
+import {openDraft, followDraft} from './html-edit/drafts.js';
 import {openHtmlEdit} from './html-edit/index.js';
 import { el, toast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
@@ -5426,15 +5427,21 @@ function htmlOpenButton(loading) {
 }
 /** 첫 화면에서 바로 여는 HTML 고치기(시험판): 저장하면 내 그림에 새 자료로 들어가고, 이어서 저장하면 그 자료가 바뀐다. */
 function htmlEditButton(loading) {
-  const start = async (read, tries = []) => {
+  // read 는 HTML 파일을, 고치던 것(resume)이면 { html, filename } 을 돌려준다. 그 글은 이미 읽어 둔 것이라 글자 방식을 다시 가리지 않는다.
+  const start = async (read, {tries = [], resume = false} = {}) => {
     if (S.open || moving || importingHtml) return;
     importingHtml = true; button.disabled = true;
     const namespace = storageName();
     try {
       const [{readHtmlFile}, file] = await Promise.all([import('./html-import.js'), read()]);
-      let record = await readHtmlFile(file), stored = false;
-      if (S.open || moving) { importingHtml = false; return; }
-      openHtmlEdit({html: record.slides[0].web.html, filename: record.slides[0].web.filename, tries, onClose: () => { importingHtml = false; render(); }, save: async html => {
+      let record = resume ? {...newRecord('16:9'), name: file.filename.replace(/\.html?$/i, '') || 'HTML 자료', slides: [{items: [], web: file}]} : await readHtmlFile(file), stored = false;
+      const {html: source, filename} = record.slides[0].web, draft = await openDraft(source, filename);
+      let last = await draft.read();
+      const answer = last && !resume ? await askDraft(last) : 'go';
+      if (answer === 'new') { last = null; await draft.drop().catch(error => console.warn(error)); }
+      if (!answer || S.open || moving) { importingHtml = false; return; }
+      let unfollow = () => {};
+      const room = openHtmlEdit({html: source, filename, tries, draft: last?.edits, onClose: () => { importingHtml = false; unfollow(); render(); }, save: async html => {
         if (namespace !== storageName()) throw Error('보관함이 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
         const next = structuredClone(record); next.slides[0].web = {html, filename: record.slides[0].web.filename}; next.updatedAt = Date.now();
         record = await putDesign(next); stored = true; upsert(record);
@@ -5442,6 +5449,7 @@ function htmlEditButton(loading) {
         S.list = await listCards();
         return stored;
       }});
+      unfollow = followDraft(draft, room, !!last);
     } catch (error) { console.warn(error); importingHtml = false; toast(error?.message || 'HTML을 열지 못했어요.', 5000); }
     finally { button.disabled = loading; }
   };
@@ -5451,7 +5459,8 @@ function htmlEditButton(loading) {
   }});
   const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: async () => {
     try {
-      openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id), sample.tries); }});
+      openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id), {tries: sample.tries}); },
+        onDraft: row => void start(async () => ({html: await row.html(), filename: row.name}), {resume: true})});
     } catch (error) { console.warn(error); input.click(); }
   }}, ...face('pencil', 'HTML 고치기 (시험판)'));
   return [button, input];
