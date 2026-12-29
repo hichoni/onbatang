@@ -54,7 +54,6 @@ const RISE = placed(COVERCAM, 16 / 9, [
   { see: [.735, .47, 4.0], go: [.55, .62, .3], roll: -.35, k: .15, c: PAPER.lilac },
   { see: [.645, .315, 3.5], go: [-.55, .60, .3], roll: .5, k: .17, c: PAPER.ivory },
   { see: [.505, .47, 2.15], go: [-.82, .34, -.42], roll: .62, k: .30, c: PAPER.ivory },
-  { see: [.40, .115, 3.4], go: [-.8, .30, .4], roll: .35, k: .17, c: PAPER.peach },
 ]);
 const ROOM = `${LIB}${flock(RISE)}
 vec2 map(vec3 p){ SEE

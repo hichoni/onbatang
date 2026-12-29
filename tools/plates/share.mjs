@@ -146,11 +146,10 @@ M sugar(vec3 p){ return mk(srgb(250.,246.,238.)*(.86+.14*vn(p.xz*48.+p.y*37.)),.
 const SUGAR = `${lib({ sun: [-0.62, 0.66, -0.36], blur: 0.06, gate: '.45+.55*smoothstep(-3.2,1.4,q.x+q.y*.4)', glass: true })}${GLASSY}
 float in3(vec3 p){ vec3 q=p-vec3(-.30,.24,.18); q.xz*=rot(.5); float d=cube(q,.2,1.); q=p-vec3(.26,.24,-.12); q.xz*=rot(-.3); d=min(d,cube(q,.2,1.)); q=p-vec3(.12,.17,.46); q.xz*=rot(1.); return min(d,cube(q,.14,1.)); }
 float out3(vec3 p){ vec3 q=p-vec3(1.62,.21,.62); q.xz*=rot(.35); float d=cube(q,.2,.1); q=p-vec3(1.98,.21,.16); q.xz*=rot(-.25); d=min(d,cube(q,.2,.1)); q=p-vec3(1.80,.62,.40); q.xz*=rot(.9); d=min(d,cube(q,.2,.1)); q=p-vec3(1.36,.21,1.22); q.xz*=rot(-.6); return min(d,cube(q,.2,.1)); }
-float rod(vec3 p){ return sdCaps(p,vec3(-.46,.2,-.34),vec3(1.0,2.72,.5),.055); }
-vec2 objs(vec3 p){ if(p.y>3.3)return vec2(p.y-3.1,9.); float k=min(in3(p),rod(p)); if(bare)return vec2(min(k,out3(p)),2.); float g=beaker(p,.95,2.25,1.38); vec2 d=vec2(g<0.?max(g,-k):min(g,k),k<abs(g)+.0008&&k<.004?(in3(p)<rod(p)?2.:3.):1.); return U(d,vec2(out3(p),2.)); }
+vec2 objs(vec3 p){ if(p.y>2.8)return vec2(p.y-2.6,9.); float k=in3(p); if(bare)return vec2(min(k,out3(p)),2.); float g=beaker(p,.95,2.25,1.38); vec2 d=vec2(g<0.?max(g,-k):min(g,k),k<abs(g)+.0008&&k<.004?2.:1.); return U(d,vec2(out3(p),2.)); }
 vec4 floorAt(vec3 p){ return vec4(leather(p.xz),.7); }
 M skin(float id,vec3 p,vec3 n){ if(id<1.5){ float a=atan(p.x,p.z); if(length(p.xz)>.94&&p.y>.3&&p.y<1.75&&abs(a-.42)<.13-.05*step(.5,mod(floor(p.y/.145),2.))&&abs(fract(p.y/.145)-.5)<.07)return mk(srgb(236.,240.,236.),.6); return glass(vec3(.05,.015,.02)); }
- if(id<2.5)return sugar(p); M m=mk(srgb(214.,170.,118.)*(.85+.2*vn(p.xy*vec2(40.,7.))),.6); return m; }
+ return sugar(p); }
 vec3 sky(vec3 rd){ return room(rd,vec3(-.62,.66,-.36),4.2,.6); }${lines(false)}`;
 
 // ---------- 수업에서 본 장면: 나란한 저울. 왼쪽은 설탕을 녹인 물, 오른쪽은 물과 각설탕 ----------
@@ -158,7 +157,7 @@ const BALANCE = `${lib({ sun: [-0.55, 0.62, 0.56], blur: 0.07, col: [2.2, 2.05, 
 float brass(vec3 p){ float d=sdCyl(p-vec3(0,1.75,0),.065,1.6,.02); d=min(d,sdCyl(p-vec3(0,3.38,0),.12,.07,.03)); vec3 q=p-vec3(0,3.12,0); d=min(d,sdBox(q,vec3(1.5,.085-.045*clamp(abs(q.x)/1.5,0.,1.),.05),.02)*.9); d=min(d,max(seg2(p.xy,vec2(0,3.1),vec2(0,2.1))-.05*clamp((p.y-2.05)/1.,0.,1.)-.006,abs(p.z-.1)-.012)*.9);
  vec3 e=vec3(abs(p.x)-1.42,p.yz); d=min(d,length(e-vec3(0,3.10,0))-.07); float rho=length(e.xz); d=min(d,max(max(rho-.70,abs(e.y-.86-.10*smoothstep(.48,.70,rho))-.022),-1.)*.9);
  for(int i=0;i<3;i++){ float a=2.0944*float(i)+.5; d=min(d,sdCaps(e,vec3(0,3.06,0),vec3(cos(a)*.67,.95,sin(a)*.67),.012)); } return d; }
-float cups(vec3 p){ return beaker(p-vec3(p.x<0.?-1.42:1.28,.885,-.05),.38,.95,.60); }
+float cups(vec3 p){ return beaker(p-vec3(p.x<0.?-1.56:1.28,.885,-.05),.38,.95,.60); }
 float cubes(vec3 p){ vec3 q=p-vec3(1.84,1.01,.20); q.xz*=rot(.4); float d=cube(q,.125,.2); q=p-vec3(1.86,1.01,-.14); q.xz*=rot(-.2); return min(d,cube(q,.125,.2)); }
 vec2 objs(vec3 p){ vec2 d=vec2(p.z+2.4,5.); d=U(d,vec2(sdBox(p-vec3(0,.12,0),vec3(1.05,.12,.5),.05),3.)); d=U(d,vec2(brass(p),2.)); if(!bare)d=U(d,vec2(cups(p),1.)); return U(d,vec2(cubes(p),4.)); }
 vec4 floorAt(vec3 p){ return vec4(leather(p.xz),.7); }
@@ -189,7 +188,7 @@ export default {
   'share-tools': { ...each, ...top, w: 1600, h: 1168, fov: 25.7, exposure: 0.7, spp: 320, quality: 0.76, cut: true, glsl: TOOLS },
   'share-notes': { ...each, ...top, w: 1600, h: 900, glsl: NOTES },
   'share-record': { ...each, ...top, w: 1600, h: 900, glsl: RECORD },
-  'share-sugar': { ...each, w: 1000, h: 1300, cam: [0.42, 7.6, 11.4], at: [0.42, 0.72, 1.0], fov: 30.5, apert: 0.05, bounces: 14, far: 40, spp: 400, glsl: SUGAR },
+  'share-sugar': { ...each, w: 1000, h: 1300, cam: [0.42, 5.6, 12.8], at: [0.42, 0.72, 1.0], fov: 30.5, apert: 0.05, bounces: 14, far: 70, spp: 400, glsl: SUGAR },
   'share-balance': { ...each, w: 1000, h: 900, cam: [0, 3.1, 14], at: [0, 1.78, 0], fov: 17.6, apert: 0.04, bounces: 14, glsl: BALANCE },
   'share-end': { ...each, w: 1600, h: 900, cam: [0.15, 8.6, 8.6], at: [0.15, 0, 0.1], fov: 26, apert: 0.06, post: calm(0.15), glsl: END },
 };
