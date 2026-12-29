@@ -2,66 +2,7 @@
 // 스크립트가 만드는 장(원본에 글이 없음)과 줄여 그린 무대(transform scale)도 함께 본다. MINICAN_PLAYWRIGHT_PATH 가 없으면 건너뛴다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
-import {fileURLToPath, pathToFileURL} from 'node:url';
-import {resolve, extname, sep} from 'node:path';
-
-const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
-const options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
-const deck = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>시험 발표</title><style>
-:root{--main:#123456;--bg:#fafafa}body{margin:0;background:var(--bg)}#stage{position:absolute;left:0;top:0;width:1000px;height:560px;transform:scale(1.5);transform-origin:0 0}
-h1{position:absolute;left:100px;top:80px;margin:0;color:var(--main);font-size:60px;pointer-events:none}#box{position:absolute;left:100px;top:300px;width:200px;height:100px;background:#e33}
-#made{position:absolute;left:500px;top:300px;width:400px}#made p{margin:0;font-size:40px}</style></head>
-<body><div id="stage"><h1 id="title">처음 제목</h1><div id="box"></div><div id="made"></div></div>
-<script>window.clicks=0;document.addEventListener('click',()=>window.clicks++);
-const pages=['첫째 장','둘째 장'];let at=0;const draw=()=>{document.getElementById('made').innerHTML='<p>'+pages[at]+'</p>';dispatchEvent(new Event('onbatang:change'))};
-window.onbatangPresentation={getState:()=>({index:at,total:2,title:pages[at],notes:'',cues:[]}),go:i=>{at=i;draw()}};draw();</script></body></html>`;
-const fixture = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/app.css"><link rel="stylesheet" href="/app/brand.css"><body class="mc-app"><main id="app"></main><script type="module">
-import {startMinican} from '/app/app.js';import {setStorageName,listDesigns} from '/app/store.js';
-setStorageName('html-edit');try{for(const k of ['onbatang-tour-seen-v1:home','onbatang-tour-seen-v1:editor','onbatang-tour-seen-v1:news-0.45'])localStorage.setItem(k,'1');}catch{}
-window.records=listDesigns;await startMinican({storage:'html-edit'});window.ready=true;</script>`;
-
-/** 온바탕 첫 화면까지 연다. */
-async function start(t, viewport = {width: 1440, height: 860}) {
-  const server = createServer(async (req, res) => {
-    try {
-      const path = new URL(req.url, 'http://localhost').pathname;
-      if (path === '/fixture.html') { res.setHeader('Content-Type', 'text/html'); return res.end(fixture); }
-      const f = resolve(root, '.' + decodeURIComponent(path));
-      if (!f.startsWith(root + sep)) throw Error('path');
-      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp'})[extname(f)] || 'application/octet-stream');
-      res.end(await readFile(f));
-    } catch { res.writeHead(404); res.end(); }
-  });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
-  t.after(() => new Promise(done => server.close(done)));
-  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch(process.env.MINICAN_CHROMIUM ? {executablePath: process.env.MINICAN_CHROMIUM, headless: true} : {channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
-  t.after(() => browser.close());
-  const context = await browser.newContext({viewport}), page = await context.newPage(), errors = [];
-  page.setDefaultTimeout(15000);
-  page.on('pageerror', e => errors.push(String(e)));
-  await page.goto(`http://127.0.0.1:${server.address().port}/fixture.html`);
-  await page.waitForFunction(() => window.ready);
-  return {page, context, errors};
-}
-/** 고치는 화면이 열리기를 기다려 그 안을 다루는 것들을 돌려준다. */
-async function opened(page) {
-  await page.locator('.cv-hx').waitFor();
-  await page.locator('.cv-hx-wait').waitFor({state: 'hidden'});
-  const doc = page.frames().find(f => f !== page.mainFrame());
-  const at = async (selector, frame = doc) => { const b = await page.locator('.cv-hx-frame').boundingBox(), k = b.width / await frame.evaluate(() => innerWidth), r = await frame.evaluate(s => { const v = document.querySelector(s).getBoundingClientRect(); return {x: v.left, y: v.top, w: v.width, h: v.height}; }, selector); return {x: b.x + r.x * k, y: b.y + r.y * k, w: r.w * k, h: r.h * k, k}; };
-  const press = async selector => { const r = await at(selector); await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); await page.waitForTimeout(60); };
-  return {doc, at, press};
-}
-async function setup(t, source = deck, viewport) {
-  const {page, context, errors} = await start(t, viewport);
-  await page.locator('[data-html-edit-input]').setInputFiles({name: '시험 발표.html', mimeType: 'text/html', buffer: Buffer.from(source)});
-  return {page, context, errors, ...await opened(page)};
-}
-const alone = async (context, html) => { const page = await context.newPage(); await page.setViewportSize({width: 1920, height: 1080}); await page.setContent(html); await page.waitForTimeout(150); return page; };
-const stored = page => page.evaluate(async () => (await window.records()).map(r => r.slides[0].web.html));
+import {alone, base, deck, drag, leave, nothing, opened, options, pick, retype, root0, save, setup, start, stored, swap, words} from './html-edit-kit.mjs';
 
 test('글을 고치고, 끌어 옮기고, 색을 바꾸고, 저장한 HTML 이 혼자서도 같은 모습이다', options, async t => {
   const {page, doc, at, press, errors, context} = await setup(t);
@@ -136,13 +77,6 @@ test('지우기 · 복제 · 실행 취소와 눌러 보기', options, async t =
   page.once('dialog', d => d.accept()); await page.getByRole('button', {name: '나가기'}).click(); await page.locator('.cv-hx').waitFor({state: 'detached'});
   assert.equal((await stored(page)).length, 0, '저장하지 않고 나가면 내 그림에 남지 않는다');
 });
-
-// 아래 시험이 쓰는 것들: 글 고치기, 저장본을 혼자 열기, 끌기
-const retype = async (page, at, selector, text, spot = 0.5) => { const r = await at(selector); await page.mouse.dblclick(r.x + r.w * spot, r.y + r.h / 2); await page.keyboard.type(text); await page.keyboard.press('Escape'); await page.waitForTimeout(80); };
-const save = async page => { await page.getByRole('button', {name: '저장', exact: true}).click(); await page.waitForTimeout(400); return (await stored(page))[0]; };
-const drag = async (page, from, by) => { await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(from[0] + by[0] / 2, from[1] + by[1] / 2, {steps: 3}); await page.mouse.move(from[0] + by[0], from[1] + by[1], {steps: 3}); await page.mouse.up(); await page.waitForTimeout(120); };
-const words = (frame, selector) => frame.locator(selector).evaluate(n => n.innerText);
-const base = body => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:0;font-size:48px}h1,h2,p{margin:0}</style></head><body>${body}</body></html>`;
 
 test('한 요소를 장마다 다시 쓰는 발표: 고친 글과 자리가 다른 장에 번지지 않고, 스크립트가 쥔 조각이 떨어지지 않는다', options, async t => {
   // 글 조각(텍스트 노드)과 <b> 를 쥐고 있다가 글자만 바꾸고, 둘째 장에서는 <b> 를 떼어 낸다
@@ -249,15 +183,8 @@ test('망가진 고친 목록과 발표가 보낸 거짓 신호에도 멈추지 
 
 // ---------- 예시 발표 ----------
 const SAMPLES = [['spring-walk', '봄 숲 산책', 6], ['class-numbers', '숫자로 본 우리 반', 6], ['class-page', '우리 반 안내', 0]];
-const pick = async (page, id) => { await page.locator('[data-home-menu="import"] > summary').click(); await page.locator('[data-html-edit-open]').click(); await page.locator('.cv-hx-pick').waitFor(); if (id) await page.locator(`[data-html-sample="${id}"]`).click(); };
 /** 창 안의 것이 화면 밖으로 나가거나 창에서 삐져나온 것들 */
 const spill = page => page.evaluate(() => { const p = document.querySelector('.modal-panel'), b = p.getBoundingClientRect(), out = []; if (p.scrollWidth > p.clientWidth + 1) out.push('창 안이 가로로 넘친다'); if (b.left < 0 || b.right > innerWidth) out.push('창이 화면보다 넓다'); if (b.top < 0 || b.bottom > innerHeight) out.push('창이 화면보다 길다'); if (document.documentElement.scrollWidth > innerWidth) out.push('뒤 화면이 가로로 넘친다'); for (const n of p.querySelectorAll('.cv-hx-pick *')) { const r = n.getBoundingClientRect(); if (r.left < b.left - 1 || r.right > b.right + 1) out.push(n.className || n.localName); } return out; });
-const root0 = page => page.locator('.cv-hx-panel [aria-label^="전체 색 "]');
-/** 아무것도 고르지 않은 상태로 돌아간다. */
-const nothing = async page => { await page.locator('.cv-hx-frame').focus(); for (let i = 0; i < 3 && !await root0(page).count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(80); } };
-const png = (page, color) => page.evaluate(c => { const v = Object.assign(document.createElement('canvas'), {width: 90, height: 60}), x = v.getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 90, 60); return v.toDataURL('image/png').split(',')[1]; }, color).then(v => Buffer.from(v, 'base64'));
-const swap = async page => { const buffer = await png(page, '#3aa0a8'), [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', {name: '그림 바꾸기'}).click()]); await chooser.setFiles({name: '우리 반.png', mimeType: 'image/png', buffer}); await page.waitForTimeout(300); };
-const leave = async page => { await page.getByRole('button', {name: '나가기'}).click(); await page.locator('.cv-hx').waitFor({state: 'detached'}); };
 
 test('고르는 창에 예시 셋과 내 파일 고르기가 보이고, 좁은 화면에서도 넘치지 않는다', options, async t => {
   const {page, errors} = await start(t);

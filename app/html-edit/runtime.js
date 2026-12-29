@@ -1,12 +1,22 @@
 // 고치는 화면 안(격리된 iframe)에서 도는 부분: 요소 고르기 · 끌어 옮기기 · 크기 · 돌리기 · 화면에서 글 고치기.
 // 고친 것은 바깥(index.js)에 알리기만 하고, 바깥이 정한 목록(apply)을 player.js 가 입힌다. 문서 안에 글자로 들어가므로 바깥 것을 쓰지 않는다.
+//
+// 기능마다 나눈 부분(in-….js)은 kit 을 받아 { hear, key, press, draw } 를 돌려주는 함수다. 이것도 글자로 들어가므로 파일 바깥의 것을 쓰지 않는다.
+// - hear: { 메시지이름: (m) => {} }. key(e, mod, key) 와 press(e) 는 맡아서 했으면 참을 돌려준다. draw() 는 화면을 그릴 때마다 돈다.
+// - 발표가 화면을 통째로 새로 쓰면(document.open) 처음부터 다시 부른다. 창에 건 듣기는 이 함수 안에서 걸면 된다.
 import { installEdits } from './player.js';
+import { htmlEditArrange } from './in-arrange.js';
+import { htmlEditDeck } from './in-deck.js';
+import { htmlEditWords } from './in-words.js';
+import { htmlEditClip } from './in-clip.js';
+import { htmlEditShape } from './in-shape.js';
+import { htmlEditPicture } from './in-picture.js';
 
-function htmlEditRuntime(player, channel) {
+function htmlEditRuntime(player, channel, parts = []) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
   const metas = new Map();
-  post('hello');
-  let k = 1, editing = true, selected = null, typing = null, drag = null, serial = 0, lastBox = '', host = null, ui = null, fit = '';
+  post('hello'); player.show(false);
+  let k = 1, editing = true, selected = null, typing = null, drag = null, serial = 0, lastBox = '', host = null, ui = null, fit = '', made = [];
 
   // ---------- 고치는 동안 발표의 시간을 멈춘다 ----------
   // 화면을 누르면 발표의 시계 · 차례 넘기기 · 소리가 멈추고, 장을 넘기거나 '이어서'를 누르면 멈춘 곳부터 다시 흐른다.
@@ -133,11 +143,31 @@ function htmlEditRuntime(player, channel) {
   function select(node, tell = true) {
     if (typing && typing.node !== node) finish();
     selected = node?.isConnected ? node : null; lastBox = '';
-    if (tell) post('selected', { info: selected ? info() : null });
+    if (tell) tellPicked();
+  }
+  /** 고른 것들. 지금은 하나만 고른다. */
+  const picked = () => (selected ? [selected] : []);
+  /** 요소나 번호의 목록을 받아 고른다. 지금은 마지막 것 하나를 고른다. */
+  function pick(list, tell = true) { const last = list.at(-1) ?? null; select(typeof last === 'string' ? player.nodeOf(last) : last, tell); }
+  /** 이 장에서 고를 수 있는 것들. 화면을 다 덮은 바탕은 뺀다. */
+  function pieces() {
+    const out = new Set();
+    for (const n of document.body.querySelectorAll('*')) {
+      if (out.size >= 300) break; const r = n.getBoundingClientRect();
+      if (r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && !wide(n) && (hasText(n) || painted(n)) && seen(n)) out.add(block(n));
+    }
+    return [...out];
+  }
+  function tellPicked() {
+    const one = selected ? info() : null, brief = ({ id, meta, tag, text, svg, image, shape }) => ({ id, meta, tag, text, svg, image, shape });
+    post('selected', { info: one, many: picked().map((n) => brief(n === selected ? one : info(n))) });
   }
 
   // ---------- 고친 것 알리기 ----------
   const change = (css, more = {}) => { if (!selected) return; const id = idOf(selected); post('change', { id, meta: metaOf(id), css, ...more }); };
+  /** 여러 요소의 모양 바꾸기([{ id, css }])와 여러 개 넣기를 한 번에 알린다. 바깥에서 실행 취소 한 번으로 묶인다. */
+  const changes = (list, more = {}) => post('changes', { list: list.map((v) => ({ meta: metaOf(v.id), ...v })), ...more });
+  const adds = (list, also) => post('adds', { edits: list, also });
   /** 끄는 동안의 모습. 놓으면 change 로 알려 목록에 남긴다. */
   function preview(css) {
     const id = idOf(selected), list = player.state.edits, old = editOf(id);
@@ -369,9 +399,9 @@ function htmlEditRuntime(player, channel) {
     if (node && !node.isConnected) { const again = player.nodeOf(node.getAttribute(ATTR)); if (again?.isConnected) node = selected = again; else node = refind(node.getAttribute(ATTR)); }
     const r = node?.getBoundingClientRect(), show = editing && !!r && (r.width > 0 || r.height > 0);
     if (box.hidden === show) box.hidden = !show;
-    if (!show) return;
-    const key = `${r.left}|${r.top}|${r.width}|${r.height}`;
+    const key = show ? `${r.left}|${r.top}|${r.width}|${r.height}` : lastBox;
     if (key !== lastBox) { lastBox = key; outline(node, box); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(node); }
+    for (const p of made) p.draw?.();
   }
   let page = null;
   const loop = () => {
@@ -389,6 +419,7 @@ function htmlEditRuntime(player, channel) {
   addEventListener('pointerdown', (e) => {
     if (!editing || ours(e)) return;
     if (inside(e)) { e.stopImmediatePropagation(); return; }
+    if (made.some((p) => p.press?.(e))) { stop(e); return; }
     stop(e); if (e.button) return; hold(true);
     window.focus(); post('focus');       // 누르기를 막아 두어서 글쇠가 이 화면으로 오지 않는다. 직접 옮긴다.
     const node = hit(e.clientX, e.clientY); ui.querySelector('.hover').hidden = true;
@@ -419,6 +450,7 @@ function htmlEditRuntime(player, channel) {
     if (e.__oe) return;
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (!editing) return;
+    if (!typing && made.some((p) => p.key?.(e, mod, key))) { stop(e); return; }
     if (typing) { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); finish(); } else if (mod && key === 's') { e.preventDefault(); finish(); post('save'); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
     if (mod && 'zysd'.includes(key)) { stop(e); post('key', { key: key === 'z' && e.shiftKey ? 'y' : key }); return; }
     if (mod) return;
@@ -434,6 +466,7 @@ function htmlEditRuntime(player, channel) {
   }, true);
   addEventListener('blur', () => { if (drag) endDrag(); });
   addEventListener('onbatang:change', tellDeck); addEventListener('message', heard); addEventListener('load', () => { tellDeck(); announce('palette'); });
+  made = parts.map((p) => p(kit));
   }
 
   // ---------- 장 넘기기 ----------
@@ -444,7 +477,7 @@ function htmlEditRuntime(player, channel) {
     const d = deck();
     try {
       if (d && window.onbatangPresentation.go) window.onbatangPresentation.go(Math.max(0, Math.min(d.total - 1, to ?? d.index + by)));
-      else if (window.Reveal?.next) { if (by > 0) window.Reveal.next(); else window.Reveal.prev(); } else {
+      else if (to !== null) { /* 장 번호로는 갈 수 없는 발표 */ } else if (window.Reveal?.next) { if (by > 0) window.Reveal.next(); else window.Reveal.prev(); } else {
         const key = by > 0 ? 'ArrowRight' : 'ArrowLeft';
         for (const name of ['keydown', 'keyup']) { const e = new KeyboardEvent(name, { key, code: key, keyCode: by > 0 ? 39 : 37, which: by > 0 ? 39 : 37, bubbles: true, cancelable: true }); e.__oe = true; (document.activeElement || document.body).dispatchEvent(e); }
       }
@@ -461,7 +494,36 @@ function htmlEditRuntime(player, channel) {
 
   function heard(e) {
     const m = e.data; if (e.source !== parent || m?.channel !== channel) return;
-    if (m.type === 'apply') { player.apply(m.edits); lastBox = ''; if (m.select !== undefined) select(m.select ? player.nodeOf(m.select) : null, false); if (selected && !selected.isConnected) select(null); post('selected', { info: selected ? info() : null }); } else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = ''; } else if (m.type === 'mode') { if (typing) finish(); editing = m.editing; if (!editing) { select(null); close(); hold(false); } pace(); ui.querySelector('.hover').hidden = true; reach.disabled = !editing; } else if (m.type === 'parent') { if (selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement); } else if (m.type === 'type') { if (selected) type(selected); } else if (m.type === 'finish') { finish(); post('finished', { request: m.request }); } else if (m.type === 'insert') insert(m); else if (m.type === 'copy') copy(m.id); else if (m.type === 'step') step(m.by, m.to); else if (m.type === 'turn') turn(m.to); else if (m.type === 'cancel') finish(true); else if (m.type === 'hold') hold(m.on === true); else if (m.type === 'fit') fit = m.fit; else if (m.type === 'measure') post('measured', { request: m.request, sizes: sizes() }); else if (m.type === 'font') { if (![...document.querySelectorAll('style[data-onba-html-font]')].some((n) => n.dataset.onbaHtmlFont === m.id)) { const s = document.createElement('style'); s.dataset.onbaHtmlFont = m.id; s.textContent = m.css; document.head.append(s); } }
+    if (m.type === 'apply') {
+      player.apply(m.edits); lastBox = '';
+      if (m.select !== undefined) pick(m.select === null ? [] : [m.select].flat(), false);
+      if (selected && !selected.isConnected) select(null);
+      tellPicked();
+    }
+    else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = ''; }
+    else if (m.type === 'mode') {
+      if (typing) finish(); editing = m.editing; player.show(!editing); if (!editing) { select(null); close(); hold(false); }
+      pace(); ui.querySelector('.hover').hidden = true; reach.disabled = !editing;
+    }
+    else if (m.type === 'parent') { if (selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement); }
+    else if (m.type === 'type') { const node = m.id === undefined ? selected : player.nodeOf(m.id); if (node) type(node); }
+    else if (m.type === 'finish') { finish(); post('finished', { request: m.request }); }
+    else if (m.type === 'cancel') finish(true);
+    else if (m.type === 'insert') insert(m);
+    else if (m.type === 'copy') copy(m.id);
+    else if (m.type === 'step') step(m.by, m.to);
+    else if (m.type === 'turn') turn(m.to);
+    else if (m.type === 'hold') hold(m.on === true);
+    else if (m.type === 'fit') fit = m.fit;
+    else if (m.type === 'measure') post('measured', { request: m.request, sizes: sizes() });
+    else if (m.type === 'font') face(m);
+    for (const p of made) p.hear?.[m.type]?.(m);
+  }
+  /** 글꼴 넣기. as 는 글꼴 바꾸기에서 원본이 쓰는 이름이고, css 가 빈 글이면 뺀다. */
+  function face({ id, css, as }) {
+    const key = as === undefined ? 'onbaHtmlFont' : 'onbaHtmlFontAs', name = as ?? id, old = [...document.querySelectorAll('style')].find((n) => n.dataset[key] === name);
+    if (old && (as !== undefined || !css)) old.remove(); else if (old) return;
+    if (css) { const s = document.createElement('style'); s.dataset[key] = name; s.textContent = css; document.head.append(s); }
   }
   // 발표에는 누를 수 없게 해 둔 글과 그림이 많다. 고치는 동안에는 모두 고를 수 있게 한다.
   const reach = document.createElement('style'); reach.textContent = '*:not(#_oe#_oe#_oe){pointer-events:auto!important;user-select:auto!important}[data-oe-hold]:not(#_oe#_oe#_oe){transition:none!important}';
@@ -474,9 +536,16 @@ function htmlEditRuntime(player, channel) {
   // 장으로 넘기지 않고 아래로 길게 내려가는 문서인지. 글꼴과 그림이 다 온 뒤에 한 번 더 본다.
   const long = () => !deck() && document.documentElement.scrollHeight > innerHeight * 1.2;
   const announce = (type = 'ready') => post(type, { deck: deck(), palette: palette(), long: long() });
+  /** 나눈 부분들이 쓰는 것 */
+  const kit = {
+    player, post, k: () => k, fit: () => fit, editing: () => editing, typing: () => !!typing, selected: () => selected, picked, pick, pieces,
+    idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, round, clear, hex, scaled: player.scaled,
+    type, finish, freeze, hold, step, changes, adds,
+    later,      // 발표의 시간을 멈춘 동안에도 도는 setTimeout
+  };
   const ready = () => { if (host) return; page = document.documentElement; document.head.append(reach); build(); listen(); loop(); announce(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
 }
 
 /** 고치는 화면의 문서 앞에 넣는 스크립트 */
-export const runtimeScript = (channel, edits) => `<script>(${htmlEditRuntime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)});</script>`;
+export const runtimeScript = (channel, edits) => `<script>(${htmlEditRuntime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)},[${htmlEditArrange.toString()},${htmlEditDeck.toString()},${htmlEditWords.toString()},${htmlEditClip.toString()},${htmlEditShape.toString()},${htmlEditPicture.toString()}]);</script>`;

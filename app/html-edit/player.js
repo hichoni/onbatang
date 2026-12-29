@@ -3,17 +3,18 @@
 //
 // 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, cls, live, path, add, orig, svg, fit }
 // - id: 원본에 있던 요소는 숫자(원본에 data-oe 로 적어 둔다), 스크립트가 만든 요소는 'g…'(path 와 sig 로 찾는다),
-//   새로 넣은 요소는 'n…'(add), 그 안의 요소는 'n…-1' 꼴, 문서 전체의 색은 'root'
+//   새로 넣은 요소는 'n…'(add), 그 안의 요소는 'n…-1' 꼴, 문서 전체의 색은 'root'. 'all-…'(장 차례, 메모, 글꼴)는 요소가 아니라서 자리와 모양을 입힐 때 건너뛴다
 // - sig · scene · ctx: 고칠 때의 글, 장 번호, 그 장에 있던 다른 글들. 한 요소를 장마다 다시 쓰는 발표에서 다른 장에 번지지 않게 한다.
 // - fit: 창 크기에 맞춰 커지고 작아지는 발표(w 너비, h 높이, wh 둘 가운데 작은 쪽). 고칠 때의 화면(1920x1080)에서 잰 px 를 지금 화면에 맞춰 늘이고 줄인다.
 // - css 는 스타일 시트의 !important 규칙으로 입힌다. 발표의 스크립트가 요소의 style 을 다시 써도 남는다. 움직임(transform)은 건드리지 않고 translate · rotate · scale 만 쓴다.
 // - 글은 요소를 새로 만들지 않고 글자만 바꾼다. 발표의 스크립트가 쥐고 있는 조각이 떨어져 나가면 다음 장에서 오류가 난다.
 export function installEdits(first) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', NS = 'http://www.w3.org/2000/svg';
-  const state = { edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
+  const state = { show: true, edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
   const wait = setTimeout.bind(window), clock = performance.now.bind(performance);     // 고치는 화면이 발표의 시계를 멈춰도 여기 것은 돌아야 한다
   let sheet = null, observer = null, queued = false, resting = 0, page = null;
-  const scene = () => { try { const n = window.onbatangPresentation?.getState?.()?.index; return Number.isInteger(n) ? n : null; } catch { return null; } };
+  const deck = () => { try { return window.onbatangPresentation?.getState?.() || null; } catch { return null; } };
+  const scene = () => { const n = deck()?.index; return Number.isInteger(n) ? n : null; };
 
   // ---------- 글과 지문 ----------
   const added = (n) => /^n/.test(n.getAttribute?.(ATTR) || '');
@@ -175,7 +176,7 @@ export function installEdits(first) {
     const now = scene(), parsing = document.readyState === 'loading', mine = new Map(), todo = [];
     // 1. 스크립트가 다른 글로 바꾼 요소에서 물러난다. 같은 요소를 장마다 다시 쓰는 발표에서 고친 것이 다른 장에 남지 않게 한다.
     for (const edit of state.edits) {
-      if (edit.id === 'root') continue;
+      if (/^(root|all-.+)$/.test(edit.id)) continue;
       const node = state.nodes.get(edit.id);
       if (edit.add) { todo.push(edit); continue; }
       if (!node?.isConnected) { todo.push(edit); continue; }
@@ -217,7 +218,7 @@ export function installEdits(first) {
   const scaled = (value, fit) => (/^(w|h|wh)$/.test(fit || '') && !value.includes('url(') ? value.replace(/-?\d*\.?\d+px\b/g, (n) => `calc(${n}*var(--oe-${fit}))`) : value);
   function rules(edits) {
     const w = innerWidth / 1920, h = innerHeight / 1080, sizes = edits.some((e) => e.fit) ? `:root{--oe-w:${w};--oe-h:${h};--oe-wh:${Math.min(w, h)}}\n` : '';
-    return `${sizes}[${OFF}]{display:none!important}\n` + edits.map((e) => {
+    return `${sizes}[${OFF}]{display:none!important}\n` + edits.filter((e) => !/^all-/.test(e.id)).map((e) => {
       const css = Object.entries(e.css || {}).filter(([k, v]) => /^(--[\w-]+|[a-z-]+)$/.test(k) && typeof v === 'string' && !/[{}<;]/.test(v)).map(([k, v]) => `${k}:${scaled(v, e.fit)}!important`).join(';');
       // 발표가 #id 로 적은 모양보다 앞서게 한다(없는 id 를 뺀다는 조건은 늘 맞고, 우선순위만 올린다)
       return css ? `${e.id === 'root' ? ':root' : `[${ATTR}="${e.id}"]`}:not(#_oe#_oe#_oe){${css}}` : '';
@@ -245,5 +246,7 @@ export function installEdits(first) {
     if (/^g/.test(id)) meta.path = pathOf(node); if (now !== null) meta.scene = now; else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
     return meta;
   }
-  return { apply, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, scaled, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
+  /** 정한 장 차례와 숨기기를 넘길 때도 쓸지. 고치는 동안에는 숨긴 장도 볼 수 있게 끈다. */
+  const show = (on) => { state.show = on; };
+  return { apply, deck, show, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, scaled, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
 }
