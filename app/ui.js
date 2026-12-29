@@ -29,6 +29,7 @@ export function toast(message, ms = 2500) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove('show'), ms);
 }
+export const hideToast = () => document.getElementById('toast')?.classList.remove('show');
 
 let modalRoot = null;
 export function closeModal() {

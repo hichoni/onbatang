@@ -7,7 +7,7 @@
 import {openHtmlSource, loadHtmlSample, askDraft} from './html-edit/samples.js';
 import {openDraft, followDraft} from './html-edit/drafts.js';
 import {openHtmlEdit} from './html-edit/index.js';
-import { el, toast, openModal, closeModal } from './ui.js';
+import { el, toast, hideToast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
 import { onbatangLoading,deferredOnbatangLoading } from './loading.js';
 import {bindFilmstrip,bindPageStrip,revealTile,stripScroll,setStripScroll} from './filmstrip.js';
@@ -5459,7 +5459,7 @@ function htmlEditButton(loading) {
   }});
   const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: async () => {
     try {
-      openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id), {tries: sample.tries}); },
+      openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id).finally(hideToast), {tries: sample.tries}); },
         onDraft: row => void start(async () => ({html: await row.html(), filename: row.name}), {resume: true})});
     } catch (error) { console.warn(error); input.click(); }
   }}, ...face('pencil', 'HTML 고치기 (시험판)'));

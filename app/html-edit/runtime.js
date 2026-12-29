@@ -19,7 +19,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   let k = 1, editing = true, chosen = [], selected = null, typing = null, drag = null, serial = 0, lastBox = null, host = null, ui = null, fit = '', made = [];
 
   // ---------- 고치는 동안 발표의 시간을 멈춘다 ----------
-  // 화면을 누르면 발표의 시계 · 차례 넘기기 · 소리가 멈추고, 장을 넘기거나 '이어서'를 누르면 멈춘 곳부터 다시 흐른다.
+  // 화면을 누르면 발표의 시계 · 차례 넘기기 · 소리가 멈추고, 장을 넘기거나 '움직임 이어서'를 누르면 멈춘 곳부터 다시 흐른다.
   // 그러지 않으면 1초마다 장을 다시 그리는 발표에서 고르던 것이 사라지고, 저절로 넘어가는 발표에서 엉뚱한 장을 고치게 된다.
   const later = setTimeout.bind(window), nextFrame = requestAnimationFrame.bind(window), clock = performance.now.bind(performance), today = Date.now.bind(Date);
   const frames = new Map(), timers = new Map(), sounds = new Set(), players = new Set(), studios = new Set(); let frozen = false, held = false, lost = 0, since = 0;
@@ -137,7 +137,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     return meta;
   }
   const hex = (color) => {
-    if (!color || clear(color)) return '';
+    if (!color || clear(color) || !CSS.supports('color', color)) return '';
     const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d', { willReadFrequently: true });
     x.fillStyle = '#000'; x.fillStyle = color; x.fillRect(0, 0, 1, 1); return '#' + [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
   };
@@ -335,10 +335,17 @@ function htmlEditRuntime(player, channel, parts = []) {
     const ends = kids.filter((n) => !n.children.length && n.textContent.trim());
     return ends.length >= 3 && ends.every((n) => /^(inline|contents)/.test(getComputedStyle(n).display) && !/\s/.test(n.textContent.trim()) && n.localName === ends[0].localName && n.className === ends[0].className) && !/^n/.test(node.getAttribute(ATTR) || '');
   }
+  /** 글이 넘치면 커서를 따라 장(overflow:hidden)이 밀리는데, 손으로는 되돌릴 수 없다. 지금 자리를 적어 두고 되돌리는 함수를 준다. */
+  function seats(node) {
+    const all = [], root = document.scrollingElement, fixed = (v) => /hidden|clip/.test(v);
+    for (let n = node; n; n = n.parentElement) { const s = getComputedStyle(n); for (const at of n.contains(document.body) ? [n, root] : [n]) { if (fixed(s.overflowX)) all.push([at, 'scrollLeft', at.scrollLeft]); if (fixed(s.overflowY)) all.push([at, 'scrollTop', at.scrollTop]); } }
+    return () => { for (const [at, side, was] of all) if (at[side] !== was) at[side] = was; };
+  }
   function type(node) {
     if (!hasText(node) || isSvg(node)) { post('need-text'); return; }
+    if (typing?.node === node) { node.focus({ preventScroll: true }); return; }
     select(node); idOf(node); freeze(true);
-    typing = { node, before: node.innerHTML, words: node.innerText, back: snapshot(node), split: split(node), mode: node.getAttribute('contenteditable') }; player.state.hold = node;
+    typing = { node, before: node.innerHTML, words: node.innerText, back: snapshot(node), split: split(node), mode: node.getAttribute('contenteditable'), seat: seats(node) }; player.state.hold = node;
     node.setAttribute('contenteditable', 'true'); node.focus({ preventScroll: true });
     const r = document.createRange(); r.selectNodeContents(node); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     ui.querySelector('.box').classList.add('typing'); post('typing', { on: true });
@@ -347,7 +354,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   function owner(node) { for (let n = node; !apart(n) && (n = n.parentElement) && n !== document.body;) { const id = n.getAttribute(ATTR), e = id && editOf(id); if (e && (e.html !== undefined)) return n; } return null; }
   function finish(cancel = false) {
     if (!typing) return;
-    const { node, before, words, back, mode } = typing, changed = !cancel && node.innerHTML !== before && !(typing.split && node.innerText === words); typing = null;
+    const { node, before, words, back, mode, seat } = typing, changed = !cancel && node.innerHTML !== before && !(typing.split && node.innerText === words); typing = null;
     if (mode === null) node.removeAttribute('contenteditable'); else node.setAttribute('contenteditable', mode);
     ui.querySelector('.box').classList.remove('typing'); getSelection().removeAllRanges(); node.blur();
     let note = null;
@@ -360,7 +367,7 @@ function htmlEditRuntime(player, channel, parts = []) {
       const list = player.state.edits.map((e) => { if (!note.inside.includes(e.id)) return e; const { html, text, ...rest } = e; return rest; }), old = list.find((e) => e.id === note.id), next = { ...note.meta, ...old, id: note.id, css: old?.css || {}, html: note.html, split: note.split };
       player.apply(old ? list.map((e) => (e === old ? next : e)) : [...list, next]); post('text', note);
     } else player.place();
-    pace(); post('typing', { on: false });
+    seat(); pace(); post('typing', { on: false });
   }
 
   // ---------- 새로 넣기 ----------
@@ -550,6 +557,8 @@ function htmlEditRuntime(player, channel, parts = []) {
       e.stopImmediatePropagation(); document.body.inert = true; later(() => { document.body.inert = false; }); return;
     }
     if (mod && !'ad'.includes(key)) return;
+    // 길게 내려가는 쪽은 고른 것이 없으면 글쇠로 오르내린다.
+    if (!mod && !selected && [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && long()) { e.stopImmediatePropagation(); return; }
     stop(e); strike(e.key, key, e.shiftKey, mod);
   }, true);
   for (const name of ['keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut']) addEventListener(name, (e) => {
@@ -597,7 +606,7 @@ function htmlEditRuntime(player, channel, parts = []) {
       pace(); ui.querySelector('.hover').hidden = true; reach.disabled = !editing;
     }
     else if (m.type === 'parent') { if (selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement); }
-    else if (m.type === 'type') { const node = m.id === undefined ? selected : player.nodeOf(m.id); if (node) type(node); }
+    else if (m.type === 'type' && editing) { const node = m.id === undefined ? selected : player.nodeOf(m.id); if (node) type(node); }
     else if (m.type === 'finish') { finish(); post('finished', { request: m.request }); }
     else if (m.type === 'cancel') finish(true);
     else if (m.type === 'insert') insert(m);

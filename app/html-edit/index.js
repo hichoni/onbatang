@@ -20,7 +20,7 @@ import { clipTool } from './tool-clip.js';
 import { shapeTool } from './tool-shape.js';
 import { pictureTool } from './tool-picture.js';
 
-const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100;
+const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100, PRESSES = ['mousedown', 'mouseup', 'change', 'focusout'];
 const words = (v, max) => (typeof v === 'string' ? v.slice(0, max) : ''), count = (v, other = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : other), hue = (v) => (/^#[\da-f]{6}$/i.test(v) ? v : '');
 const known = (id) => typeof id === 'string' && /^(\d+|[gn][\w-]+)$/.test(id), metaOf = (i) => (i.meta && typeof i.meta === 'object' ? i.meta : null), flags = (i, names) => Object.fromEntries(names.map((k) => [k, i[k] === true]));
 // 발표 화면에서 온 것은 발표의 스크립트가 흉내 냈을 수 있다. 쓰는 것만 알맞은 모양으로 추린다.
@@ -46,7 +46,7 @@ const cleanDeck = (d) => (d && Number.isInteger(d.index) && Number.isInteger(d.t
  */
 export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null, tries = [], draft = null, onClose = () => {} }) {
   const source = openSource(html), channel = crypto.randomUUID();
-  let edits = draft ? tidyAll(draft) : source.edits, past = draft ? [source.edits] : [], future = [], info = null, many = [], deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false;
+  let edits = draft ? tidyAll(draft) : source.edits, past = draft ? [source.edits] : [], future = [], info = null, many = [], deck = null, colors = [], editing = true, long = false, closed = false, scale = 1, waking = 0, lastMerge = '', serial = 0, held = false, fitting = '', begun = false, probing = false, pressing = null, owed = false, anew = false;
   const fonts = new Map(), waiting = new Map(), watchers = [], opener = document.activeElement;
   const frame = el('iframe', { class: 'cv-hx-frame', title: `HTML 고치기: ${filename}`, sandbox: HTML_FILE_SANDBOX, referrerpolicy: 'no-referrer', allow: 'autoplay' });
   const tell = (type, data = {}) => frame.contentWindow?.postMessage({ channel, type, ...data }, '*');
@@ -54,6 +54,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const typing = () => shell.classList.contains('typing');
 
   // ---------- 고친 목록 ----------
+  const drop = () => tell('apply', { edits, select: null });      // 고른 것을 놓는다
   const show = (select) => { tell('apply', { edits, ...(select === undefined ? {} : { select }) }); paint(); };
   const changed = () => watchers.forEach((fn) => fn(edits));
   function commit(next, { merge = '', select } = {}) {
@@ -61,8 +62,8 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     if (!(merge && merge === lastMerge)) { past.push(edits); if (past.length > HISTORY) past.shift(); }
     lastMerge = merge; future = []; edits = next; show(select); changed();
   }
-  const undo = () => { if (typing()) { saving.cancel(); return; } if (!past.length) return; future.push(edits); edits = past.pop(); lastMerge = ''; show(); changed(); };
-  const redo = () => { if (!future.length) return; past.push(edits); edits = future.pop(); lastMerge = ''; show(); changed(); };
+  const undo = () => { if (typing()) { saving.cancel(); return; } if (!past.length) return; future.push(edits); edits = past.pop(); lastMerge = ''; anew = true; show(); changed(); };
+  const redo = () => { if (!future.length) return; past.push(edits); edits = future.pop(); lastMerge = ''; anew = true; show(); changed(); };
   /** 목록(base)에서 요소 하나의 고친 내용에 더한 다음 목록. css 값이 '' 이면 그 값은 원래대로 돌린다. 쓸 수 없는 것이면 base 그대로 돌려준다. */
   function put(base, id, meta, css = {}, more = {}) {
     const old = base.find((e) => e.id === id), merged = { ...old?.css };
@@ -94,7 +95,11 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   // ---------- 칸과 단추 ----------
   const button = (text, onClick, more = {}) => el('button', { type: 'button', class: 'btn', onClick, ...more }, text);
   const field = (label, control) => el('label', { class: 'cv-hx-field' }, el('span', { text: label }), control);
-  const number = (label, value, set, { min = 0, max = 999, step = 1, unit = '' } = {}) => field(unit ? `${label} (${unit})` : label, el('input', { type: 'number', min, max, step, value: String(value), 'aria-label': label, onChange: (e) => { const n = Number(e.target.value); if (e.target.value !== '' && Number.isFinite(n)) set(Math.min(max, Math.max(min, n))); } }));
+  /** 숫자 칸. 이미 입힌 값은 defaultValue 에도 적어 두어, 적는 중인지 아닌지를 가린다(keys). */
+  function number(label, value, set, { min = 0, max = 999, step = 1, unit = '' } = {}) {
+    const keep = (v) => { input.value = input.defaultValue = String(v); }, input = el('input', { type: 'number', min, max, step, 'aria-label': label, onChange: () => { if (input.value === '') { input.value = input.defaultValue; return; } const n = Math.min(max, Math.max(min, Number(input.value))); keep(n); set(n); } });
+    keep(value); return field(unit ? `${label} (${unit})` : label, input);
+  }
   const color = (label, value, set, none) => field(label, el('span', { class: 'cv-hx-color' }, el('input', { type: 'color', value: value || '#ffffff', 'aria-label': label, onInput: (e) => set(e.target.value) }), none ? el('button', { type: 'button', class: 'btn btn-ghost', onClick: none, text: '없음' }) : null));
   const toggle = (text, on, set) => el('button', { type: 'button', class: 'btn', 'aria-pressed': String(!!on), onClick: () => set(!on), text });
   const group = (title, ...body) => el('div', { class: 'cv-hx-group' }, title ? el('h3', { text: title }) : null, ...body);
@@ -104,7 +109,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   // 저장과 도구가 쓰는 것. put 은 다음 목록을 셈만 하고, commit 이 실행 취소 한 번으로 담는다. style 과 remove 는 고른 것 모두에 한다.
   // 도구를 만드는 때에는 아직 화면이 없다. 화면을 쓰는 일은 돌려준 함수 안에서 한다.
   const app = {
-    source, filename, save, fonts, foot, tell, newId, commit, put, patch, style, remove, undo, readImage, toast,
+    source, filename, save, fonts, foot, tell, newId, commit, put, patch, style, remove, drop, undo, readImage, toast,
     edits: () => edits, info: () => info, many: () => many, deck: () => deck, editing: () => editing, typing, closed: () => closed,
     repaint: () => paint(), focus: () => frame.focus(), onChange: (fn) => { watchers.push(fn); },
     before: () => Promise.all(gather('before')), letter, button, field, number, color, toggle, group,
@@ -118,22 +123,23 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const atEnd = (by) => { const to = goal(by); return !!deck && (to === undefined ? (by < 0 ? deck.index <= 0 : deck.index >= deck.total - 1) : to === deck.index); };
 
   async function close() { if (await saving.leave()) destroy(); }
-  function destroy() { if (closed) return; closed = true; clearTimeout(waking); removeEventListener('message', receive); removeEventListener('keydown', keys, true); removeEventListener('beforeunload', saving.unload); watcher.disconnect(); shell.remove(); document.body.classList.remove('cv-hx-open'); if (opener?.isConnected) opener.focus({ preventScroll: true }); onClose(); }
+  function destroy() { if (closed) return; closed = true; clearTimeout(waking); removeEventListener('message', receive); removeEventListener('keydown', keys, true); removeEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => removeEventListener(name, touched, true)); watcher.disconnect(); shell.remove(); behind.forEach((n) => { n.inert = false; }); document.body.classList.remove('cv-hx-open'); if (opener?.isConnected) opener.focus({ preventScroll: true }); onClose(); }
 
   // ---------- 화면 ----------
   const undoBtn = button('실행 취소', undo), redoBtn = button('다시 실행', redo);
   const place = el('span', { class: 'cv-hx-page', role: 'status' });
   const prev = button('이전 장', () => stepBy(-1)), next = button('다음 장', () => stepBy(1));
   const modes = ['고치기', '눌러 보기'].map((text, i) => el('button', { type: 'button', class: 'cv-seg-btn', title: i ? '발표의 단추와 움직임을 그대로 써 봐요' : '화면의 글과 그림을 골라 고쳐요', onClick: () => { editing = !i; tell('mode', { editing }); gather('shown', editing); paint(); if (i) frame.focus(); } }, text));
-  const holdBtn = button('이어서', () => tell('hold', { on: !held }), { class: 'btn cv-hx-hold', title: '멈춘 발표의 움직임과 소리를 이어서 돌려요. 화면을 누르면 다시 멈춰요.' });
+  const holdBtn = button('움직임 이어서', () => tell('hold', { on: !held }), { class: 'btn cv-hx-hold', title: '멈춘 발표의 움직임과 소리를 이어서 돌려요. 화면을 누르면 다시 멈춰요.' });
   const status = el('div', { class: 'cv-hx-wait', role: 'status', text: 'HTML을 여는 중이에요…' });
   const desk = el('div', { class: 'cv-hx-desk' }, status);
   const panel = el('aside', { class: 'cv-hx-panel', 'aria-label': '고른 것의 모양' });
-  const shell = el('section', { class: 'cv-hx', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'HTML 고치기' },
-    el('header', { class: 'cv-hx-bar' }, button('나가기', close), el('b', { class: 'cv-hx-name', text: filename, title: filename }), el('span', { class: 'cv-hx-beta', text: '시험판' }),
+  // 화면을 덮은 그림은 어디를 눌러도 골라진다. 화면 바깥의 회색 자리를 누르면 고른 것을 놓는다.
+  const shell = el('section', { class: 'cv-hx', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'HTML 고치기', onPointerdown: (e) => { if (info && [shell, desk].includes(e.target)) drop(); } },
+    el('header', { class: 'cv-hx-bar' }, el('div', { class: 'cv-hx-tools' }, button('나가기', close), el('b', { class: 'cv-hx-name', text: filename, title: filename }), el('span', { class: 'cv-hx-beta', text: '시험판' }),
       el('div', { class: 'cv-seg', role: 'group', 'aria-label': '화면 쓰는 방법' }, ...modes), holdBtn, undoBtn, redoBtn,
       el('span', { class: 'cv-hx-space' }), prev, place, next, el('span', { class: 'cv-hx-space' }),
-      ...tools.flatMap((t) => t.bar || []), ...saving.bar), desk, foot, panel);
+      ...tools.flatMap((t) => t.bar || []), ...saving.bar), saving.saveBtn), desk, foot, panel);
 
   function overview() {
     const out = [group('', el('p', { text: editing ? '화면의 글이나 그림을 눌러 고르세요. 끌면 옮겨지고, 글을 두 번 누르면 바로 고칠 수 있어요.' : '발표의 단추와 움직임을 그대로 쓰고 있어요. 고치려면 위에서 고치기를 눌러 주세요.' }))];
@@ -146,11 +152,26 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     holdBtn.disabled = !editing || !held;
     modes.forEach((b, i) => { const on = editing === !i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     place.textContent = tools.map((t) => t.page?.()).find(Boolean) ?? (deck ? `${deck.index + 1} / ${deck.total}` : ''); prev.disabled = atEnd(-1); next.disabled = atEnd(1);
-    // 색을 고르거나 글자를 적거나 밀대를 미는 중에는 그 칸을 다시 그리지 않는다(색 창이 닫히고 커서가 빠진다).
-    const active = document.activeElement, picked = many.map((i) => i.id).join();
-    if (panel.contains(active) && active.matches('input:is([type=color],[type=range],[type=text],[type=search]),textarea') && panel.dataset.for === picked) return;
-    panel.dataset.for = picked; const top = panel.scrollTop;
-    panel.replaceChildren(...(info ? gather('details', info, many) : overview())); panel.scrollTop = top;
+    const active = panel.contains(document.activeElement) ? document.activeElement : null, picked = many.map((i) => i.id).join(), same = !anew && panel.dataset.for === picked, top = panel.scrollTop;
+    // 누르는 사이에 새로 그리면 누르던 단추가 없어지고, 색을 고르거나 글자를 적거나 밀대를 미는 중에 그리면 색 창이 닫히고 커서가 빠진다. 떼거나 그 칸을 떠난 뒤에 그린다.
+    owed = (!anew && !!pressing) || (same && !!active?.matches('input:is([type=color],[type=range],[type=text],[type=search]),textarea')); if (owed) return;
+    const at = active ? alike(active).indexOf(active) : -1, kept = same && active?.type === 'number' ? active.closest('.cv-hx-group') : null;
+    panel.dataset.for = picked; const groups = info ? gather('details', info, many) : overview(), spot = kept ? groups.findIndex((g) => [...g.querySelectorAll('input')].some((n) => nameOf(n) === nameOf(active))) : -1;
+    if (spot < 0) panel.replaceChildren(...groups);
+    else { for (const n of [...panel.children]) if (n !== kept) n.remove(); kept.before(...groups.slice(0, spot)); kept.after(...groups.slice(spot + 1)); owed = true; }      // 숫자를 적는 칸이 든 묶음은 두고 나머지만 새로 그린다
+    // 초점이 빠지면 다음에 누른 글쇠가 고른 것에 쓰인다(Backspace 면 지워진다). 이름과 차례가 같은 것에 돌려준다.
+    if (active && !panel.contains(document.activeElement)) { const all = alike(active); (all[at] || all.at(-1))?.focus({ preventScroll: true }); }
+    panel.scrollTop = top;
+  }
+  const nameOf = (n) => n.getAttribute('aria-label') || n.textContent, alike = (n) => [...panel.querySelectorAll(n.localName)].filter((v) => nameOf(v) === nameOf(n));
+  const settle = () => { if (owed && !pressing && !closed) paint(); };
+  /** 오른쪽 칸에서 누르고 있는 것(pressing)을 적어 둔다. 펼친 목록은 떼어도 열려 있으므로 고르거나 떠날 때까지 둔다. */
+  function touched({ type, target, button: key }) {
+    if (type === 'mousedown') { anew = false; pressing = !key && panel.contains(target) ? target.closest('select') || target : null; }
+    setTimeout(() => {
+      if (type === 'mouseup' ? !pressing?.matches('select') : target === pressing && (type === 'change' || (type === 'focusout' && document.activeElement !== target))) pressing = null;
+      settle();
+    });
   }
   const stretch = (on) => { if (long || !on) return; long = true; prev.hidden = next.hidden = true; fit(); };
   function fit() {
@@ -215,11 +236,17 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   function keys(e) {
     if (closed) return; const mod = e.ctrlKey || e.metaKey, key = letter(e), field = e.target.closest?.('input:not([type=color]),textarea,select');
+    // 글을 적는 칸의 Ctrl+Z 는 그 칸의 글을 되돌린다. 목록이나 이미 입힌 숫자에서는 고친 것을 되돌린다.
+    const writing = field && (field.type === 'number' ? field.value !== field.defaultValue : !field.matches('select,[type=checkbox]')); anew = false;
+    if (e.key === 'Tab' && panel.contains(e.target)) { pressing = panel; setTimeout(() => { pressing = null; settle(); }); }      // 옮겨 갈 칸이 없어지지 않게, 옮긴 뒤에 그린다
     if (tools.some((t) => t.keys?.(e))) e.preventDefault();
-    else if (mod && key === 's') { e.preventDefault(); void saving.keep(); } else if (mod && !field && (key === 'z' || key === 'y')) { e.preventDefault(); if (key === 'y' || e.shiftKey) redo(); else undo(); } else if (e.key === 'Delete' && !field && info && !foot.contains(e.target)) { e.preventDefault(); remove(); }
+    else if (mod && key === 's') { e.preventDefault(); void saving.keep(); } else if (mod && !writing && (key === 'z' || key === 'y')) { e.preventDefault(); if (key === 'y' || e.shiftKey) redo(); else undo(); } else if (e.key === 'Delete' && !field && info && !foot.contains(e.target)) { e.preventDefault(); remove(); }
+    else if (mod && key === 'a' && !field) e.preventDefault();      // 편집기의 글자가 파랗게 칠해지지 않게
+    else if (e.key === 'Escape' && field && !e.isComposing) { e.preventDefault(); field.blur(); }
     e.stopImmediatePropagation();      // 뒤에 있는 온바탕 화면의 글쇠가 함께 눌리지 않게
   }
-  addEventListener('message', receive); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload);
+  addEventListener('message', receive); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => addEventListener(name, touched, true));
+  const behind = [...document.body.children].filter((n) => n.id !== 'toast' && !n.inert); behind.forEach((n) => { n.inert = true; });      // Tab 으로 뒤에 가려진 화면까지 나가지 않게
   document.body.append(shell); document.body.classList.add('cv-hx-open'); watcher.observe(desk); fit(); paint();
   frame.srcdoc = htmlFileSource(runtimeScript(channel, source.edits) + source.marked(), { dpr: Math.min(2, devicePixelRatio * scale) });
   // 컴퓨터가 바쁘면 브라우저가 격리된 틀을 열지 못하고 빈 화면으로 멈출 때가 있다. 문서의 첫 신호(hello)가 없으면 다시 붙여 새로 연다.

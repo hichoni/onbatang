@@ -35,24 +35,28 @@ async function draftList(box, samples, open, after) {
   samples.before(box);
 }
 
+/** 창을 열고 Esc 로도 닫히게 한다. */
+function show(box, options) { openModal(box, options); box.parentElement.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); closeModal(); }); }
+
 /** 무엇을 고칠지 고르는 창: 고치던 것, 예시 발표 셋이나 내 HTML 파일. */
 export function openHtmlSource({ onSample, onFile, onDraft }) {
-  const pick = (job) => () => { closeModal(); job(); };
+  const pick = (job) => () => { closeModal(); job(); }, opener = document.activeElement?.closest('details')?.querySelector('summary') || document.activeElement;      // 누른 단추가 든 묶음은 닫혀 있다
   const own = button('내 HTML 파일 고르기', pick(onFile), { class: 'btn btn-primary', dataset: { htmlOwn: '' } });
   const samples = el('div', { class: 'cv-hx-samples' }, ...HTML_SAMPLES.map((s) => el('button', { type: 'button', dataset: { htmlSample: s.id }, onClick: pick(() => onSample(s)) },
     el('img', { src: fileOf(s.id, 'webp'), alt: '', width: 640, height: 360, loading: 'lazy' }), el('b', { text: s.name }), el('span', { text: s.what }))));
-  openModal(el('section', { class: 'cv-hx-pick', role: 'dialog', 'aria-label': 'HTML 고치기' },
+  show(el('section', { class: 'cv-hx-pick', role: 'dialog', tabindex: '-1', 'aria-label': 'HTML 고치기' },
     el('h2', { text: 'HTML 고치기' }),
     el('p', { text: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 바로 고쳐요. 처음이면 예시로 먼저 써 보세요.' }),
     samples,
-    el('div', { class: 'cv-hx-pick-foot' }, el('span', { text: '고친 것은 새 자료로 저장되고, 원래 파일은 그대로예요.' }), own)), { wide: true });
+    el('div', { class: 'cv-hx-pick-foot' }, el('span', { text: '고친 것은 새 자료로 저장되고, 원래 파일은 그대로예요.' }), own)), { wide: true, onClose: () => opener?.focus({ preventScroll: true }) });
+  samples.firstElementChild.focus();
   void draftList(el('section', { class: 'cv-hx-drafts', 'aria-label': '고치던 것' }), samples, (row) => pick(() => onDraft(row))(), own);
 }
 
 /** 고치던 것이 있는 파일을 다시 열었을 때 묻는다. 'go'(이어서 하기), 'new'(버리고 처음부터), ''(창을 닫음) */
 export const askDraft = ({ name, count, updated }) => new Promise((resolve) => {
   let answer = ''; const say = (text, value, more) => button(text, () => { answer = value; closeModal(); }, more), go = say('이어서 하기', 'go', { class: 'btn btn-primary' });
-  openModal(el('section', { class: 'cv-hx-pick', role: 'dialog', 'aria-label': '고치던 것이 있어요' }, el('h2', { text: '고치던 것이 있어요' }),
+  show(el('section', { class: 'cv-hx-pick', role: 'dialog', tabindex: '-1', 'aria-label': '고치던 것이 있어요' }, el('h2', { text: '고치던 것이 있어요' }),
     el('p', { text: `'${name}'에서 고친 곳 ${count}개가 이 기기에 남아 있어요. ${whenLabel(updated)}에 마지막으로 고쳤어요.` }),
     el('div', { class: 'cv-hx-pick-foot' }, say('버리고 처음부터', 'new'), go)), { onClose: () => resolve(answer) });
   go.focus();

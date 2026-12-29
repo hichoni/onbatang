@@ -18,7 +18,10 @@ export function wordsTool(app) {
   const said = el('p', { role: 'status' }), cannot = el('p', { class: 'muted' }), places = el('ul', { class: 'cv-hx-places' }), go = button('모두 바꾸기', replace);
   const box = group('낱말 바꾸기', field('찾을 말', word), field('바꿀 말', other), said, cannot, go, places); box.classList.add('cv-hx-words');
   const chosen = () => (found?.places || []).filter((p) => !off.has(p.id));
-  const stuck = ({ broken, code, long = 0 }) => [broken && `글이 중간에 나뉜 곳 ${broken}`, code && `발표 스크립트 안의 말 ${code}`, long && `글이 너무 긴 곳 ${long}`].filter(Boolean).join(', ');
+  function stuck({ broken, code, long = 0 }) {
+    const cut = [broken && `글이 중간에 나뉜 곳 ${broken}`, long && `글이 너무 긴 곳 ${long}`].filter(Boolean).join(', ');
+    return [cut && `바꾸지 못하는 것: ${cut}`, code && `발표를 움직이는 코드 안에도 ${code}곳 있어요. 화면에 보이는 글이면 하나씩 골라 고쳐 주세요.`].filter(Boolean).join('. ');
+  }
   function search() { clearTimeout(waiting); found = word.value.trim() ? findWords(source, word.value, edits()) : null; seenAt = edits(); if (found) told = null; draw(true); }
   function row(p) {
     const at = p.words.indexOf(word.value.trim().replace(/\s+/g, ' ')), end = at + word.value.trim().replace(/\s+/g, ' ').length;
@@ -28,8 +31,8 @@ export function wordsTool(app) {
   /** list: 찾은 곳 목록까지 새로 그릴지 */
   function draw(list = false) {
     const all = found?.places || [], picked = chosen(), sum = all.reduce((n, p) => n + p.count, 0), left = stuck(found || told || {});
-    said.textContent = told ? told.text : !found ? '' : all.length ? `${all.length}곳에서 ${sum > all.length ? `${sum}번 ` : ''}찾았어요. 글을 누르면 그 자리로 가요.` : left ? '화면의 글에서는 찾지 못했어요.' : '찾는 말이 없어요. 띄어쓰기와 대문자, 소문자까지 같게 적어 주세요.';
-    cannot.textContent = left && `바꾸지 못하는 것: ${left}`; said.hidden = !said.textContent; cannot.hidden = !left;
+    said.textContent = told ? told.text : !found ? '' : all.length ? `${all.length}곳에서 ${sum > all.length ? `${sum}번 ` : ''}찾았어요. 글을 누르면 그 자리로 가요.` : left ? '한 번에 바꿀 수 있는 글에는 없어요.' : '찾는 말이 없어요. 띄어쓰기와 대문자, 소문자까지 같게 적어 주세요.';
+    cannot.textContent = left; said.hidden = !said.textContent; cannot.hidden = !left;
     const act = other.value.trim() ? '바꾸기' : '지우기'; go.classList.toggle('btn-primary', act === '바꾸기'); go.textContent = picked.length < all.length ? `고른 ${picked.length}곳 ${act}` : `모두 ${act}`;
     if (go.hidden && all.length && box.contains(document.activeElement)) setTimeout(() => box.scrollIntoView({ block: 'start' }));      // 찾은 곳과 단추가 아래로 숨지 않게
     go.hidden = !all.length; go.disabled = !picked.length || other.value.trim() === word.value.trim();
@@ -44,7 +47,7 @@ export function wordsTool(app) {
     seenAt = r.edits; commit(r.edits);
   }
   /** 고른 것을 놓고 찾을 말 칸으로 간다. */
-  function open() { if (app.info()) { wanted = true; tell('apply', { edits: edits(), select: null }); return; } wanted = false; word.focus(); word.select(); }
+  function open() { if (app.info()) { wanted = true; app.drop(); return; } wanted = false; word.focus(); word.select(); }
   function keys(e) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && app.letter(e) === 'f' && app.editing()) { open(); return true; }
     if (![word, other].includes(e.target) || e.isComposing) return false;
@@ -91,8 +94,6 @@ export function wordsTool(app) {
     if (!app.editing()) return [];
     if (seenAt !== edits()) { if (told) { told = null; draw(); } if (found) search(); }
     if (askedAt !== edits()) ask();
-    // 칸을 새로 그려도 누르던 곳에 그대로 있게 한다.
-    const active = document.activeElement; if (box.contains(active) || faces.contains(active)) queueMicrotask(() => { if (active.isConnected) active.focus({ preventScroll: true }); });
     drawFaces(); return [box, ...(used.length || Object.keys(swaps()).length ? [faces] : [])];
   }
   draw(true);

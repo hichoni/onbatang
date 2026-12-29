@@ -77,6 +77,42 @@ test('바깥 단추에 초점이 있어도 글쇠가 듣고, 적는 칸에서는
   await click(page, at, 'a'); await page.keyboard.press('Shift+Tab'); await soon(page); assert.equal(await page.evaluate(() => !!document.activeElement.closest('.cv-hx-bar')), true, await focus()); assert.equal(await doc.evaluate(() => document.body.inert), false); assert.deepEqual(errors, []);
 });
 
+test('오른쪽 칸에 숫자를 적고 바로 다른 것을 눌러도 듣고, 초점이 남아 다음 글쇠가 고른 것에 쓰이지 않는다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage), look = (...names) => doc.locator('#name').evaluate((n, names) => names.map(v => getComputedStyle(n)[v]), names), size = page.getByLabel('크기', {exact: true}), button = name => page.getByRole('button', {name, exact: true}), focus = () => page.evaluate(() => { const n = document.activeElement; return n.getAttribute('aria-label') || n.textContent.slice(0, 12); });
+  /** 사람처럼 누르고 조금 뒤에 뗀다 */
+  const push = async (target, ms = 120) => { const b = await target.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); }, write = async (target, text) => { await push(target, 20); await page.keyboard.press('Control+a'); await page.keyboard.type(text); };
+  await click(page, at, 'name', 0.1); await write(size, '60'); await push(button('기울임')); await soon(page); assert.deepEqual(await look('fontSize', 'fontStyle'), ['60px', 'italic']);
+  await write(size, '50'); await write(page.getByLabel('글자 사이'), '5'); await page.keyboard.press('Enter'); await soon(page); assert.deepEqual(await look('fontSize', 'letterSpacing'), ['50px', '5px']); assert.equal(await focus(), '글자 사이');
+  const fonts = await page.getByLabel('글꼴', {exact: true}).elementHandle(); await write(size, '52'); await push(page.getByLabel('글꼴', {exact: true})); await soon(page); assert.deepEqual([await focus(), await fonts.evaluate(n => n.isConnected)], ['글꼴', true], '펼친 목록을 새로 그리지 않는다'); await page.keyboard.press('Escape'); await page.getByLabel('글꼴', {exact: true}).selectOption({label: '주아'}); await page.waitForTimeout(500); assert.deepEqual([(await look('fontSize'))[0], /jua/i.test((await look('fontFamily'))[0])], ['52px', true]);
+  // 화살표로 잇달아 올리고, Enter 뒤에 Backspace 를 눌러도 글은 그대로다
+  await size.focus(); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp'); await soon(page); assert.deepEqual(await look('fontSize', 'translate'), ['55px', 'none']); assert.equal(await size.inputValue(), '55');
+  await write(size, '80'); await page.keyboard.press('Enter'); await soon(page); assert.equal(await button('이 요소를 처음대로').count(), 1); await page.keyboard.press('Backspace'); await soon(page); assert.equal(await doc.locator('#name').isVisible(), true); assert.equal(await size.inputValue(), '8');
+  await write(size, '9999'); await page.keyboard.press('Enter'); await soon(page); assert.deepEqual([await size.inputValue(), ...await look('fontSize')], ['600', '600px'], '넘는 수는 끝 값으로 적는다'); await write(size, '48');
+  // Tab 은 다음 칸으로 가고, 단추는 글쇠로 눌러도 초점이 남는다
+  await page.keyboard.press('Tab'); await soon(page); assert.equal(await focus(), '색'); assert.deepEqual(await look('fontSize'), ['48px']); await button('굵게').focus(); const heavy = await look('fontWeight'); await page.keyboard.press('Space'); await soon(page); assert.equal(await focus(), '굵게'); assert.notDeepEqual(await look('fontWeight'), heavy); await page.keyboard.press('Space'); await soon(page); assert.deepEqual(await look('fontWeight'), heavy);
+  await button('가로 가운데 맞춤').focus(); await page.keyboard.press('Enter'); await soon(page); assert.equal(await focus(), '가로 가운데 맞춤'); await page.keyboard.press('Tab'); assert.equal(await focus(), '오른쪽 맞춤');
+  // 복제하면 새로 고른 것의 같은 단추에 남고, 지워서 단추가 없어지면 그만이다
+  await button('복제').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(250); assert.equal(await focus(), '복제'); await button('지우기').focus(); await page.keyboard.press('Enter'); await soon(page); assert.equal(await page.locator('.cv-hx-picked').count(), 0); assert.equal(await doc.locator('[data-oe^="n"]').count(), 0); assert.deepEqual(errors, []);
+});
+
+test('길게 내려가는 쪽은 고른 것이 없을 때 글쇠로 내려가고, 고른 것이 있으면 그것을 옮긴다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, base(`<section style="height:900px"><p id="a" style="padding:80px;width:300px">첫 글</p></section>${'<section style="height:900px">칸</section>'.repeat(5)}`)), top = () => doc.evaluate(() => Math.round(scrollY)), press = async key => { await page.keyboard.press(key); await page.waitForTimeout(350); return top(); }; await page.waitForTimeout(500);
+  await click(page, at, 'a'); assert.equal(await press('ArrowDown'), 0); assert.ok(await doc.locator('#a').evaluate(n => getComputedStyle(n).translate) !== 'none'); await undo(page); await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page);
+  const down = await press('ArrowDown'); assert.ok(down > 0); const next = await press('PageDown'); assert.ok(next > down + 400, `${next}`); const more = await press('Space'); assert.ok(more > next + 400); const end = await press('End'); assert.ok(end > more); assert.ok(await press('PageUp') < end); assert.ok(await press('ArrowUp') < end); assert.equal(await press('Home'), 0); assert.deepEqual(errors, []);
+});
+
+test('그림과 도형의 크기를 오른쪽 칸에서 글쇠로 바꾸면 가운데가 그대로고, 모서리로 키운 만큼이 적혀 있다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage.replace('</section></div>', '<svg id="art" style="position:absolute;left:3000px;top:200px" width="600" height="400"><rect id="shape" x="100" y="100" width="200" height="100" fill="#c33"/></svg></section></div>')), size = page.getByLabel('크기', {exact: true}), ids = ['b', 'c', 'shape'], first = await spots(doc, ids);
+  for (const [i, id] of ids.entries()) {
+    await click(page, at, id); if (id === 'shape') assert.equal(await page.getByLabel('선', {exact: true}).inputValue(), '#ffffff', '선이 없는 도형'); assert.equal(await size.inputValue(), '100'); await size.focus(); await page.keyboard.press('Control+a'); await page.keyboard.type('150'); await page.keyboard.press('Enter'); await soon(page); await page.keyboard.press('ArrowUp'); await soon(page);
+    const now = (await spots(doc, ids))[i]; close(now.w / first[i].w, 1.51, 0.01, id); close(now.x, first[i].x, 0.6, id); close(now.y, first[i].y, 0.6, id); await undo(page); await undo(page); close((await spots(doc, ids))[i].w, first[i].w, 0.1, `${id} 취소`);
+    assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true); await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page);
+  }
+  await click(page, at, 'b'); const r = await at('#b'); await drag(page, [r.x + r.w, r.y + r.h], [r.w / 2, r.h / 2]); const rate = (await spots(doc, ['b']))[0].w / first[0].w; close(Number(await size.inputValue()) / 100, rate, 0.02); assert.ok(rate > 1.4);
+  // 글에는 글자 크기 칸 하나만 있다
+  await click(page, at, 'name', 0.1); assert.equal(await size.count(), 1); assert.equal(await size.inputValue(), '72'); assert.deepEqual(errors, []);
+});
+
 test('여럿을 함께 꾸미고, 모서리로 키우고, 복제하고, 지우는 것이 저마다 실행 취소 한 번이다', options, async t => {
   const {page, doc, at, errors} = await setup(t, stage), style = (id, name) => doc.locator('#' + id).evaluate((n, name) => getComputedStyle(n)[name], name), list = () => page.locator('.cv-hx-list li').count();
   await click(page, at, 'name', 0.1); await holding(page, 'Shift', async () => { await click(page, at, 'text', 0.1); await click(page, at, 'a'); await click(page, at, 'b'); }); assert.equal(await names(page), '4개를 골랐어요');

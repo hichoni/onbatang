@@ -2040,7 +2040,8 @@ body.cv-file-drag iframe:not(.fe-web-frame[srcdoc]) { pointer-events: none !impo
 /* HTML 고치기(시험판, app/html-edit): 꾸미는 화면 위에 따로 여는 모드. 위 한 줄, 가운데 화면, 오른쪽 모양 칸 */
 body.cv-hx-open{overflow:hidden}
 .cv-hx{position:fixed;inset:0;z-index:900;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 300px;background:#e9ecf3;color:var(--text)}
-.cv-hx-bar{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.cv-hx-bar{grid-column:1/-1;display:flex;align-items:flex-start;gap:6px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.cv-hx-tools{flex:1;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}      /* 좁아서 두 줄이 되어도 저장은 첫 줄 오른쪽 끝에 남는다 */
 .cv-hx-bar .btn,.cv-hx-panel .btn{min-height:36px;padding:6px 12px;font-size:.9rem;white-space:nowrap}
 .cv-hx .cv-seg{background:var(--bg)}.cv-hx .cv-seg-btn{min-height:32px;color:var(--muted);font-size:.88rem}.cv-hx .cv-seg-btn:hover{color:var(--text)}.cv-hx .cv-seg-btn.on{background:#fff;color:var(--text);box-shadow:0 1px 3px #171c4424}
 .cv-hx-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2061,7 +2062,7 @@ body.cv-hx-open{overflow:hidden}
 .cv-hx-color{display:flex;gap:6px;align-items:center}.cv-hx-color input,.cv-hx-swatches input{width:44px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
 .cv-hx-swatches{display:flex;flex-wrap:wrap;gap:6px}
 .cv-hx-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}.cv-hx-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.88rem}.cv-hx-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:899px){.cv-hx{grid-template:auto minmax(0,1fr) auto minmax(150px,38%)/minmax(0,1fr)}.cv-hx-panel{grid-area:4/1;border-left:0;border-top:1px solid var(--line)}.cv-hx-desk{margin:6px}.cv-hx-bar{gap:5px;padding:6px 8px}.cv-hx-bar>*{order:3}.cv-hx-bar .btn{padding:6px 9px;font-size:.84rem}.cv-hx-bar>.btn:first-child,.cv-hx-bar>.cv-seg{order:0}.cv-hx-bar>.btn-primary{order:1;margin-left:auto}.cv-hx-name,.cv-hx-beta,.cv-hx-space{display:none}}
+@media(max-width:899px){.cv-hx{grid-template:auto minmax(0,1fr) auto minmax(150px,38%)/minmax(0,1fr)}.cv-hx-panel{grid-area:4/1;border-left:0;border-top:1px solid var(--line)}.cv-hx-desk{margin:6px}.cv-hx-bar{align-items:center;flex-wrap:wrap;gap:5px;padding:6px 8px}.cv-hx-tools{display:contents}.cv-hx-tools>*{order:3}.cv-hx-bar .btn{padding:6px 9px;font-size:.84rem}.cv-hx-tools>.btn:first-child,.cv-hx-tools>.cv-seg{order:0}.cv-hx-bar>.btn-primary{order:1;margin-left:auto}.cv-hx-name,.cv-hx-beta,.cv-hx-space{display:none}}
 .cv-hx-tries{margin:0;padding-left:1.3em;display:grid;gap:6px;font-size:.9rem}
 .cv-hx-pick{display:grid;gap:14px}.cv-hx-pick h2,.cv-hx-pick p{margin:0}.cv-hx-pick p{color:var(--muted)}
 .cv-hx-samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
@@ -2077,7 +2078,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 /* 저장한 형편은 파일 이름 바로 밑에 적는다. 글이 나타나고 바뀌어도 막대의 단추가 밀리지 않는다. */
 .cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}.cv-hx-note{color:var(--warn)}
 @media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-state:not(:empty){position:absolute;left:86px;top:31px;display:flex;gap:6px}.cv-hx-kept.bad+.cv-hx-note{display:none}.cv-hx-bar:has(.cv-hx-state:not(:empty)) :is(.cv-hx-name,.cv-hx-beta){translate:0 -8px}}
-@media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}}      /* 이름이 길어도 저장 단추가 다음 줄로 밀리지 않게 */
+@media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}.cv-hx-bar .btn{padding:6px 9px}.cv-hx-state:not(:empty){left:80px}}      /* 1280 너비에서 막대가 한 줄에 들어가게 */
 /* hx-arrange */
 .cv-hx-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cv-hx-tiles.two{grid-template-columns:1fr 1fr}
 .cv-hx-tiles .btn{display:grid;justify-items:center;gap:3px;padding:7px 4px;font-size:.84rem;line-height:1.2}.cv-hx-tiles .fe-ic{width:20px;height:20px}

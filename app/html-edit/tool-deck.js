@@ -1,10 +1,10 @@
 // 장 목록(무대 아래 한 줄), 발표자 노트, '고친 곳' 목록.
 // 장 차례와 숨기기는 원본을 옮기지 않고 목록에 all-play 하나로 적는다. 노트는 all-notes 하나다. 넘길 때 입히는 것은 player.js 가 한다.
-import { el } from '../ui.js';
+import { el, hideToast } from '../ui.js';
 
 const WHOLE = { root: '전체 색', 'all-play': '장 차례와 숨기기', 'all-notes': '발표자 노트', 'all-fonts': '글꼴 바꾸기' };
 const drawn = (e) => /^(img|image)\|/.test(e.sig || '');      // 그림의 sig 는 글이 아니라 주소의 끝이라 보여 주지 않는다
-const describe = (e) => WHOLE[e.id] || (e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
+const describe = (e) => WHOLE[e.id] || (e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : (e.html ?? e.text) !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.text ? `: ${e.text.replace(/\s+/g, ' ').trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
 
 const NO_SLIDES = { kind: 'none', at: 0, note: '', list: [] };
 /** 틀이 알려 준 장 목록. 발표의 스크립트가 흉내 냈을 수 있으니 쓰는 것만 추린다. */
@@ -58,7 +58,7 @@ export function deckTool(app) {
   const shut = (focus = false) => { if (!menu) return; const at = tile(menu.key)?.querySelector('.cv-hx-more'); menu.box.remove(); menu = null; at?.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', away, true); if (focus) at?.focus(); };
   const away = (e) => { if (!menu?.box.contains(e.target) && !e.target.closest?.('.cv-hx-more')) shut(); };
   function choose(s) {
-    const again = menu?.key === s.key; shut(); if (again) return;
+    const again = menu?.key === s.key; shut(); if (again) return; hideToast();      // 알림이 메뉴를 가리지 않게
     const row = order(), at = row.indexOf(s.key), item = (text, job, more) => button(text, () => { shut(true); job(); }, { class: 'btn btn-ghost', ...more });
     const box = el('div', { class: 'cv-hx-menu', role: 'group', 'aria-label': titleOf(s) },
       ...(linked() ? [item('앞으로 옮기기', () => nudge(s.key, -1), { disabled: at === 0 }), item('뒤로 옮기기', () => nudge(s.key, 1), { disabled: at === row.length - 1 })] : []),

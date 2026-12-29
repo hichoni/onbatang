@@ -15,12 +15,19 @@ export function htmlEditArrange(kit) {
   }
   const around = (rects) => ({ left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)), top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) });
   /** 고른 글의 글자를 저마다의 크기에서 한 걸음 키우거나 줄인다. */
-  const resize = (rate) => kit.land(kit.picked().filter(kit.hasText).map((n) => ({ id: kit.idOf(n), css: { 'font-size': `${Math.max(4, kit.round(parseFloat(getComputedStyle(n).fontSize) * rate))}px` } })));
+  const letters = (rate) => kit.land(kit.picked().filter(kit.hasText).map((n) => ({ id: kit.idOf(n), css: { 'font-size': `${Math.max(4, kit.round(parseFloat(getComputedStyle(n).fontSize) * rate))}px` } })));
   function arrange({ kind }) {
     if (!kit.editing()) return; kit.finish(); const nodes = kit.movers(); if (!nodes.length) return;
-    if (kind === 'bigger') resize(1.1); else if (kind === 'smaller') resize(1 / 1.1);
+    if (kind === 'bigger') letters(1.1); else if (kind === 'smaller') letters(1 / 1.1);
     else if (kind === 'gap-x' || kind === 'gap-y') kit.carry(nodes, (rects) => spread(rects, kind === 'gap-x'));
     else kit.carry(nodes, (rects) => align(rects, nodes.length > 1 ? around(rects) : kit.room(nodes[0]), kind));
   }
-  return { hear: { arrange } };
+  /** 하나를 적은 배율(%)로 키우거나 줄인다. 가운데가 움직였으면 제자리로 옮긴다. */
+  function resize({ to }) {
+    const node = kit.selected(); if (!kit.editing() || !node || !(to > 0)) return; kit.finish();
+    const middle = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], was = middle(node.getBoundingClientRect()), back = (r) => middle(r).map((v, i) => was[i] - v), more = { merge: `size${to}` };
+    kit.land([{ id: kit.idOf(node), css: { ...kit.loose(node), scale: String(to / 100) } }], more);
+    if (back(node.getBoundingClientRect()).some((v) => Math.abs(v) > 0.1)) kit.carry([node], ([r]) => [back(r)], more);
+  }
+  return { hear: { arrange, resize } };
 }

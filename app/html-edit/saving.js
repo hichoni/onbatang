@@ -57,7 +57,7 @@ export function htmlEditSaving(app) {
     if (list.map((n) => n.textContent).join('\n') !== [...state.children].map((n) => n.textContent).join('\n')) state.replaceChildren(...list);      // 같은 글을 다시 읽어 주지 않게 한다
   }
   return {
-    run, keep, bar: [state, ...(save ? [downBtn] : []), saveBtn],
+    run, keep, saveBtn, bar: [state, ...(save ? [downBtn] : [])],
     hear: { finished: (m) => waiting.get(m.request)?.() },
     paint() { saveBtn.disabled = busy || (!!save && !dirty()); downBtn.disabled = busy; tellState(); },
     /** 저장한 형편 옆에 한마디를 더 보인다. 빈 글이면 뺀다. */
