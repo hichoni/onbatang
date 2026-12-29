@@ -1114,14 +1114,15 @@ export function coverItem(item) {
  * 어느 쪽이든 카드에 꽉 차게 깔아 둔 사진은 새 모양에서도 꽉 차게 다시 깐다.
  * configure({ aspect: to }) 를 한 뒤에 부른다(크기의 한도가 지금 설정의 모양을 따르기 때문이다).
  */
-export function reshapeItems(items, from, to, { fit = false } = {}) {
+export function reshapeItems(items, from, to, { fit = false, least = 0 } = {}) {
   const a = Number(from);
   const b = Number(to);
   const list = Array.isArray(items) ? items : [];
   if (!(a > 0) || !(b > 0) || a === b) return list;
   const k = b / a;
   // 통째로 맞추기: 카드의 너비를 1 로 보면 옛 카드는 1 × (1 ÷ a), 새 카드는 1 × (1 ÷ b). 옛 카드가 새 카드 안에 들어가는 가장 큰 배율 s.
-  const s = fit ? Math.min(1, a / b) : 1;
+  // least: 이보다 작은 배율로는 줄이지 않는다(카드를 넘을 수 있다).
+  const s = fit ? Math.max(Math.min(1, least), Math.min(1, a / b)) : 1;
   const left = (1 - s) / 2;                 // 새 카드의 너비를 1 로 본 왼쪽 여백
   const top = (1 / b - s / a) / 2;          // 위쪽 여백(같은 단위)
   return list.map((it) => {

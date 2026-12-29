@@ -171,7 +171,9 @@ function placeAdded(added, pairs, made, from, to) {
     const host = [...pairs].filter(([, s]) => made.has(s) && s.w < 95).map(([, s]) => [s, inkExtent(s, from)])
       .filter(([, b]) => mid[0] > b[0] && mid[0] < b[2] && mid[1] > b[1] && mid[1] < b[3]).sort(([, a], [, b]) => (a[2] - a[0]) * (a[3] - a[1]) - (b[2] - b[0]) * (b[3] - b[1]))[0];
     const [was, now] = host ? [host[1], inkExtent(made.get(host[0]), to)] : [[0, 0, 100, 100 / from], [0, 0, 100, 100 / to]];
-    const small = reshapeItems(bunch, from, to, { fit: true }), first = span(small, to), half = [(first[2] - first[0]) / 2, (first[3] - first[1]) / 2], middle = [first[0] + half[0], first[1] + half[1]];
+    // 세로와 가로를 오갈 때마다 줄어 읽을 수 없게 되지 않게, 글은 본문의 가장 작은 크기까지만 줄인다
+    const least = Math.min(100 / to / (box[3] - box[1]), Math.max(0, ...bunch.filter((it) => it.t === 'text').map((it) => Math.min(1, 2.5 / it.size))));
+    const small = reshapeItems(bunch, from, to, { fit: true, least }), first = span(small, to), half = [(first[2] - first[0]) / 2, (first[3] - first[1]) / 2], middle = [first[0] + half[0], first[1] + half[1]];
     const want = [0, 1].map((i) => now[i] + (mid[i] - was[i]) / (was[i + 2] - was[i]) * (now[i + 2] - now[i]));
     const inside = (v, i) => { const end = i ? 100 / to : 100; return half[i] * 2 >= end ? end / 2 : Math.min(end - half[i], Math.max(half[i], v)); };
     const hidden = (p) => words.reduce((n, b) => n + over(b, [p[0] - half[0], p[1] - half[1], p[0] + half[0], p[1] + half[1]]), 0);
@@ -192,6 +194,9 @@ const part = (it, own) => Object.fromEntries(Object.entries(it).filter(([k]) => 
 function refitSlide(slide, source, pairs, added, dress, from, to, fit) {
   const target = layoutItems(source.id), roles = rolesOf(source.items, target), { to: tone, items: worn } = dress(target);
   const wrote = source.items.some((f) => f.t === 'text' && pairs.has(f) && pairs.get(f).text !== f.text);
+  // 자리를 잇던 글이 지워졌으면 갈 곳 없는 고친 글이 그 자리를 쓴다. 떠도는 글로 두면 다음에 모양을 바꿀 때 틀을 놓친다.
+  const led = new Set([...roles.values()].flat()), stray = [...pairs.keys()].filter((f) => f.t === 'text' && !led.has(f) && pairs.get(f).text !== f.text);
+  for (const [g, list] of roles) if (g.t === 'text' && stray.length && !list.some((f) => pairs.has(f))) roles.set(g, [stray.shift()]);
   const made = new Map(), next = [], loose = new Set();       // loose: 내용이나 글꼴이 바뀌어 화면에서 크기를 맞춰야 하는 것
   target.forEach((g, i) => {
     const h = worn[i], list = roles.get(g), kept = (list || []).filter((f) => pairs.has(f)), f = kept[0], s = pairs.get(f);

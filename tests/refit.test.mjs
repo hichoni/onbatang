@@ -57,6 +57,19 @@ test('조각이 서넛뿐인 표지도 글이 길어져 아래로 늘어난 뒤�
   }
 });
 
+test('고치면서 모양을 한 바퀴 돌아도 표지의 틀을 놓치지 않고, 자리가 없던 글이 읽을 수 없게 작아지지 않는다', () => {
+  const pages = PAGES.filter((l) => l.set), body = '온누리초등학교 4학년 3반 준비물', loop = ['1:1', '9:16', '297:210', '210:297', '4:5', '16:9'];
+  let slides = openDeck(pages, '16:9').map((slide) => { const list = texts(slide).filter((it) => /[가-힣]{2}/.test(it.text)).sort((a, b) => b.size - a.size).slice(0, 4).map((it) => it.id); return change(slide, (it) => (list.includes(it.id) ? { ...it, runs: undefined, text: `${body} ${list.indexOf(it.id)}` } : it)); });
+  const sizes = slides.map((slide) => Math.min(...texts(slide).filter((it) => it.text.startsWith(body)).map((it) => it.size)));
+  loop.forEach((to, n) => {
+    const got = refit(slides, n ? loop[n - 1] : '16:9', to);
+    got.sources.forEach((s, i) => assert.equal(s?.id, pages[i].id, `${pages[i].id} ${n ? loop[n - 1] : '16:9'}에서`));
+    // 모양을 바꿀 때마다 글을 고친다
+    slides = got.slides.map((slide) => change(slide, (it) => (it.t === 'text' && it.text.includes(body) ? { ...it, runs: undefined, text: it.text.replace(/( 다시)?$/, n % 2 ? '' : ' 다시') } : it)));
+    slides.forEach((slide, i) => texts(slide).filter((it) => it.text.includes(body)).forEach((it) => assert.ok(it.size >= Math.min(sizes[i] * 0.6, 2.5) - 0.01, `${pages[i].id} ${to} ${it.text} ${it.size}`)));
+  });
+});
+
 test('모양만 바꾸었는지는 배경과 조각으로 가린다', () => {
   const [a, b] = openDeck(pagesOf('deck-solid-cover', 'deck-meal-cover'), '16:9'), copy = JSON.parse(JSON.stringify([a, { ...b, notes: '더한 노트' }]));
   assert.equal(sameSlides([a, b], copy), true);
