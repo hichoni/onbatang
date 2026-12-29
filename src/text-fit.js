@@ -116,8 +116,9 @@ function fitRoom(card, items, i, aspect) {
   const near = beyond.length && place([...inks, ...things, ...beyond]) ? { size, w } : null;
   single = false;
   if (near?.size !== most) (flat ? [[...inks, ...things], inks, []] : [[]]).some(place);
-  // 그림을 비키느라 글자가 너무 작아지면 비키지 않는다
-  if (near && near.size >= size * .6) ({ size, w } = near);
+  // 그림을 비키느라 글자가 너무 작아지면 비키지 않는다. 다만 장을 덮는 그림이 글 앞에 있으면 글자가 가려지므로, 제목으로 읽을 만한 크기만 되어도 비킨다.
+  const veiled = items.some((o, k) => k > i && fullPhoto(o));
+  if (near && (near.size >= size * .6 || (veiled && near.size >= stop * 1.4))) ({ size, w } = near);
   size ||= least;
   if (size < most) size = Math.floor(size * 1000) / 1000;
   if (size === items[i].size && w === items[i].w) return items[i];

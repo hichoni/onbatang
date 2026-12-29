@@ -153,3 +153,30 @@ test('맞춘 제목은 작은 화면에서도 큰 그림에서도 같은 낱말�
   assert.deepEqual(wrong, []);
   assert.deepEqual(errors, []);
 });
+
+// 제목의 글자 가운데 앞에 놓인 것에 가려 보이지 않는 비율: 제목만 두 색으로 칠해 달라지는 점을, 맨 앞으로 꺼냈을 때와 견준다
+async function hidden(page) {
+  const box = await page.locator('.cv-canvas .fe-card').boundingBox(), title = await page.evaluate(() => [...document.querySelectorAll('.cv-canvas .fi-text')].findIndex(n => n.textContent === window.words));
+  const shots = [];
+  for (const [color, front] of [['#f00', 1], ['#0f0', 1], ['#f00', 0], ['#0f0', 0]]) {
+    await page.evaluate(([i, color, front]) => { const n = document.querySelectorAll('.cv-canvas .fi-text')[i]; n.style.color = color; n.style.zIndex = front ? 999 : ''; }, [title, color, front]);
+    shots.push((await page.screenshot({clip: box})).toString('base64'));
+  }
+  return page.evaluate(async list => {
+    const [a, b, c, d] = await Promise.all(list.map(async v => { const img = new Image(); img.src = 'data:image/png;base64,' + v; await img.decode(); const x = Object.assign(document.createElement('canvas'), {width: img.width, height: img.height}).getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, img.width, img.height).data; }));
+    let all = 0, seen = 0;
+    for (let i = 0; i < a.length; i += 4) { const ink = Math.abs(a[i] - b[i]); if (ink < 60) continue; all += ink; seen += Math.min(ink, Math.abs(c[i] - d[i])); }
+    return 1 - seen / all;
+  }, shots);
+}
+test('장을 덮는 그림이 제목 앞에 있으면 제목이 그림에 묻히지 않는 크기로 줄어든다', options, async t => {
+  const {page, errors, home} = await setup(t);
+  for (const [id, words] of [['deck-farewell-cover', '가을 체육대회'], ['deck-field-cover', '우리 고장의 문화유산 답사 보고서']]) {
+    await openDeck(page, id, 'occasion');
+    well(await edit(page, words), words, id);
+    const part = await hidden(page); await shot(page, id);
+    assert.ok(part < .08, `${id} ${part}`);
+    await settled(page); await home();
+  }
+  assert.deepEqual(errors, []);
+});
