@@ -26,7 +26,7 @@ test('고친 글 안의 원본 코드는 남고 새로 들어온 코드는 빠�
   assert.deepEqual(made.first, {b: ['x', null, 'window.hit=1'], a: 'javascript:void(window.went=1)', img: ['data:image/png;base64,BBBB', false], code: ['window.kept=(window.kept||0)+1'], extra: ['<i>새 글</i>', '<u>새 줄</u>', '<a>새 링크</a>'], frames: [['y', '영상', false]], svg: ['svg', '0 0 4 4', 'html']});
   assert.deepEqual(made.second, made.first, '다시 열어 저장해도 같다'); assert.deepEqual(made.ids.map(v => v[1]), ['data:image/png;base64,BBBB', undefined, undefined, undefined], '고친 글 안에서 바꾼 그림은 따로 되돌릴 수 있게 남는다');
   assert.equal(made.src, 'old.png'); assert.equal(made.back, true, '모두 되돌리면 원본과 같다'); assert.match(made.stopped, /저장을 멈췄어요/, '다시 읽어 빠진 것이 있으면 멈춘다');
-  const shown = await alone(context, made.html); await shown.locator('#b').click(); await shown.locator('#a').click(); assert.deepEqual(await shown.evaluate(() => [window.hit, window.went, window.kept, window.bad]), [1, 1, 1, undefined]); assert.deepEqual(errors, []);
+  const shown = await alone(context, made.html); await shown.locator('#b').click(); await shown.locator('#a').click(); await shown.waitForFunction(() => window.went); assert.deepEqual(await shown.evaluate(() => [window.hit, window.went, window.kept, window.bad]), [1, 1, 1, undefined]); assert.deepEqual(errors, []);
 });
 
 test('움직이는 중에 고친 글, 앞의 것을 지운 글, 복제한 벡터 그림이 화면과 저장본에서 제 모습이다', options, async t => {
