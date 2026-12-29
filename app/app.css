@@ -2076,7 +2076,7 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 /* 저장한 형편은 파일 이름 바로 밑에 적는다. 글이 나타나고 바뀌어도 막대의 단추가 밀리지 않는다. */
 .cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}
 @media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-kept{position:absolute;left:86px;top:31px}.cv-hx-bar:has(.cv-hx-kept) .cv-hx-name{translate:0 -8px}}
-@media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:106px}}      /* 이름이 길어도 저장 단추가 다음 줄로 밀리지 않게 */
+@media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}}      /* 이름이 길어도 저장 단추가 다음 줄로 밀리지 않게 */
 /* hx-arrange */
 /* hx-deck */
 /* hx-words */
