@@ -533,9 +533,14 @@ export function cleanBrand(raw) {
   return { name, logo };
 }
 
-/** 자료의 무게(바이트). 장마다 똑같이 들어간 학교 로고는 한 번만 센다(로고 때문에 활동이나 결과를 못 넣는 일이 없게). */
+/** 자료의 무게(바이트). 장마다 똑같이 들어간 학교 로고는 내 사진 칸의 것까지 한 번만 센다(로고 때문에 활동이나 결과를 못 넣는 일이 없게). */
 export function recordWeight(record) {
   const seen = new Set();
-  const text = JSON.stringify(record, function (key, v) { if (key !== 'url' || this.alt !== LOGO_ALT) return v; if (seen.has(v)) return ''; seen.add(v); return v; });
+  const text = JSON.stringify(record, function (key, v) { if (Array.isArray(this) ? !seen.has(v) : key !== 'url' || this.alt !== LOGO_ALT) return v; if (seen.has(v)) return ''; seen.add(v); return v; });
   return new TextEncoder().encode(text).length;
 }
+/**
+ * 여러 파트로 된 자료의 파트 하나를 저장할 수 있는가. 저장소는 한 파트를 1,048,576바이트까지만 받고, 같은 로고도 장마다 다시 센다.
+ * 저장할 때의 모양(내 사진 칸까지)으로 잰다. 판 번호가 늘어날 자리로 조금 남겨 둔다.
+ */
+export const partFits = (record, extra = 0) => new TextEncoder().encode(JSON.stringify(migrateRecord(record))).length + extra <= 1040000;

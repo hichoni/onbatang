@@ -11,7 +11,7 @@
 // item · slide 는 요청마다 새로 붙이는 짧은 이름표(p1, p1.3)다. 저장된 이름표가 없는 그림에서도 쓸 수 있다.
 import { cleanItem, itemLabel, textLimit, settings } from '../src/model.js';
 import { ENTERS, IDLES, EMPHASES, EXITS, TRANSITIONS, COMBOS, SPEEDS, STILL, DELAY_MAX } from '../src/motion.js';
-import { cleanNotes, cleanTopic, newId } from '../src/document.js';
+import { cleanNotes, cleanTopic, newId, LOGO_ALT } from '../src/document.js';
 import { cleanRuns } from '../src/runs.js';
 import {stylePatch} from '../src/ai-style.js';
 import {validateNativeItem} from '../src/ai-compose.js';
@@ -62,7 +62,7 @@ export function rolesOf(slide) {
   // 제목: 위쪽의 가장 큰 글. 작은 글뿐인 장에서는 그 장에서 가장 큰 글일 때만 제목으로 본다
   const title = lead && (lead.it.size >= 3.4 || texts.every((v) => v.it.size <= lead.it.size)) ? lead.i : -1;
   const head = title >= 0 ? items[title] : null;
-  const photos = items.filter((it) => it.t === 'image');
+  const photos = items.filter((it) => it.t === 'image' && it.alt !== LOGO_ALT);
   return items.map((it, i) => {
     if (it.t === 'text') {
       const s = said(it);
@@ -75,6 +75,7 @@ export function rolesOf(slide) {
       if (it.size <= 1.4) return 'caption';
       return 'body';
     }
+    if (it.t === 'image' && it.alt === LOGO_ALT) return 'logo';
     if (it.t === 'image') return it.w >= 95 && it.h >= 95 ? 'back-photo' : 'photo';
     if (it.t === 'shape') {
       if (ARROWS.has(it.shape)) return 'arrow';
@@ -113,10 +114,10 @@ const clipText = (text, max) => { const all = Array.from(String(text ?? '')); re
 const MOTION_KEYS = ['an', 'lp', 'em', 'ex', 'sp'];
 // Cloud JSON storage may reorder object keys. Keep every value, identity and
 // array position in the guard; only serialization order is insignificant.
-const editStamp = value => JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+export const editStamp = value => JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 
 function itemEntry(it, role, key, limits) {
-  const out = { key, t: it.t, role, x: r1(it.x), y: r1(it.y), w: r1(it.w) };
+  const out = { key, t: it.t, role: role === 'logo' ? 'photo' : role, x: r1(it.x), y: r1(it.y), w: r1(it.w) };
   let cut = false;
   if (it.t === 'text') {
     const c = clipText(it.text, limits.text);

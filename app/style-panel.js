@@ -33,7 +33,7 @@ function ownColors(slides) {
  * - slides(): 지금 장 목록 · at: 지금 장의 번호 · aspect: 장의 가로 ÷ 세로 · fonts: 고를 수 있는 글꼴 [{ id, name }]
  * - view(slide): 장 하나를 그리는 함수
  * - note: 맨 위에 덧붙일 안내(여러 파트 자료)
- * - onApply(make, info): 입히기. make(slides) 는 새 장 목록을 돌려준다(Promise). 넣었으면 true 를 돌려준다. info: { one }
+ * - onApply(make, info): 입히기. make(slides) 는 새 장 목록을 돌려준다(Promise). 넣었으면 true, 넣지 못한 까닭이 있으면 그 글을 돌려준다. info: { one }
  */
 export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onApply, onClose }) {
   const base = slides();
@@ -302,9 +302,9 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
     } catch (error) { console.warn(error); }
     busy = false;
     if (closed) return;
-    if (ok && !gone) { closeModal(); return; }
+    if (ok === true && !gone) { closeModal(); return; }
     apply.disabled = one.disabled = false;
-    status.textContent = gone ? '그 장이 지워졌어요. 창을 닫고 다시 해 주세요.' : '입히지 못했어요. 창을 닫고 다시 해 주세요.';
+    status.textContent = gone ? '그 장이 지워졌어요. 창을 닫고 다시 해 주세요.' : typeof ok === 'string' ? ok : '입히지 못했어요. 창을 닫고 다시 해 주세요.';
   }
   const apply = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, dataset: { styleApply: 'all' }, onClick: () => go(false) }, base.length > 1 ? '모든 장에 입히기' : '입히기');
   const one = el('button', { class: 'btn', type: 'button', disabled: true, hidden: base.length < 2, dataset: { styleApply: 'one' }, onClick: () => go(true) });

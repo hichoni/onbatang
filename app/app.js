@@ -71,7 +71,7 @@ import {
   RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, exportSizesFor, isBanner, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
-  migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight,
+  migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight, partFits,
 } from './designs.js';
 import { saveVideo, listVideos, removeVideos, placeVideo, ownVideos } from './videos.js';
 import { saveVoice, loadVoice, listVoices, removeVoices, ownVoices } from './voices.js';
@@ -620,13 +620,13 @@ function render() {
   // 주제 테마는 표지만 보여 준다(내용 장은 꾸미는 화면의 템플릿 칸에서 넣는다). 이름은 테마의 이름.
   const starts = startTab === 'mine' ? []
     : startTab === 'theme'
-    ? layoutList().filter((l) => l.cover && !l.occasion && !l.collection && !l.studio).map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`])
+    ? layoutList().filter((l) => l.cover && l.kind === '주제 테마').map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`])
     : startTab === 'collection' ? layoutList().filter(l => l.collection && l.cover)
       .sort((a,b) => Number(b.animated) - Number(a.animated))
       .map(l => [l, `${l.collectionName} · ${l.animated ? '모션 ' : ''}5장`])
     : startTab === 'paper' ? layoutList().filter(l => l.paper).map(l => [l, l.name])
     : startTab === 'poster' ? layoutList().filter(l => l.poster).map(l => [l, l.name])
-    : startTab === 'occasion' ? layoutList().filter(l => l.occasion).map(l => [l, l.name])
+    : startTab === 'occasion' ? layoutList().filter(l => l.kind === '행사·연수' && (l.cover || !l.set)).map(l => [l, l.set ? `${l.group} ${deckOf(l, layoutList()).length}장` : l.name])
     : layoutList().filter((l) => l.studio && l.cover).map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`]);
   const newBtn = (cls) => el('button', { class: `btn ${cls}`, type: 'button', disabled: loading || full, onClick: () => startNew() }, ic('plus'), el('span', { text: '새 그림 만들기' }));
 
@@ -2190,6 +2190,8 @@ function openDeckStyle(O) {
       const base = O.slides, now = base.slice(), next = await make(now);
       // 만드는 사이에 장이 바뀌었으면(같이 고치는 사람, 화면을 닫음) 그 일을 덮어쓰지 않게 그만둔다. 입히는 동안 창을 닫았을 때도 그만둔다
       if (isClosed() || O.closed || S.open !== O || O.slides !== base || base.length !== now.length || base.some((s, i) => s !== now[i])) return false;
+      // 여러 파트로 된 자료는 파트 하나의 크기에 한도가 있다. 저장할 때 막히기 전에 여기서 알린다
+      if (O.materialDeck && !partFits({ ...O.record, slides: next }) && partFits({ ...O.record, slides: now })) return '로고를 이만큼 넣으면 이 파트가 저장할 수 있는 크기를 넘어요. 한 장에만 넣거나 더 단순한 로고 그림을 골라 주세요.';
       const n = next.reduce((k, s, i) => k + (s === now[i] ? 0 : 1), 0);
       if (n) changeSlides(O, (_, at) => [next, at]);
       toast(!n ? '바뀐 곳이 없어요.' : `${one ? `${next.findIndex((s, i) => s !== now[i]) + 1}번째 장의` : `${n}장의`} 모양을 바꿨어요.${undoOn(O) ? ' 실행 취소로 한 번에 되돌릴 수 있어요.' : ''}`, 4000);
@@ -2848,7 +2850,7 @@ async function configureActivity(O,editing=false,photoStart=null){
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
         const extra=value.photoStudy?value.photoStudy.image.length+(photoCover?.length||0):0;
         record=candidates.find(row=>row.slides.length<=MAX_SLIDES-2&&
-          (!O.materialDeck||recordWeight(row)+extra<500000));
+          (!O.materialDeck||(recordWeight(row)+extra<500000&&partFits(row,extra))));
         if(!record)throw Error('활동과 결과를 넣을 공간이 부족해요. 새 그림에 활동을 만들어주세요. 기존 자료는 그대로예요.');
       }
       const cover=photoCover?{bg:'#10202a',items:[{id:newId('e'),t:'image',layout:'slide',x:50,y:50,w:100,h:100,url:photoCover,alt:'사진 속으로 들어가기',lock:true}]}:
@@ -2913,7 +2915,7 @@ async function configureQuiz(O,editing=false){
       if(!editing){
         // 퀴즈 장들과 결과 장 하나가 들어갈 자리가 있는 파트에 넣는다
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
-        record=candidates.find(row=>row.slides.length<=MAX_SLIDES-list.length-1&&(!O.materialDeck||recordWeight(row)<500000));
+        record=candidates.find(row=>row.slides.length<=MAX_SLIDES-list.length-1&&(!O.materialDeck||(recordWeight(row)<500000&&partFits(row))));
         if(!record)throw Error(`퀴즈 ${list.length}장을 넣을 자리가 없어요. 한 그림은 ${MAX_SLIDES}장까지예요. 문제 수를 줄이거나 새 그림에 넣어 주세요.`);
       }
       const make=(quiz,id)=>({...quizCover(quiz,aspectOf(record)),id,source:editing?selected.source:{kind:'local'},
@@ -2957,7 +2959,7 @@ async function configureWall(O,editing=false){
       let record={...O.record,slides:currentSlides(O)};
       if(!editing){
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
-        record=candidates.find(row=>row.slides.length<MAX_SLIDES&&(!O.materialDeck||recordWeight(row)<500000));
+        record=candidates.find(row=>row.slides.length<MAX_SLIDES&&(!O.materialDeck||(recordWeight(row)<500000&&partFits(row))));
         if(!record)throw Error(`한바탕 장을 넣을 자리가 없어요. 한 그림은 ${MAX_SLIDES}장까지예요. 새 그림에 넣어 주세요.`);
       }
       const page={...wallCover(wall,aspectOf(record)),id:editing?selected.id:newId('p'),source:editing?selected.source:{kind:'local'},
