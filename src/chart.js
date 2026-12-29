@@ -140,6 +140,45 @@ function bigSize(c, round) {
 /** 글의 너비 어림(em). */
 const wide = (text) => [...text].reduce((sum, ch) => sum + (/[.,:' ]/.test(ch) ? 0.3 : /[0-9]/.test(ch) ? 0.57 : ch.charCodeAt(0) < 0x2e80 ? 0.66 : 0.95), 0);
 const shrink = (space, need, least) => Math.max(least, Math.min(1, space / need));
+// ---------- 글이 서로 겹치지 않게 ----------
+// 상자의 가로세로 비율은 그릴 때 모른다(끌어서 늘리면 CSS 로만 늘어난다). 그래서 글의 크기와 비킬 자리를 CSS 계산식으로 적는다:
+// 자리가 넉넉하면 제 모습 그대로이고, 부딪칠 때에만 그만큼 줄거나 비킨다. 아래의 숫자(cqmin, em)는 editor.css 의 .fc- 규칙과 같은 값이다.
+const LINE_UP = 0.98;                      // 위아래로 놓인 두 값 글의 간격(값 글자 크기의 배수)
+const trim4 = (n) => Number(n.toFixed(4));
+/** 그림 칸의 한 변: css(계산식)와 em(상자가 가장 불리한 모양일 때 글자 크기의 몇 배인가) */
+const chartSide = (unit, font, gap, em) => ({ css: `(100${unit} - ${trim4(gap)}cqmin - ${trim4(em)}em)`, em: (100 - gap) / font - em });
+/**
+ * 그림을 안으로 물리는 폭: 끝의 글이 상자나 이름을 넘지 않게. needs 는 [끝에서 떨어진 정도(0~1), 글이 차지하는 em, 이미 비어 있는 cqmin].
+ * 넘칠 일이 없으면 빈 글.
+ */
+function chartInset(needs, side) {
+  const terms = needs.filter(([far, em]) => far < 1 && far * side.em < em).map(([far, em, free]) => `(${trim4(em)}em - ${free}cqmin - ${side.css} * ${trim4(far)}) / ${trim4(1 - far)}`);
+  return terms.length ? `max(0px, ${[...new Set(terms)].join(', ')})` : '';
+}
+/**
+ * 값 글의 크기(css). limits 는 [가로 배수, 세로 배수, 더 쓸 수 있는 cqmin]: 글자가 가로 너비나 세로 높이의 그 배수보다 작으면 그 두 글은 겹치지 않는다.
+ * hide 면 읽을 수 없을 만큼 작아질 때 값을 모두 뺀다(눈금이 남아 있다).
+ */
+function chartValueSize(limits, base, own, wide, high, hide) {
+  const tight = limits.filter(([x, y]) => x * wide.em < base * own && y * high.em < base * own).map(([x, y, free = 0]) => [trim4(x / own), trim4(y / own), trim4(free / own)]);
+  const kept = tight.filter(([x, y, free], i) => !tight.some((t, k) => k !== i && t[0] <= x && t[1] <= y && t[2] <= free && (k < i || t[0] < x || t[1] < y || t[2] < free)));
+  if (!kept.length) return null;
+  const size = `min(${base}em, ${kept.map(([x, y, free]) => (y ? `max(var(--fc-w) * ${x}, var(--fc-h) * ${y})` : `var(--fc-w) * ${x} + ${free}cqmin`)).join(', ')})`;
+  return hide ? `min(${size}, max(0px, (${size} - .42em) * 99))` : size;
+}
+/** 꺾은선에서 한 항목 위에 놓인 값 글들의 자리: 가까우면 맨 아래 글은 점 밑으로 내리고(drop: 그 밑이 비어 있을 때만), 나머지는 위로 쌓는다. marks 의 top(자리)과 over(위에 더 쌓인 줄 수)를 적는다 */
+function stackValues(marks, high, own, drop) {
+  const line = LINE_UP * own, rows = [...marks].sort((a, b) => a.y - b.y || b.k - a.k);
+  rows.forEach((m, i) => {
+    m.top = `${trim4(100 - m.y * 100)}%`; m.over = 0;
+    const under = rows[i - 1];
+    if (!under || (m.y - under.y) * high.em >= line && !under.moved) return;
+    const near = `${trim4((m.y - under.y) * 100)}%`;
+    if (drop && i === 1 && under.y * high.em > 1.6 * own) { under.top = `calc(${under.top} + min(1.2em + 3cqmin, max(0px, (${LINE_UP}em - ${near}) * 99)))`; under.moved = true; return; }
+    m.top = `min(${m.top}, ${under.top} - ${LINE_UP}em)`; m.moved = under.moved = true;
+    for (let k = i - 1; k >= 0 && rows[k].moved && (k === i - 1 || rows[k + 1].top.startsWith('min')); k--) rows[k].over = i - k;
+  });
+}
 function axisBody(c, colors, size) {
   const flat = c.series.flatMap((s) => s.values), most = Math.max(...flat);
   // 글자 크게: 값이 막대마다 적혀 있으면 눈금 글과 눈금 줄을 빼고, 그 자리를 막대와 큰 글자에 준다(음수가 있으면 눈금을 남긴다)
@@ -153,7 +192,7 @@ function axisBody(c, colors, size) {
     const p = pos(t);
     pic.append(svg('line', { class: t === 0 ? 'fc-zero' : 'fc-grid', ...(across ? { x1: p, x2: p, y1: 0, y2: 100 } : { x1: 0, x2: 100, y1: 100 - p, y2: 100 - p }) }));
   }
-  const values = el('div', { class: 'fc-values' });
+  const values = el('div', { class: 'fc-values' }), marks = [];   // marks: 값 글마다 자리(x, y 는 0~1)와 너비(w, em)
   const zero = pos(0);
   if (c.kind === 'line') {
     c.series.forEach((s, k) => {
@@ -161,7 +200,7 @@ function axisBody(c, colors, size) {
       pic.append(svg('polyline', { class: 'fc-line', points: pts.map((p) => p.join(',')).join(' '), stroke: colors[k % colors.length] }));
       pts.forEach(([x, y], i) => {
         plot.append(at(el('i', { class: 'fc-dot' }), { left: `${x}%`, top: `${y}%`, background: colors[k % colors.length] }));
-        if (c.vals !== false) values.append(at(el('span', { class: `fc-val fc-val-up${size ? lean(s.values, i, pos(s.values[i]) < 22) : ''}`, text: `${chartNumber(s.values[i])}${unit}` }), { left: `${x}%`, top: `${y}%` }));
+        if (c.vals !== false) marks.push({ i, k, x: x / 100, y: 1 - y / 100, left: `${x}%`, side: `fc-val-up${size ? lean(s.values, i, pos(s.values[i]) < 22) : ''}` });
       });
     });
   } else {
@@ -172,25 +211,90 @@ function axisBody(c, colors, size) {
         ? { x: from, y: start + bar * 0.06, width: Math.max(to - from, 0.001), height: bar * 0.88, fill: colors[(m > 1 ? k : 0) % colors.length], class: 'fc-bar' }
         : { x: start + bar * 0.06, y: 100 - to, width: bar * 0.88, height: Math.max(to - from, 0.001), fill: colors[(m > 1 ? k : 0) % colors.length], class: 'fc-bar' }));
       if (c.vals === false) return;
-      const mid = start + bar / 2, tip = v >= 0 ? to : from, label = `${chartNumber(v)}${unit}`;
-      values.append(at(el('span', { class: `fc-val ${across ? (v >= 0 ? 'fc-val-right' : 'fc-val-left') : v >= 0 ? 'fc-val-up' : 'fc-val-down'}`, text: label }),
-        across ? { left: `${tip}%`, top: `${mid}%` } : { left: `${mid}%`, top: `${100 - tip}%` }));
+      const mid = start + bar / 2, tip = v >= 0 ? to : from;
+      marks.push(across
+        ? { i, k, x: tip / 100, y: mid / 100, left: `${tip}%`, top: `${mid}%`, side: v >= 0 ? 'fc-val-right' : 'fc-val-left' }
+        : { i, k, x: mid / 100, y: tip / 100, left: `${mid}%`, top: `${100 - tip}%`, side: v >= 0 ? 'fc-val-up' : 'fc-val-down' });
     }));
   }
-  plot.prepend(pic); plot.append(values);
   // 글자 크게: 값과 이름이 막대 한 칸보다 넓으면 그만큼 줄인다. 차트의 너비는 글자 크기의 17배쯤이다(editor.css 의 .fc-big).
   const longest = Math.max(...flat.map((v) => wide(`${chartNumber(v)}${unit}`))), room = (size.includes('fc-mid') ? 21 : 17) / n;
-  if (size && !across) values.style.fontSize = `${shrink(m > 1 && c.kind !== 'line' ? room * 0.76 / m : room, longest * 0.9, 0.45).toFixed(3)}em`;
-  if (bare) at(plot, across ? { marginRight: `${((longest + 0.4) * 0.9).toFixed(2)}em` } : { marginTop: '1.25em' });
+  const base = size && !across ? Number(shrink(m > 1 && c.kind !== 'line' ? room * 0.76 / m : room, longest * 0.9, 0.45).toFixed(3)) : 1;
+  const nameSize = !size ? 0.8 : across ? 0.86 : Number((0.86 * shrink(room, Math.max(...c.labels.flatMap((l) => l.split(' ')).map(wide)) * 0.86 + 0.36, 0.62)).toFixed(3));
+  const nameWidth = Math.min(8, Math.max(...c.labels.map((l) => l.length))) * 1.05 + 0.4, tickWidth = Math.max(...scale.ticks.map((t) => chartNumber(t).length)) * 0.62 + 0.4;
+  // 그림 칸의 너비와 높이: 상자에서 여백, 제목, 이름, 눈금, 범례를 뺀 것
+  const [fontW, fontH] = size.includes('fc-mid') ? [4.4, 7.4] : size ? [5.4, 9.6] : [3.4, 7], own = size ? 0.9 : 0.82, tail = bare && across ? (longest + 0.4) * 0.9 : 0, head = bare && !across ? 1.25 : 0;
+  const wideRoom = chartSide('cqw', fontW, bare && !across ? 6.8 : 8.6, across ? nameWidth * nameSize + tail : bare ? 0 : tickWidth * 0.72);
+  const legendRows = m > 1 ? Math.ceil(c.series.reduce((sum, s) => sum + (wide(s.name) + 2.2) * 0.78, 0) / (93 / fontW)) : 0;
+  const highRoom = chartSide('cqh', fontH, 5.4 + (c.title ? 2 : 0) + (m > 1 ? 2 : 0) + (bare && across ? 0 : 1.4), (c.title ? 1.5 : 0) + legendRows * 1.17 + head
+    + (across ? (bare ? 0 : 0.87) : size ? nameSize * 1.15 * Math.max(...c.labels.map((l) => l.split(' ').length)) : 0.96));
+  const label = own * base, gap = size ? 1.4 : 0.5, needs = { start: [], end: [] };   // start: 아래나 왼쪽 끝, end: 위나 오른쪽 끝
+  for (const mark of marks) {
+    const { i, k } = mark, text = `${chartNumber(c.series[k].values[i])}${unit}`;
+    Object.assign(mark, { w: wide(text) * 1.05, node: el('span', { class: `fc-val ${mark.side}`, text }), over: 0 });
+    // 골짜기의 값은 점 밑에 놓지만, 바로 밑에 다른 선의 점이 있으면 위에 놓는다
+    if (mark.side.includes('fc-low') && marks.some((o) => o.i === i && o.k !== k && o.y <= mark.y && (mark.y - o.y) * highRoom.em < 2.8 * label)) { mark.side = 'fc-val-up'; mark.node.className = 'fc-val fc-val-up'; }
+    mark.shift = mark.side.includes('fc-left') ? -0.32 : mark.side.includes('fc-right') ? 0.32 : 0;
+    values.append(mark.node);
+  }
+  if (c.kind === 'line') for (let i = 0; i < n; i++) {
+    const here = marks.filter((o) => o.i === i), up = here.filter((o) => !o.side.includes('fc-low'));
+    for (const o of here) o.top = `${100 - o.y * 100}%`;
+    if (up.length > 1) stackValues(up, highRoom, label, up.length === here.length);
+  }
+  // 제목이 있어도 값 글이 제목의 옆에 놓이면 부딪치지 않는다
+  const title = c.title ? Math.min(wideRoom.em, wide(c.title) * 1.3) / 2 : 0;
+  for (const { side, x, y, w, over } of marks) {
+    if (side === 'fc-val-right') { if (!bare) needs.end.push([1 - x, w * label, 2.6]); }
+    else if (side === 'fc-val-left') needs.start.push([x, w * label, 1]);
+    else if (side === 'fc-val-down') needs.start.push([y, 1.2 * label, trim4(1.4 - gap)]);
+    else if (!side.includes('fc-low') && (!bare || over) && !(title && Math.abs(x - 0.5) * wideRoom.em > title + w * label / 2 + 0.2)) needs.end.push([1 - y, (1.1 + LINE_UP * over) * label - head - (title ? 0.1 : 0), trim4((c.title ? 2 : 3) - gap)]);
+  }
+  // 눈금 글도 상자 밖으로 나가지 않게
+  if (!bare && across) needs.end.push([0, wide(chartNumber(scale.hi)) * 0.38, 3.4]);
+  else if (!bare && !c.title) needs.end.push([0, 0.4, 3]);
+  const insets = [chartInset(needs.start, across ? wideRoom : highRoom), chartInset(needs.end, across ? wideRoom : highRoom)];
+  const lessBy = (side, on) => `calc(${side.css}${on ? insets.filter(Boolean).map((v) => ` - ${v}`).join('') : ''})`;
+  // 가로 막대 한 묶음의 값이 위아래로 부딪칠 만하면, 묶음 사이의 빈틈까지 써서 벌린다
+  if (across && m > 1) for (let i = 0; i < n; i++) {
+    const here = marks.filter((o) => o.i === i);
+    if (!here.some((a) => here.some((b) => a !== b && a.side === b.side && Math.abs(a.x - b.x) * wideRoom.em < Math.max(a.w, b.w) * label))) continue;
+    for (const o of here) { o.moved = true; o.top = `calc(${o.top} + ${trim4(o.k - (m - 1) / 2)} * max(0px, 1em - ${trim4(72 / n / m)}%))`; }
+  }
+  // 서로 부딪칠 수 있는 두 값 글마다: 가로로 떨어지거나 세로로 떨어지면 된다
+  const limits = [];
+  marks.forEach((a, i) => marks.slice(i + 1).forEach((b) => {
+    if (across) {
+      if (a.side !== b.side) return;
+      const [near, far] = (a.x <= b.x) === (a.side === 'fc-val-right') ? [a, b] : [b, a];   // near: 글이 상대의 글 쪽으로 뻗는 것
+      limits.push([Math.abs(far.x - near.x) / near.w, a.i === b.i && a.moved ? 1 / n / m : Math.abs(a.y - b.y) - (a.moved || b.moved ? 0.14 / n : 0)]);
+    } else if (a.x !== b.x && (a.side === 'fc-val-down') === (b.side === 'fc-val-down')) {
+      const [l, r] = a.x < b.x ? [a, b] : [b, a], loose = [a, b].some((o) => o.moved || o.side.includes('fc-low'));
+      limits.push([(r.x - l.x) / Math.max(0.01, (l.w + r.w) / 2 + l.shift * l.w - r.shift * r.w), loose ? 0 : Math.abs(a.y - b.y)]);
+    }
+  }));
+  if (!across) for (const { x, w, shift } of marks) {
+    const before = (0.5 - shift) * w, after = (0.5 + shift) * w;
+    limits.push([x / before, 0, (bare ? 3.4 : 1.8) / before], [(1 - x) / after, 0, 3.4 / after]);
+  }
+  const fitted = chartValueSize(limits, base, own, wideRoom, highRoom, !bare);
+  if (fitted) { values.style.setProperty('--fc-w', lessBy(wideRoom, across)); values.style.setProperty('--fc-h', lessBy(highRoom, !across)); }
+  if (fitted || base !== 1 || size && !across) values.style.fontSize = fitted || `${base.toFixed(3)}em`;
+  for (const { node, left, top } of marks) at(node, { left, top });
+  plot.prepend(pic); plot.append(values);
   // 눈금 글(값 축) · 항목 글
   const ticks = el('div', { class: 'fc-ticks' }, ...scale.ticks.map((t) => at(el('span', { text: chartNumber(t) }), across ? { left: `${pos(t)}%` } : { top: `${100 - pos(t)}%` })));
-  const widest = Math.max(...scale.ticks.map((t) => chartNumber(t).length));
-  if (!across) ticks.style.width = `${widest * 0.62 + 0.4}em`;
+  if (!across) ticks.style.width = `${tickWidth}em`;
   const names = el('div', { class: 'fc-names' }, ...c.labels.map((l) => el('span', { text: l })));
-  if (size && !across) names.style.fontSize = `${(0.86 * shrink(room, Math.max(...c.labels.flatMap((l) => l.split(' ')).map(wide)) * 0.86 + 0.36, 0.62)).toFixed(3)}em`;
-  if (across) names.style.width = `${Math.min(8, Math.max(...c.labels.map((l) => l.length))) * 1.05 + 0.4}em`;
-  if (bare) return el('div', { class: `fc-body fc-bare ${across ? 'fc-across' : 'fc-up'}` }, across ? names : plot, across ? plot : names);
-  return el('div', { class: `fc-body ${across ? 'fc-across' : 'fc-up'}` }, across ? names : ticks, plot, el('span', { class: 'fc-corner' }), across ? ticks : names);
+  if (size && !across) names.style.fontSize = `${nameSize.toFixed(3)}em`;
+  if (across) names.style.width = `${nameWidth}em`;
+  if (bare) at(plot, across ? { marginRight: `${tail.toFixed(2)}em` } : { marginTop: `${head}em` });
+  const body = bare ? el('div', { class: `fc-body fc-bare ${across ? 'fc-across' : 'fc-up'}` }, across ? names : plot, across ? plot : names)
+    : el('div', { class: `fc-body ${across ? 'fc-across' : 'fc-up'}` }, across ? names : ticks, plot, el('span', { class: 'fc-corner' }), across ? ticks : names);
+  // 아래와 왼쪽은 이름과의 틈(gap: 1.4cqmin 1.8cqmin)을 넓히고, 위와 오른쪽은 안쪽 여백을 준다
+  if (insets[0]) body.style[across ? 'columnGap' : 'rowGap'] = `calc(${across ? 1.8 : 1.4}cqmin + ${insets[0]})`;
+  if (insets[1]) body.style[across ? 'paddingRight' : 'paddingTop'] = insets[1];
+  return body;
 }
 function roundBody(c, colors, size) {
   const values = c.series[0].values.map((v) => Math.max(0, v)), total = values.reduce((a, b) => a + b, 0);
@@ -198,6 +302,7 @@ function roundBody(c, colors, size) {
   const R = 100, pic = svg('svg', { class: 'fc-pie', viewBox: '-105 -105 210 210', 'aria-hidden': 'true' });
   const hole = c.kind === 'donut' ? 0.56 : 0;
   let angle = -Math.PI / 2;
+  const put = [], font = size ? 21 : 17;   // 놓은 비율 글(가로세로 반지름 200 의 그림 안에서 잰다)
   if (!total) pic.append(svg('circle', { r: R, fill: '#e3e8e6' }));
   values.forEach((v, i) => {
     if (!total || !v) return;
@@ -209,10 +314,16 @@ function roundBody(c, colors, size) {
     }
     // 비율 글: 조각의 가운데(도넛은 고리 가운데). 너무 작은 조각은 범례로만
     if (c.vals !== false && share >= 0.06) {
-      const mid = (angle + end) / 2, r = (hole ? (1 + hole) / 2 : 0.62) * R, label = svg('text', { x: (Math.cos(mid) * r).toFixed(2), y: (Math.sin(mid) * r).toFixed(2), class: 'fc-pie-val' });
-      label.textContent = `${Math.round(share * 100)}%`;
-      if (light(color) > 0.475) label.style.fill = TEXT;          // 옅은 조각 위에서는 흰 글이 보이지 않는다(흰색과의 대비가 2 아래)
-      pic.append(label);
+      // 좁은 조각이 이어지면 글끼리 부딪친다: 바깥쪽에 놓아 보고, 그래도 부딪치면 뺀다(값은 범례에 있다)
+      const mid = (angle + end) / 2, w = wide(`${Math.round(share * 100)}%`) * font * 1.1;
+      const spot = (hole ? [(1 + hole) / 2] : [0.62, 0.82, 0.44]).map((r) => ({ x: Math.cos(mid) * r * R, y: Math.sin(mid) * r * R, w })).find((a) => put.every((b) => Math.abs(a.x - b.x) > (a.w + b.w) / 2 || Math.abs(a.y - b.y) > font * 0.95));
+      if (spot) {
+        put.push(spot);
+        const label = svg('text', { x: spot.x.toFixed(2), y: spot.y.toFixed(2), class: 'fc-pie-val' });
+        label.textContent = `${Math.round(share * 100)}%`;
+        if (light(color) > 0.475) label.style.fill = TEXT;          // 옅은 조각 위에서는 흰 글이 보이지 않는다(흰색과의 대비가 2 아래)
+        pic.append(label);
+      }
     }
     angle = end;
   });

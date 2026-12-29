@@ -2495,15 +2495,33 @@ export function createEditor({
   // 속을 비운 도형(테두리만)은 테두리만 눌린다. 빈 속을 누르면 그 밑에 있는 것이 눌려서, 틀 안의 글이나 사진을 바로 고르고 고칠 수 있다.
   // 배경을 지운 그림도 같다: 투명한 곳을 누르면 그 밑의 글이 눌린다.
   // 밑에 아무것도 없으면 빈 도형이 눌린다(틀만 있을 때에는 속을 잡고 끌 수 있다). 손가락은 넉넉하게(slack) 본다.
+  // 글상자의 글이 없는 쪽도 비어 보인다: 그 밑에 그림이 보이면 그림이 눌린다. 글상자를 통째로 받친 사진 위에서는 지금까지처럼 글이 눌린다.
   function itemAt(x, y, touch = false) {
     const stack = [];
     for (const n of document.elementsFromPoint(x, y)) {
       const node = n.closest?.('.fi');
       if (node && nodes.includes(node) && !stack.includes(node)) stack.push(node);
     }
-    const solid = stack.find((node) => !inHole(node, x, y, touch ? 12 : 5));
-    return nodes.indexOf(solid || stack[0]);
+    const slack = touch ? 12 : 5, seen = stack.filter((node) => !inHole(node, x, y, slack));
+    const text = seen[0], under = text && besideText(text, x, y, slack) && seen.find((node) => !besideText(node, x, y, slack)), it = under && items()[nodes.indexOf(under)];
+    return nodes.indexOf(it?.t === 'image' && !it.lock && !holds(under, text) ? under : text || stack[0]);
   }
+  // 그 점이 글상자 안이지만 글에서 slack 보다 멀리 떨어진 빈 자리인가. 바탕색이 있거나 아직 글이 없는 글상자는 빈 자리가 없다.
+  function besideText(node, x, y, slack) {
+    const it = items()[nodes.indexOf(node)];
+    if (it?.t !== 'text' || it.bgc || !it.text.trim()) return false;
+    const walk = document.createTreeWalker(node, 4), range = document.createRange();
+    while (walk.nextNode()) {
+      range.selectNodeContents(walk.currentNode);
+      if ([...range.getClientRects()].some((r) => x > r.left - slack && x < r.right + slack && y > r.top - slack && y < r.bottom + slack)) return false;
+    }
+    return true;
+  }
+  // 카드에 보이는 만큼을 견주어 outer 가 inner 를 통째로 받치고 있는가
+  const holds = (outer, inner) => {
+    const [a, b, s] = [outer, inner, stage].map((n) => n.getBoundingClientRect());
+    return a.left <= Math.max(b.left, s.left) + 1 && a.right >= Math.min(b.right, s.right) - 1 && a.top <= Math.max(b.top, s.top) + 1 && a.bottom >= Math.min(b.bottom, s.bottom) - 1;
+  };
   // 그 점이 그림의 투명한 곳인가. 기울기와 뒤집기를 풀어 그림 안의 자리로 바꾼다.
   function clearAt(node, it, x, y, slack) {
     const img = node.tagName === 'IMG' ? node : node.querySelector('img');
