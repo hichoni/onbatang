@@ -38,7 +38,7 @@ test('움직이는 중에 고친 글, 앞의 것을 지운 글, 복제한 벡터
   await cut('#s'); assert.deepEqual(await left(doc, '#s'), ['파랑' + blue]); await cut('#q'); assert.deepEqual(await left(doc, '#q'), ['둘' + blue]);
   for (let i = 0; i < 2; i++) await button(page, '실행 취소').click(); await page.waitForTimeout(80); assert.deepEqual([await left(doc, '#s'), await left(doc, '#q')], [['빨강' + red, '파랑' + blue], ['하나' + red, '둘' + blue]]);
   for (let i = 0; i < 2; i++) await button(page, '다시 실행').click();
-  await press('#v rect'); await button(page, '바깥 칸 고르기').click(); await page.waitForTimeout(80); await button(page, '복제').click(); await page.waitForTimeout(150);
+  await press('#v rect'); await button(page, '복제').click(); await page.waitForTimeout(150);
   const size = f => f.locator('#c > :nth-child(2) rect').evaluate(n => { const r = n.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }); assert.deepEqual(await size(doc), [300, 150]);
   const html = await save(page), kept = await page.evaluate(html => { const n = new DOMParser().parseFromString(html, 'text/html').getElementById('b'); return [n.getAttribute('style'), n.getAttribute('class'), n.getAttribute('onclick')]; }, html);
   assert.deepEqual(kept, [null, null, 'window.hit=1']); const shown = await alone(context, html); await shown.locator('#b').click();
