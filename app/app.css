@@ -2123,6 +2123,11 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-shapes button:hover{background:var(--soft)}.cv-hx-shapes button:focus-visible{outline-offset:-2px}.cv-hx-shapes i{display:grid;place-items:center;width:100%;height:100%}
 @media(min-width:900px) and (max-width:1399px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
 /* hx-picture */
+/* 그림을 골랐을 때는 그림 맞추기를 맨 위 묶음 바로 다음에 둔다. Tab 도 보이는 차례대로 간다(reading-flow). */
+.cv-hx-panel:has(.cv-hx-spot){display:flex;flex-direction:column;reading-flow:flex-visual}.cv-hx-panel:has(.cv-hx-spot)>*{flex:none}.cv-hx-panel:has(.cv-hx-spot)>:first-child{order:-2}
+.cv-hx-group:has(.cv-hx-spot),.cv-hx-group:has(.cv-hx-spot)+.cv-hx-group{order:-1;border-bottom:1px solid var(--line)}
+.cv-hx-spot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;color:var(--muted);font-size:.84rem}
+.cv-hx-spot input{width:100%;height:32px;margin:0;accent-color:var(--primary);cursor:pointer}.cv-hx-spot input:disabled{cursor:default}.cv-hx-spot span:has(+input:disabled),.cv-hx-spot input:disabled+span{opacity:.5}
 
 /* 모양 한 번에 바꾸기 */
 .modal-panel:has(.cv-style-box) { width: min(100%, 1080px); max-height: calc(100dvh - 24px); overflow: hidden; display: flex; padding: 0; }
