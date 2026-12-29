@@ -39,6 +39,9 @@ import {blockedSite, webHost} from '../src/web.js';
 import {PRINT_LAYOUTS,PRINT_EDGES,printHtml} from './print.js';
 import { BLANK_PAPERS } from './doc-layouts.js';
 import { deckOf, BLANK_POSTERS } from './layouts.js';
+import { plansFor } from './fit-page.js';
+import { sourcesOf, refitDeck } from './refit.js';
+import { loadFonts } from './deck-fit.js';
 import {encodeGif,GIF_LIMITS} from './gif.js';
 import {findText,replaceText} from './find-replace.js';
 import {parseOutline,outlineSlides,outlineFromAnswer,drawingText,OUTLINE_STYLES} from './outline.js';
@@ -1390,7 +1393,7 @@ function openDesign(record, isNew) {
     if (r.aspect > 2) Object.assign(icon.style, { width: '26px', height: 'auto', minHeight: '8px' });
     return el('button', {
       class: 'cv-shape', type: 'button', title: `${r.name} (${r.id}) · ${r.desc}`, 'aria-label': r.name, dataset: { ratio: r.id },
-      onClick: () => setRatio(O, r.id, shapes),
+      onClick: () => setRatio(O, r.id),
     }, icon, el('span', { class: 'cv-shape-name', text: r.name }));
   }));
   O.shapes = shapes;
@@ -2507,6 +2510,7 @@ function setSlideHidden(O, hidden) {
 // 편집기는 한 장의 기록만 안다. 프로젝트가 '무슨 일을 어떤 차례로 했는지'를 적어 두고(O.undo), Ctrl+Z 마다 맨 뒤의 일부터 되돌린다:
 //   { t: 'edit', id }               그 장에서 꾸민 일 한 번(그 장으로 가서 편집기의 기록으로 되돌린다)
 //   { t: 'deck', before, after }    장 목록이 바뀐 일(더하기 · 복제 · 지우기 · 옮기기 · 숨김 · 주제). 앞뒤의 { slides, at } 를 통째로 적는다
+//                                   그림의 모양을 바꾼 일이면 그 모양(shape: { ratio, size })도 함께 적는다
 //   { t: 'order', from, to }        전체 자료(여러 파트)의 쪽 차례를 바꾼 일
 // doc 은 그 일을 한 파트(그림 기록)의 이름표다. 다른 파트의 일이면 그 파트로 먼저 간다.
 // 장마다 편집기의 기록(stacks)을 맡아 두었다가 그 장을 다시 열 때 돌려준다. 다른 장까지 한꺼번에 바꾸는 일은 기록을 모두 비운다(dropUndo).
@@ -2549,6 +2553,7 @@ function patchSlideKept(O, patch) {
 function applyDeck(O, state) {
   keepStack(O);
   if(state.name!==undefined){O.record.name=state.name;O.nameInput.value=state.name;}
+  if (state.shape) takeShape(O, state.shape);
   O.slides = state.slides.slice();
   O.at = Math.max(0, Math.min(state.at, O.slides.length - 1));
   showSlide(O);
@@ -3693,57 +3698,78 @@ function toParticle(word) {
   const last = code % 28;
   return last === 0 || last === 8 ? '로' : '으로';
 }
+const shapeOf = (O) => ({ ratio: O.record.ratio, size: O.record.size });
+/** 자료의 모양을 { ratio, size } 로 적고 화면과 설정을 그 모양에 맞춘다. 장은 부르는 곳이 바꾼다. */
+function takeShape(O, shape) {
+  Object.assign(O.record, shape);
+  configure({ aspect: aspectOf(O.record), sheet: sheetOf(O.record) });
+  markRatio(O, O.shapes);
+}
 // 그림의 모양을 바꾼다. 놓아 둔 것이 있으면 어떻게 맞출지 먼저 묻는다(파워포인트에서 슬라이드 크기를 바꿀 때처럼).
-function setRatio(O, id, shapes) {
+//   layout: 틀에서 온 장을 새 모양의 틀 자리로 다시 놓는다(refit.js) · fit: 통째로 줄여 넣는다 · keep: 크기는 그대로 두고 자리만 옮긴다
+function setRatio(O, id) {
   const r = ratioOf(id);
   if (O.closed || r.id === O.record.ratio || videoBusy(O)) return;
-  const many = O.slides.length > 1;
-  const apply = (fit) => {
-    if (O.closed) return;
-    const before = settings().aspect;
-    O.record.ratio = r.id;
-    const [width, height] = r.id.split(':').map(Number);
-    O.record.size = { width, height, unit: 'px' };
-    configure({ sheet: sheetOf(O.record) });
-    markRatio(O, shapes);
-    const after = O.editor.setAspect(r.aspect, { fit });       // 지금 장. 요소가 있으면 onChange → touched 로 저장이 걸린다
+  const [width, height] = r.id.split(':').map(Number), from = settings().aspect, to = r.aspect;
+  // 틀의 배치와 크기의 한도가 설정의 모양을 따르므로, 셈하는 동안만 새 모양으로 바꿔 놓는다
+  const inNew = (run) => { configure({ aspect: to }); try { return run(); } finally { configure({ aspect: from }); } };
+  const remake = (how, slides, sources) => inNew(() => (how === 'layout' ? refitDeck(slides, sources, from, to) : slides.map((d) => ({ ...d, items: reshapeItems(d.items, from, to, { fit: how === 'fit' }) }))));
+  const apply = (next) => {
+    const before = { ...deckState(O), shape: shapeOf(O) };
+    keepStack(O);
+    takeShape(O, { ratio: r.id, size: { width, height, unit: 'px' } });
+    O.slides = next;
+    showSlide(O);
+    if (next.some((d) => d.items.length)) noteUndo(O, { t: 'deck', doc: O.record.id, before, after: { ...deckState(O), shape: shapeOf(O) } });
     slideIn(stageCard(O));
-    // 다른 장들도 같은 방법으로 맞춘다. 여러 장이면 실행 취소로는 지금 장만 되돌아가서 어긋나므로, 되돌리기 기록을 비운다.
-    if (many) {
-      O.slides = O.slides.map((d, i) => (i === O.at ? d : { bg: d.bg, items: reshapeItems(d.items, before, after, { fit }), ...slideExtra(d) }));
-      O.editor.forget();
-    }
     renderStrip(O);
     touched(O);
   };
-  const design = O.editor.getDesign();
-  if (!design.items.length && !O.slides.some((d, i) => i !== O.at && d.items.length)) { apply(false); return; }
-  // 두 가지 결과를 미리 그려 본다(크기의 한도가 설정의 모양을 따르므로, 잠깐 새 모양으로 바꿔 놓고 그린 뒤 되돌린다).
-  const from = settings().aspect;
-  const to = configure({ aspect: r.aspect }).aspect;
-  const made = [true, false].map((fit) => {
-    const items = reshapeItems(design.items, from, to, { fit });
-    return { fit, items, view: fitView(designView({ bg: design.bg, items }), to) };
+  const base = O.slides, slides = currentSlides(O), many = slides.length > 1;
+  if (!slides.some((d) => d.items.length)) { apply(slides); return; }
+  const sources = plansFor(to) ? sourcesOf(slides) : [], loose = slides.filter((d, i) => !sources[i] && d.items.length).length;
+  // 결과를 미리 그려 본다
+  const made = [...(sources.some(Boolean) ? ['layout'] : []), 'fit', 'keep'].map((how) => {
+    const next = remake(how, slides, sources), { bg, items } = next[O.at];
+    return { how, next, view: inNew(() => fitView(designView({ bg, items }), to)) };
   });
-  configure({ aspect: from });
-  // 두 결과가 똑같으면(예: 가운데에 하나만 있을 때) 묻지 않는다. 여러 장이면 다른 장에서는 다를 수 있으니 묻는다.
-  if (!many && JSON.stringify(made[0].items) === JSON.stringify(made[1].items)) { apply(false); return; }
+  // 결과가 모두 똑같으면(예: 가운데에 하나만 있을 때) 묻지 않는다. 여러 장이면 다른 장에서는 다를 수 있으니 묻는다
+  if (!many && made.every((m) => JSON.stringify(m.next) === JSON.stringify(made[0].next))) { apply(made[0].next); return; }
   const smaller = to > from;       // 더 납작해진다: 통째로 맞추면 요소가 작아진다
   const texts = {
-    true: ['통째로 맞추기', smaller ? '지금 그림을 그대로 줄여서 새 모양 안에 넣어요. 겹치거나 잘리지 않아요.' : '지금 배치를 그대로 가운데에 놓아요. 위아래에 빈 곳이 생겨요.'],
-    false: ['크기는 그대로', '글과 그림의 크기는 그대로 두고, 자리만 새 모양에 맞게 옮겨요.'],
+    layout: ['틀에 맞게 다시 놓기', `이 틀을 새 모양으로 다시 짜요. 고친 글과 사진은 그대로 옮겨요.${loose ? ` 틀에서 온 장이 아니거나 많이 바뀐 ${loose}장은 통째로 맞춰요.` : ''}`],
+    fit: ['통째로 맞추기', smaller ? '지금 그림을 그대로 줄여서 새 모양 안에 넣어요. 겹치거나 잘리지 않아요.' : '지금 배치를 그대로 가운데에 놓아요. 위아래에 빈 곳이 생겨요.'],
+    keep: ['크기는 그대로', '글과 그림의 크기는 그대로 두고, 자리만 새 모양에 맞게 옮겨요.'],
   };
-  const pick = (m) => el('button', {
-    class: 'cv-fit', type: 'button', dataset: { fit: m.fit ? 'fit' : 'keep' },
-    onClick: () => { closeModal(); apply(m.fit); },
-  }, el('span', { class: 'cv-fit-view', 'aria-hidden': 'true' }, m.view), el('b', { text: texts[m.fit][0] }), el('small', { text: texts[m.fit][1] }));
+  let open = true;
+  const choose = async (m, button) => {
+    if (button.closest('[aria-busy]')) return;
+    let next = m.next;
+    if (m.how === 'layout') {
+      // 새 모양의 틀 그림을 자료 안에 담고, 고친 표는 새 너비에 맞춰 줄의 높이를 늘린다
+      const box = button.parentElement;
+      box.setAttribute('aria-busy', 'true');
+      try {
+        const items = next.flatMap((d) => d.items);
+        await settings().readyLayout?.(items);
+        await loadFonts(items.filter((it) => it.t === 'table').map((it) => it.font));
+      } catch (error) { console.warn(error); toast('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4500); return; } finally { box.removeAttribute('aria-busy'); }
+      if (!open || O.closed || S.open !== O) return;
+      next = remake(m.how, slides, sources).map((d, i) => { const items = sources[i] ? growTables(d.items, to) : d.items; return items === d.items ? d : { ...d, items }; });
+    }
+    // 창을 보는 사이에 같이 고치는 사람이 장을 바꾸었으면 덮어쓰지 않는다
+    if (O.slides !== base) { closeModal(); toast('같이 고치는 사람이 방금 장을 바꿨어요. 모양을 다시 골라 주세요.', 4500); return; }
+    closeModal();
+    if (!O.closed) apply(next);
+  };
   openModal(el('div', { class: 'cv-fit-ask' },
     el('h2', { text: `그림의 모양을 "${r.name}"${toParticle(r.name)} 바꿔요` }),
-    el('p', { class: 'muted', text: many
-      ? `${O.slides.length}장 모두 같은 방법으로 바뀌어요(아래는 지금 장). 여러 장일 때는 실행 취소로 되돌릴 수 없으니, 마음에 안 들면 예전 모양을 다시 골라요.`
-      : '놓아 둔 것들을 어떻게 할까요? 바꾼 뒤에 마음에 안 들면 실행 취소로 되돌릴 수 있어요.' }),
-    el('div', { class: 'cv-fits' }, ...made.map(pick)),
-    el('div', { class: 'row cv-fit-foot' }, el('button', { class: 'btn btn-ghost', type: 'button', onClick: closeModal }, '그만두기'))));
+    el('p', { class: 'muted', text: `${many ? `${slides.length}장 모두 바뀌어요(아래는 지금 장).` : '놓아 둔 것들을 어떻게 할까요?'} ${undoOn(O)
+      ? `바꾼 뒤에 마음에 안 들면 실행 취소로 ${many ? '한 번에 ' : ''}되돌릴 수 있어요.` : '같이 고치는 중에는 실행 취소로 되돌릴 수 없으니, 마음에 안 들면 예전 모양을 다시 골라요.'}` }),
+    el('div', { class: `cv-fits${made.length > 2 ? ' three' : ''}` }, ...made.map((m) => el('button', {
+      class: 'cv-fit', type: 'button', dataset: { fit: m.how }, onClick: (e) => { void choose(m, e.currentTarget); },
+    }, el('span', { class: 'cv-fit-view', 'aria-hidden': 'true' }, m.view), el('b', { text: texts[m.how][0] }), el('small', { text: texts[m.how][1] })))),
+    el('div', { class: 'row cv-fit-foot' }, el('button', { class: 'btn btn-ghost', type: 'button', onClick: closeModal }, '그만두기'))), { wide: made.length > 2, onClose: () => { open = false; } });
 }
 
 function setStatus(O, text, cls = '') {

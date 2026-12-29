@@ -114,7 +114,6 @@ test('posters and banners have their own tab with blank sheets, open in their ow
 test('an ordinary page turned into a banner really becomes one, comes back with undo, and a page with no banner template still offers templates', options, async t => {
   const {page, errors} = await setup(t, {width: 1366, height: 860});
   await tab(page, 'occasion');
-  // 한 장짜리 자료로 본다. 여러 장이면 모양을 바꾼 뒤 실행 취소로 돌아오지 않는다고 창에서 미리 알린다
   await page.locator('.cv-start[data-layout="occasion-event-opening"]').click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
   const shape = async () => { const b = await page.locator('.cv-canvas .fe-card').first().boundingBox(); return b.width / b.height; };
