@@ -2073,9 +2073,10 @@ body.cv-hx-open{overflow:hidden}
 @media(max-width:640px){.cv-hx-samples{grid-template-columns:minmax(0,1fr)}.cv-hx-samples button{grid-template-columns:42% minmax(0,1fr);column-gap:12px;align-content:center}.cv-hx-samples img{grid-row:1/3;margin:0}.cv-hx-samples b{align-self:end}.cv-hx-samples span{align-self:start}}
 /* hx-saving */
 body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이게 */
+@media(min-width:900px){body.cv-hx-open .toast{left:calc(50% - 150px);bottom:58px;max-width:calc(100% - 340px)}}      /* 오른쪽 칸과 아래 장 목록을 가리지 않고 화면 가운데에 */
 /* 저장한 형편은 파일 이름 바로 밑에 적는다. 글이 나타나고 바뀌어도 막대의 단추가 밀리지 않는다. */
-.cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}
-@media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-kept{position:absolute;left:86px;top:31px}.cv-hx-bar:has(.cv-hx-kept) .cv-hx-name{translate:0 -8px}}
+.cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}.cv-hx-note{color:var(--warn)}
+@media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-state:not(:empty){position:absolute;left:86px;top:31px;display:flex;gap:6px}.cv-hx-kept.bad+.cv-hx-note{display:none}.cv-hx-bar:has(.cv-hx-state:not(:empty)) :is(.cv-hx-name,.cv-hx-beta){translate:0 -8px}}
 @media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}}      /* 이름이 길어도 저장 단추가 다음 줄로 밀리지 않게 */
 /* hx-arrange */
 .cv-hx-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cv-hx-tiles.two{grid-template-columns:1fr 1fr}

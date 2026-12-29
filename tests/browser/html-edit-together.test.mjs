@@ -1,0 +1,106 @@
+// HTML 고치기의 여러 기능을 섞어 쓸 때(브라우저): 여러 개 고르기와 장 목록, 낱말과 숨기기, 되살리기와 저장, 실행 취소의 차례, 칸의 자리.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {alone, base, drag, leave, opened, options, pick, retype, save, setup, start, stored} from './html-edit-kit.mjs';
+
+const names = ['가', '나', '다', '라', '마', '바'], T = names.map(n => `${n} 장 새솔 이야기`);
+const six = base(`<style>.scene{position:absolute;inset:0;display:none;background:#fff}.scene.on{display:block}.scene h2{position:absolute;left:200px;top:150px;font-size:90px}.scene p{position:absolute;left:200px;top:400px;font-size:50px}.scene i{position:absolute;left:1200px;top:300px;width:300px;height:200px;background:#5a5}</style>
+${names.map((n, i) => `<div class="scene" id="s${i}"><h2 id="h${i}">${T[i]}</h2><p id="p${i}">우리 새솔 ${n}</p><i id="b${i}"></i></div>`).join('')}<script>
+let at=0;const S=[...document.querySelectorAll('.scene')];function go(n){n=Math.max(0,Math.min(5,n));S[at].classList.remove('on');S[at=n].classList.add('on');dispatchEvent(new Event('onbatang:change'))}
+window.onbatangPresentation={getState:()=>({index:at,total:6,title:'',notes:'메모 '+at,cues:S.map((s,i)=>({title:s.querySelector('h2').textContent,notes:'메모 '+i}))}),go};go(0);
+addEventListener('keydown',e=>{const b={ArrowRight:1,ArrowLeft:-1}[e.key];if(b)go(at+b)})</script>`);
+const soon = (page, ms = 150) => page.waitForTimeout(ms), button = (page, name) => page.getByRole('button', {name, exact: true}), text = (doc, s) => doc.locator(s).evaluate(n => n.innerText.replace(/\u00a0/g, ' '));
+const chip = (page, key) => page.locator(`.cv-hx-chips li[data-key="${key}"] .cv-hx-chip`), now = doc => doc.evaluate(() => [...document.querySelectorAll('.scene')].findIndex(n => n.classList.contains('on')));
+/** 장 목록을 '원래 번호' 차례로. 숨긴 장 뒤에는 - 를 붙인다. */
+const row = page => page.locator('.cv-hx-chips li').evaluateAll(l => l.map(n => n.dataset.key + (n.classList.contains('off') ? '-' : '')).join(' '));
+const menu = async (page, key, name) => { await page.locator(`.cv-hx-chips li[data-key="${key}"] .cv-hx-more`).click(); await page.locator('.cv-hx-menu').getByRole('button', {name, exact: true}).click(); await soon(page); };
+const several = async (page, press, first, ...more) => { await press(first); await page.keyboard.down('Shift'); for (const s of more) await press(s); await page.keyboard.up('Shift'); await soon(page); };
+const change = async (page, from, to) => { await page.getByLabel('찾을 말').fill(from); await soon(page, 350); await page.getByLabel('바꿀 말').fill(to); await soon(page, 50); await button(page, '모두 바꾸기').click(); await soon(page, 250); };
+const picked = page => page.locator('.cv-hx-picked b').allTextContents(), state = page => page.locator('.cv-hx-state span').allTextContents(), note = page => page.getByLabel(/^발표자 노트/), listed = page => page.locator('.cv-hx-list li span').allTextContents();
+const kept = page => page.evaluate(async () => (await (await import('/app/html-edit/drafts.js')).listDrafts()).map(d => d.count));
+/** 창을 닫은 뒤 새 창에서 고치던 것을 이어서 연다. */
+async function resume(context, url, errors, before) { const page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(String(e))); await before?.(page); await page.goto(url); await page.waitForFunction(() => window.ready); await pick(page); await page.locator('.cv-hx-drafts li').getByRole('button', {name: '이어서 하기'}).click(); return {page, ...await opened(page)}; }
+
+test('여러 개를 고른 채 장을 옮기고, 장 목록에서 누른 글쇠는 고른 것을 건드리지 않는다', options, async t => {
+  const {page, doc, press, errors} = await setup(t, six); await soon(page, 400);
+  await several(page, press, '#h0', '#p0', '#b0'); assert.deepEqual(await picked(page), ['3개를 골랐어요']);
+  const a = await chip(page, 4).boundingBox(), b = await chip(page, 1).boundingBox(); await drag(page, [a.x + 20, a.y + 15], [b.x + 4 - a.x - 20, 0]); await soon(page, 300);
+  assert.equal(await row(page), '0 4 1 2 3 5'); assert.deepEqual([await picked(page), await now(doc)], [['3개를 골랐어요'], 0]);
+  await chip(page, 4).focus(); await page.keyboard.press('Delete'); await soon(page); assert.ok(await doc.locator('#h0').isVisible()); assert.deepEqual(await listed(page), []); assert.deepEqual(await picked(page), ['3개를 골랐어요']);
+  // 장 목록에 초점이 있으면 화살표로 옆의 장으로 간다
+  await chip(page, 0).focus(); await page.keyboard.press('ArrowRight'); await soon(page, 300); assert.equal(await now(doc), 4); await page.keyboard.press('ArrowRight'); await soon(page, 300); assert.equal(await now(doc), 1); assert.deepEqual(await picked(page), []);
+  assert.deepEqual(await listed(page), ['장 차례와 숨기기']); await button(page, '실행 취소').click(); await soon(page); assert.equal(await row(page), '0 1 2 3 4 5'); assert.deepEqual(errors, []);
+});
+
+test('길게 내려가는 쪽에서 고른 것이 든 칸을 숨기면 고른 것을 놓는다', options, async t => {
+  const {page, press, errors} = await setup(t, base(names.map((n, i) => `<section style="height:900px"><h2 id="h${i}">${T[i]}</h2></section>`).join(''))); await soon(page, 500);
+  await press('#h0'); assert.equal((await picked(page)).length, 1); await page.locator('.cv-hx-chips .cv-hx-more').first().click(); await page.locator('.cv-hx-menu').getByRole('button', {name: '숨기기', exact: true}).click(); await soon(page, 300);
+  assert.deepEqual(await picked(page), []); assert.equal(await page.locator('.cv-hx-chips li.off').count(), 1); assert.deepEqual(errors, []);
+});
+
+test('낱말을 바꾼 뒤 장을 숨기고 옮겨 저장하고, 다시 열어도 그대로다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, six); await soon(page, 400); await retype(page, at, '#h0', '직접 고친 새솔');
+  await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page); await change(page, '새솔', '푸른'); assert.equal(await chip(page, 2).innerText().then(v => v.replace(/\s+/g, ' ')), '3 다 장 푸른 이야기');
+  await chip(page, 2).click(); await soon(page, 300); await menu(page, 2, '발표에서 숨기기'); await chip(page, 5).focus(); await page.keyboard.press('Alt+ArrowLeft'); await soon(page); assert.equal(await row(page), '0 1 2- 3 5 4');
+  // 숨긴 장에 있는 글도 찾아서 간다
+  await chip(page, 0).click(); await soon(page, 300); await page.getByLabel('찾을 말').fill('우리 푸른 다'); await soon(page, 350); await page.getByTitle('이 글이 있는 자리로 가요').click(); await soon(page, 400); assert.equal(await now(doc), 2);
+  const html = await save(page); assert.deepEqual(await state(page), ['저장했어요']); const v = await alone(context, html), seen = [];
+  for (let i = 0; i < 5; i++) { const n = await now(v); seen.push(`${n} ${await text(v, '#h' + n)} ${await text(v, '#p' + n)}`); await v.keyboard.press('ArrowRight'); await soon(v, 60); }
+  assert.deepEqual(seen, ['0 직접 고친 푸른 우리 푸른 가', '1 나 장 푸른 이야기 우리 푸른 나', '3 라 장 푸른 이야기 우리 푸른 라', '5 바 장 푸른 이야기 우리 푸른 바', '4 마 장 푸른 이야기 우리 푸른 마']);
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); await opened(page); await soon(page, 400);
+  assert.equal(await row(page), '0 1 2- 3 5 4'); assert.equal((await listed(page)).length, 13); assert.deepEqual(await state(page), []); assert.deepEqual(errors, []);
+});
+
+test('글, 옮기기, 낱말, 노트, 숨기기, 차례, 색을 섞어 고친 뒤 하나씩 되돌리고 다시 한다', options, async t => {
+  const {page, doc, at, press, errors} = await setup(t, six); await soon(page, 400);
+  const clear = async () => { await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Escape'); await soon(page, 120); };
+  const look = async () => [await row(page), await text(doc, '#h0'), await text(doc, '#p3'), await doc.evaluate(() => ['#h0', '#b0'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().left)).join()), await doc.locator('#p0').evaluate(n => getComputedStyle(n).color), await note(page).inputValue()].join(' | ');
+  const steps = [await look()], did = async job => { await job(); await soon(page); await clear(); steps.push(await look()); assert.notEqual(steps.at(-1), steps.at(-2)); };
+  await did(() => retype(page, at, '#h0', '고친 새솔 제목'));
+  await did(async () => { await several(page, press, '#h0', '#b0'); await page.keyboard.press('Shift+ArrowRight'); });
+  await did(() => change(page, '새솔', '푸른'));
+  await did(() => note(page).fill('새 노트'));
+  await did(() => menu(page, 0, '발표에서 숨기기'));
+  await did(async () => { await chip(page, 0).focus(); await page.keyboard.press('Alt+ArrowRight'); });
+  await did(async () => { await several(page, press, '#h0', '#p0'); await page.getByLabel('글자색').fill('#cc2200'); });
+  // 한글로 치는 중이면 글쇠의 글자가 'ㅋ', 'ㅛ' 로 온다. 바깥 단추에 초점이 있어도 자리로 알아본다
+  const hit = (key, code) => page.evaluate(([key, code]) => { const e = new KeyboardEvent('keydown', {key, code, ctrlKey: true, bubbles: true, cancelable: true}); document.querySelector('.cv-hx-bar button').dispatchEvent(e); return e.defaultPrevented; }, [key, code]);
+  for (let i = steps.length - 2; i >= 0; i--) { assert.ok(await hit('ㅋ', 'KeyZ')); await soon(page); assert.equal(await look(), steps[i], `되돌림 ${i}`); }
+  assert.ok(await button(page, '실행 취소').isDisabled()); assert.deepEqual(await state(page), []);
+  for (let i = 1; i < steps.length; i++) { assert.ok(await hit('ㅛ', 'KeyY')); await soon(page); assert.equal(await look(), steps[i], `다시 ${i}`); }
+  assert.ok(await hit('ㄹ', 'KeyF')); assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '찾을 말'); assert.ok(await hit('ㄴ', 'KeyS')); await soon(page, 400); assert.deepEqual(await state(page), ['저장했어요']); assert.deepEqual(errors, []);
+});
+
+test('되살리자마자 저장해도 바꾼 글꼴이 파일에 들어가고, 처음 모습으로 돌아오면 임시로 적은 것을 지운다', options, async t => {
+  const {page, context, errors} = await start(t), url = page.url(); await pick(page, 'class-numbers'); await opened(page); await soon(page, 800);
+  await page.getByLabel(/^글꼴 바꾸기: 도현/).selectOption({label: '주아'}); await soon(page, 1500); assert.deepEqual(await listed(page), ['글꼴 바꾸기']);
+  // 다른 글꼴로 바꿔 둔 이름은 글 하나에 다시 고를 수 없다. 골라도 바꾼 글꼴로 보이기 때문이다
+  const {at, doc} = await opened(page), id = await doc.evaluate(() => [...document.querySelectorAll('[data-oe]')].find(n => !n.children.length && /숫자로/.test(n.textContent) && n.getBoundingClientRect().width > 100).getAttribute('data-oe')), r = await at(`[data-oe="${id}"]`); await page.mouse.click(r.x + 40, r.y + r.h / 4); await soon(page, 200);
+  const one = page.getByLabel('글꼴', {exact: true}), face = () => one.evaluate(n => n.selectedOptions[0].textContent); assert.equal(await face(), '주아'); await one.selectOption({label: '도현'}); await soon(page, 300); assert.match(await page.locator('#toast').textContent(), /‘도현’ 글꼴은 .*‘주아’/); assert.equal(await face(), '주아');
+  await page.close(); const two = await resume(context, url, errors, p => p.route('**/fonts/jua*', async v => { await new Promise(f => setTimeout(f, 2000)); await v.continue(); })), p = two.page;
+  assert.deepEqual(await state(p), ['고치는 중']); await button(p, '저장').click(); await p.waitForFunction(() => /저장했어요/.test(document.querySelector('.cv-hx-state').textContent)); const html = (await stored(p))[0]; assert.match(html, /data-onba-html-font-as="Onbatang HTML do-hyeon"/); assert.deepEqual(await kept(p), []);
+  // 고쳐서 저장한 파일을 다시 열어 더 고치다 되살린 뒤, 그 파일의 모습으로 되돌린다
+  await leave(p); await p.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); await opened(p); await soon(p, 500); await p.getByLabel(/^발표자 노트/).fill('더 적은 노트'); await soon(p, 1000); assert.deepEqual(await kept(p), [2]); await p.close();
+  const three = await resume(context, url, errors), q = three.page; await soon(q, 300); await button(q, '실행 취소').click(); await soon(q, 1000); assert.deepEqual([await state(q), await kept(q), await listed(q)], [[], [], ['글꼴 바꾸기']]); assert.deepEqual(errors, []);
+});
+
+test('스크립트가 글자마다 쪼갠 글을 이어서 고쳐도 빈칸이 사라지지 않는다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, base(`<h1 id="a" style="padding:80px"></h1><script>document.getElementById('a').innerHTML=[...'새솔 봄길 이야기'].map(c=>'<span>'+(c===' '?'&nbsp;':c)+'</span>').join('')</script>`)); await soon(page, 400);
+  const r = await at('#a'); await page.mouse.dblclick(r.x + 120, r.y + r.h / 2); await soon(page); await page.keyboard.press('End'); await page.keyboard.type('들'); await page.keyboard.press('Escape'); await soon(page); await page.keyboard.press('Escape'); await soon(page);
+  const seen = [await text(doc, '#a')]; for (const [from, to] of [['새솔', '푸른'], ['봄길 이야기들', '봄'], ['푸른 봄', '새로운 글 하나'], ['글', '말']]) { await change(page, from, to); seen.push(await text(doc, '#a')); }
+  assert.deepEqual(seen, ['새솔 봄길 이야기들', '푸른 봄길 이야기들', '푸른 봄', '새로운 글 하나', '새로운 말 하나']);
+  for (const want of [...seen.slice(0, -1).reverse(), '새솔 봄길 이야기']) { await button(page, '실행 취소').click(); await soon(page); assert.equal(await text(doc, '#a'), want); } assert.deepEqual(errors, []);
+});
+
+test('위 막대는 한 줄이고, 알림은 오른쪽 칸과 장 목록을 가리지 않는다', options, async t => {
+  const before = page => page.addInitScript(() => { const open = IDBFactory.prototype.open; IDBFactory.prototype.open = function (name, ...a) { if (/-html-edit$/.test(name) && name !== 'html-edit') throw new DOMException('막힘', 'SecurityError'); return open.call(this, name, ...a); }; });
+  const {page, at, errors} = await setup(t, six, {width: 1280, height: 720}, {before}); await soon(page, 400); await retype(page, at, '#h0', '고친 제목'); await page.waitForFunction(() => document.querySelector('.cv-hx-note')); assert.deepEqual(await state(page), ['고치는 중', '임시 저장 안 됨']);
+  const box = s => page.locator(s).first().boundingBox(), apart = (a, b) => a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5;
+  for (const size of [{width: 1280, height: 720}, {width: 1600, height: 900}]) {
+    await page.setViewportSize(size); await soon(page, 200); assert.ok((await box('.cv-hx-bar')).height < 60, `${size.width} 막대`);
+    for (const s of ['.cv-hx-beta', '.cv-hx-bar .cv-seg', '.cv-hx-name']) assert.ok(apart(await box('.cv-hx-note'), await box(s)), `${size.width} ${s}`);
+    await menu(page, 0, await row(page).then(v => v.startsWith('0-')) ? '다시 보이기' : '발표에서 숨기기'); await page.evaluate(async () => (await import('/app/ui.js')).toast('방금 저장한 파일 안에는 숨긴 장도 그대로 남아 있어요.', 5000)); await soon(page, 400);
+    for (const s of ['.cv-hx-deck', '.cv-hx-panel', '.cv-hx-bar']) assert.ok(apart(await box('#toast'), await box(s)), `${size.width} 알림 ${s}`);
+  }
+  assert.deepEqual(errors, []);
+});

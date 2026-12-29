@@ -7,7 +7,7 @@ import {bundleApp} from '../../tools/bundle-app.mjs';
 import {deck, drag, leave, opened, options, save, setup, start, stored} from './html-edit-kit.mjs';
 
 const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds', 'movers', 'hasText', 'room', 'carry', 'land'];
-const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'button', 'field', 'number', 'color', 'toggle', 'group'];
+const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'before', 'letter', 'button', 'field', 'number', 'color', 'toggle', 'group'];
 const overlay = new Map([
   ['app/html-edit/in-clip.js', `export function htmlEditClip(kit) { window.kit = kit; window.log = [];
     return { hear: { clip: (m) => window.log.push('clip ' + m.what), apply: () => window.log.push('apply') }, key: (e, mod, key) => key === 'q' && !!window.log.push('key'), press: (e) => e.altKey && !!window.log.push('press'), draw: () => { window.drawn = (window.drawn || 0) + 1; } }; }`],
@@ -78,7 +78,7 @@ test('틀이 보낸 거짓 목록은 버리고, 장 차례는 바깥에서만 �
   await send('toString', {}); await send('__defineGetter__', {}); await send({a: 1}, {}); await soon(page); assert.deepEqual(await ids(page), []); assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true);
   await send('changes', {list: many(300)}); await soon(page); assert.equal((await ids(page)).length, 300); await page.getByRole('button', {name: '실행 취소'}).click();
   await page.evaluate(play => app.patch('all-play', null, {}, {play}), play); await page.evaluate(() => app.patch('all-notes', null, {}, {notes: {total: 2, list: {0: '새 메모'}}})); await soon(page);
-  assert.deepEqual(await page.locator('.cv-hx-list li span').allTextContents(), ['발표 메모', '장 차례와 숨기기']); assert.doesNotMatch(await doc.locator('#onba-html-edits').textContent(), /all-/);
+  assert.deepEqual(await page.locator('.cv-hx-list li span').allTextContents(), ['발표자 노트', '장 차례와 숨기기']); assert.doesNotMatch(await doc.locator('#onba-html-edits').textContent(), /all-/);
   const html = await save(page), again = await page.evaluate(async html => { const {openSource} = await import('/app/html-edit/source.js'), s = openSource(html), list = s.edits; return [list, s.build([]).includes('all-'), s.inside.bake(s.inside.doc.cloneNode(true), [{id: '2', css: {}, text: '바꾼 제목'}]).getElementById('title').textContent, s.inside.at(s.inside.doc, '2').id]; }, html);
   assert.deepEqual(again, [[{id: 'all-play', css: {}, play}, {id: 'all-notes', css: {}, notes: {total: 2, list: {0: '새 메모'}}}], false, '바꾼 제목', 'title']); assert.equal((await stored(page)).length, 1); assert.deepEqual(errors, []);
 });

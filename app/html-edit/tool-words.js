@@ -46,7 +46,7 @@ export function wordsTool(app) {
   /** 고른 것을 놓고 찾을 말 칸으로 간다. */
   function open() { if (app.info()) { wanted = true; tell('apply', { edits: edits(), select: null }); return; } wanted = false; word.focus(); word.select(); }
   function keys(e) {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && app.editing()) { open(); return true; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && app.letter(e) === 'f' && app.editing()) { open(); return true; }
     if (![word, other].includes(e.target) || e.isComposing) return false;
     if (e.key === 'Escape') { e.target.blur(); return true; }
     if (e.key !== 'Enter') return false;
@@ -68,6 +68,8 @@ export function wordsTool(app) {
       load(fontOf(id)).then((css) => { if (!app.closed() && worn.get(name) === id) tell('font', { id, as: name, css: fontAs(css, name) }); }).catch(() => { worn.delete(name); toast('글꼴을 불러오지 못했어요. 글꼴을 다시 골라 주세요.'); });
     }
   }
+  /** 되살리자마자 저장해도 바꾼 글꼴이 파일에 들어가게 마저 불러온다. 연 파일에 들어 있던 글꼴은 불러오지 못해도 그것을 다시 쓴다(source.js). */
+  const before = () => Promise.all(Object.entries(swaps()).map(([name, id]) => load(fontOf(id)).catch(() => { if (swaps(source.edits)[name] !== id) throw Error('바꾼 글꼴을 불러오지 못해 저장을 멈췄어요. 인터넷이 되는지 보고 다시 저장해 주세요.'); })));
   async function swap(name, id) {
     const font = fontOf(id); if (font) try { await load(font); } catch { toast('글꼴을 불러오지 못했어요. 다시 골라 주세요.'); app.repaint(); return; }
     const { [name]: old, ...rest } = swaps(), next = font ? { ...rest, [name]: id } : rest;
@@ -95,7 +97,7 @@ export function wordsTool(app) {
   }
   draw(true);
   return {
-    overview, keys, hear: {
+    overview, keys, before, hear: {
       ready: () => { worn.clear(); sync(); ask(); }, deck: ask, find: () => { if (app.editing()) open(); },
       selected: () => { if (wanted && !app.info()) open(); },
       spotted: (m) => { if (m.ok !== true) toast('이 글이 있는 장으로 바로 갈 수 없어요. 장을 넘기며 찾아 주세요.', 4000); },

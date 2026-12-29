@@ -12,16 +12,22 @@ export function lookTool(app) {
   async function bring(font) { const css = await embeddedHtmlFont(font.id); if (app.closed()) return; fonts.set(font.family, css); tell('font', { id: font.family, css }); }
   /** list 에 든 것마다 css(하나의 모양 또는 요소를 받아 모양을 돌려주는 함수)를 입힌다. 실행 취소 한 번이다. */
   const dress = (list, css, merge = '') => commit(list.reduce((next, i) => put(next, i.id, i.meta, typeof css === 'function' ? css(i) : css), edits()), { merge: merge && `${list.map((i) => i.id)}:${merge}` });
+  /** 발표 전체에서 그 이름의 글꼴을 다른 글꼴로 바꿔 두었으면(tool-words.js) 그 글꼴 */
+  const worn = (family) => { const id = edits().find((e) => e.id === 'all-fonts')?.fonts?.[family]; return HTML_TEXT_FONTS.find((f) => f.id === id); };
   async function setFont(id) {
     const font = HTML_TEXT_FONTS.find((f) => f.id === id), list = app.many().filter((i) => i.text); if (!list.length) return;
     if (!font) { dress(list, { 'font-family': '' }); return; }
+    if (worn(font.family)) { toast(`‘${font.name}’ 글꼴은 ‘글꼴 바꾸기’에서 ‘${worn(font.family).name}’ 글꼴로 바꿔 두었어요. 그쪽을 원래 글꼴로 돌린 뒤 골라 주세요.`, 5000); app.repaint(); return; }
     try { await bring(font); dress(list, { 'font-family': `"${font.family}"` }); } catch { toast('글꼴을 불러오지 못했어요. 다시 골라 주세요.'); }
   }
-  /** 이어서 고치는 목록(draft)에서 고른 글꼴은 원본 파일에 들어 있지 않다. 열릴 때 불러온다. */
-  function refill() {
+  /** 고른 글꼴 가운데 원본 파일에도, 불러온 것에도 없는 것. 이어서 고치는 목록(draft)을 열면 생긴다. */
+  function missing() {
     const inFile = (font) => source.inside.doc.querySelector(`style[data-onba-html-font="${font.family}"]`), used = (font) => edits().some((e) => e.css['font-family']?.includes(`"${font.family}"`));
-    for (const font of HTML_TEXT_FONTS) if (!fonts.has(font.family) && used(font) && !inFile(font)) bring(font).catch(() => toast('글꼴을 불러오지 못했어요. 글꼴을 다시 골라 주세요.'));
+    return HTML_TEXT_FONTS.filter((font) => !fonts.has(font.family) && used(font) && !inFile(font));
   }
+  const refill = () => missing().forEach((font) => bring(font).catch(() => toast('글꼴을 불러오지 못했어요. 글꼴을 다시 골라 주세요.')));
+  /** 되살리자마자 저장해도 고른 글꼴이 파일에 들어가게 마저 불러온다. */
+  const before = () => Promise.all(missing().map((font) => bring(font).catch(() => { throw Error('고른 글꼴을 불러오지 못해 저장을 멈췄어요. 인터넷이 되는지 보고 다시 저장해 주세요.'); })));
   /** 여럿을 골랐을 때: 함께 바꿀 수 있는 것만 보인다. 글자는 글에만, 바탕색은 칸에만(칸이 없으면 글에) 입힌다. */
   function several(i, many) {
     const texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && v.tag !== 'canvas'), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
@@ -42,7 +48,7 @@ export function lookTool(app) {
   function details(i, many) {
     if (many.length > 1) return several(i, many);
     const css = edits().find((e) => e.id === i.id)?.css || {}, out = [];
-    const font = HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
+    const font = worn(i.fontFamily) || HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
     out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : '') })),
       el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove))));
     if (i.text && i.svg) out.push(group('글', el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: (e) => patch(i.id, i.meta, {}, { text: e.target.value }, { merge: `${i.id}:text` }), onKeydown: (e) => { if (e.key === 'Escape') e.target.blur(); } })));

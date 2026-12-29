@@ -204,7 +204,8 @@ export function installEdits(first) {
     let was = state.before.get(node); const key = edit.html ?? edit.text;
     if (key !== undefined) {
       if (mine && !(was?.touched && was.last === key) && !busy(node)) {
-        was = keep(node, edit); log = was.log ||= [];
+        // 쪼갠 글을 이어서 고치면 앞에 나누어 담은 것을 먼저 거둔다. 그 위에 또 나누면 비운 조각이 빠져 빈칸이 사라진다.
+        was = keep(node, edit); if (edit.split) for (const undo of (was.log || []).splice(0).reverse()) undo(); log = was.log ||= [];
         if (edit.text !== undefined) { lines(node, edit.text); was.want = flat(edit.text); } else {
           const box = parsed(node, edit.html), text = say(box), whole = edit.split && [...node.children].some((c) => c.localName !== 'br' && !c.hasAttribute(OFF));
           was.want = flat(text);

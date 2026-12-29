@@ -1,8 +1,8 @@
-// 장 목록(무대 아래 한 줄), 발표자 메모, '고친 곳' 목록.
-// 장 차례와 숨기기는 원본을 옮기지 않고 목록에 all-play 하나로 적는다. 메모는 all-notes 하나다. 넘길 때 입히는 것은 player.js 가 한다.
+// 장 목록(무대 아래 한 줄), 발표자 노트, '고친 곳' 목록.
+// 장 차례와 숨기기는 원본을 옮기지 않고 목록에 all-play 하나로 적는다. 노트는 all-notes 하나다. 넘길 때 입히는 것은 player.js 가 한다.
 import { el } from '../ui.js';
 
-const WHOLE = { root: '전체 색', 'all-play': '장 차례와 숨기기', 'all-notes': '발표 메모', 'all-fonts': '글꼴 바꾸기' };
+const WHOLE = { root: '전체 색', 'all-play': '장 차례와 숨기기', 'all-notes': '발표자 노트', 'all-fonts': '글꼴 바꾸기' };
 const drawn = (e) => /^(img|image)\|/.test(e.sig || '');      // 그림의 sig 는 글이 아니라 주소의 끝이라 보여 주지 않는다
 const describe = (e) => WHOLE[e.id] || (e.add ? (e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : e.html !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? `: ${new DOMParser().parseFromString(e.html, 'text/html').body.textContent.trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
 
@@ -40,7 +40,7 @@ export function deckTool(app) {
     if (linked()) { arrange(order(), was ? hide().filter((i) => i !== s.key) : [...hide(), s.key], was ? '다시 보여요.' : '발표할 때 이 장은 건너뛰어요.'); return; }
     // 숨기기만 했던 칸이면 다시 보일 때 '고친 곳'에서도 뺀다.
     const next = put(edits(), s.key, s.meta, { display: was ? '' : 'none' });
-    commit(next.filter((e) => e.id !== s.key || e.add || Object.keys(e.css).length || [e.html, e.text, e.src].some((v) => v !== undefined)));
+    commit(next.filter((e) => e.id !== s.key || e.add || Object.keys(e.css).length || [e.html, e.text, e.src].some((v) => v !== undefined)), was ? {} : { select: null });      // 숨긴 칸 안의 것이 고른 채로 남지 않게
   }
   const go = (s) => { if (linked()) tell('step', { to: editing() ? s.key : open().indexOf(s.key) }); else tell('goto', { key: s.key }); };
   function step(by) {
@@ -102,12 +102,12 @@ export function deckTool(app) {
   function roll() { if (!drag?.live || app.closed()) return; const r = list.getBoundingClientRect(), by = drag.x < r.left + 30 ? -8 : drag.x > r.right - 30 ? 8 : 0; if (by) { list.scrollLeft += by; mark(); } requestAnimationFrame(roll); }
   function drop(done) { const d = drag; drag = null; if (!d?.live) return; painted = ''; if (done) move(d.key, d.slot); paint(); }
 
-  // ---------- 발표자 메모 ----------
+  // ---------- 발표자 노트 ----------
   function memo() {
     if (!linked() || !editing()) return [];
     const { at, note, list: all } = slides, total = all.length, mine = () => { const v = find('all-notes')?.notes; return v?.total === total ? v.list : {}; };
     const write = (text) => { const next = { ...mine() }, merge = { merge: `notes:${at}` }; if (text === note) delete next[at]; else next[at] = text; if (Object.keys(next).length) patch('all-notes', null, {}, { notes: { total, list: next } }, merge); else commit(without('all-notes'), merge); };
-    return [group('발표자 메모', el('p', { class: 'muted', text: titleOf(all[at]) }), el('textarea', { rows: 4, maxlength: 4000, value: mine()[at] ?? note, 'aria-label': `발표자 메모: ${titleOf(all[at])}`, placeholder: '이 장에서 할 말을 적어 두세요. 온바탕으로 발표할 때 발표자 화면에 보여요.', onInput: (e) => write(e.target.value) }))];
+    return [group('발표자 노트', el('p', { class: 'muted', text: titleOf(all[at]) }), el('textarea', { rows: 4, maxlength: 4000, value: mine()[at] ?? note, 'aria-label': `발표자 노트: ${titleOf(all[at])}`, placeholder: '이 장에서 할 말을 적어 두세요. 온바탕으로 발표할 때 발표자 화면에 보여요.', onInput: (e) => write(e.target.value) }))];
   }
 
   /** 숨긴 장은 파일에서 빠지지 않는다. 한 번 알리되, 저장이 어떻게 되었는지 먼저 읽을 수 있게 조금 뒤에 띄운다. */
@@ -124,7 +124,8 @@ export function deckTool(app) {
     },
     keys(e) {
       if (e.key === 'Escape' && (menu || drag?.live)) { shut(true); drop(false); return true; }
-      const s = itemOf(document.activeElement); if (!s || !e.altKey || !/^Arrow(Left|Right)$/.test(e.key) || !linked() || !editing()) return false;
+      const s = itemOf(document.activeElement), by = { ArrowLeft: 'previousElementSibling', ArrowRight: 'nextElementSibling' }[e.key]; if (s && by && !e.altKey && !e.ctrlKey && !e.metaKey) { let at = tile(s.key)[by]; while (at?.querySelector('.cv-hx-chip:disabled')) at = at[by]; const near = at?.querySelector('.cv-hx-chip'); near?.focus(); near?.click(); return true; }
+      if (!s || !e.altKey || !/^Arrow(Left|Right)$/.test(e.key) || !linked() || !editing()) return false;
       nudge(s.key, e.key === 'ArrowLeft' ? -1 : 1); return true;
     },
     /** 숨긴 장을 보다가 눌러 보기로 바꾸면 그다음에 보일 장으로 간다. */

@@ -6,7 +6,7 @@
 import { storageName } from '../store.js';
 
 const STORES = ['files', 'pictures', 'jobs'], BIG = 200000, KEEP = 5, DAYS = 14, DAY = 24 * 60 * 60 * 1000, WAIT = 600;
-const TROUBLE = '이 기기에 임시로 적지 못하고 있어요';
+const TROUBLE = '임시 저장 안 됨';
 
 let dbJob = null, dbName = '';
 function open() {
@@ -106,17 +106,18 @@ export async function openDraft(html, name) {
 
 /**
  * 고치는 화면(room, openHtmlEdit 이 돌려준 것)에서 고칠 때마다 0.6초 모아서 적고, 온바탕에 저장하면 지운다.
- * resumed: 고치던 것을 이어서 연 것이면 참. 돌려주는 함수를 부르면 남은 것을 마저 적고 그만둔다.
+ * 돌려주는 함수를 부르면 남은 것을 마저 적고 그만둔다.
  */
-export function followDraft(draft, room, resumed) {
-  let timer = 0, waiting = false, trouble = false, safe = resumed ? null : room.edits();      // safe: 잃을 것이 없는 목록(처음 연 모습, 저장한 모습)
+export function followDraft(draft, room) {
+  let timer = 0, waiting = false, trouble = false, safe = room.first;      // safe: 잃을 것이 없는 목록(파일을 처음 연 모습, 저장한 모습)
+  room.spare(true);
   async function write(hurry = false) {
     if (!waiting) return; waiting = false; clearTimeout(timer);
     const edits = room.edits();
     try {
       if (!edits.length || edits === safe) await draft.drop(); else await draft.write(edits, hurry);
-      if (trouble) { trouble = false; room.say(''); }
-    } catch (error) { console.warn(error); trouble = true; room.say(TROUBLE); }
+      if (trouble) { trouble = false; room.say(''); room.spare(true); }
+    } catch (error) { console.warn(error); trouble = true; room.say(TROUBLE); room.spare(false); }
   }
   const hidden = () => { if (document.visibilityState === 'hidden') void write(true); };
   room.onChange(() => { waiting = true; clearTimeout(timer); timer = setTimeout(() => void write(), WAIT); if (trouble) room.say(TROUBLE); });

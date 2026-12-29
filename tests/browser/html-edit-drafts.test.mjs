@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {leave, opened, options, pick, retype, save, setup, start, stored} from './html-edit-kit.mjs';
 
-const TROUBLE = '이 기기에 임시로 적지 못하고 있어요', rows = page => page.locator('.cv-hx-drafts li');
+const TROUBLE = '임시 저장 안 됨', rows = page => page.locator('.cv-hx-drafts li');
 /** 임시 저장소에 든 것. 아직 만들지 않았으면 null (여기서 먼저 만들면 칸이 없는 저장소가 된다) */
 const shelf = (page, name = 'html-edit-html-edit') => page.evaluate(async name => {
   if (!(await indexedDB.databases()).some(d => d.name === name)) return null;
@@ -85,8 +85,8 @@ test('저장소가 막히거나 모자라도 고치고 저장할 수 있고, 계
   page.on('dialog', d => void d.accept()); await leave(page);
   const out = await page.evaluate(async () => {
     const {openDraft, followDraft, clearDrafts} = await import('/app/html-edit/drafts.js'), {setStorageName} = await import('/app/store.js'), out = {}; await clearDrafts();
-    let edits = [], change, saved; const said = [], room = {edits: () => edits, onChange: fn => { change = fn; }, onSaved: fn => { saved = fn; }, say: text => said.push(text)}, put = IDBObjectStore.prototype.put, wait = ms => new Promise(r => setTimeout(r, ms));
-    const draft = await openDraft('<p>글</p>', '글.html'), stop = followDraft(draft, room, false), color = async () => (await draft.read())?.edits.map(e => e.css.color).join() ?? null, set = (...list) => { edits = list.map((v, i) => ({id: String(i + 1), css: {color: v}})); change(edits); };
+    let edits = [], change, saved; const said = [], room = {edits: () => edits, onChange: fn => { change = fn; }, onSaved: fn => { saved = fn; }, say: text => said.push(text), spare() {}, first: edits}, put = IDBObjectStore.prototype.put, wait = ms => new Promise(r => setTimeout(r, ms));
+    const draft = await openDraft('<p>글</p>', '글.html'), stop = followDraft(draft, room), color = async () => (await draft.read())?.edits.map(e => e.css.color).join() ?? null, set = (...list) => { edits = list.map((v, i) => ({id: String(i + 1), css: {color: v}})); change(edits); };
     // 창을 숨기면 0.6초를 기다리지 않고 적는다
     Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'}); set('red'); document.dispatchEvent(new Event('visibilitychange')); out.hidden = await color(); delete document.visibilityState;
     // 잇달아 고치면 마지막 것만, 모아서 한 번 적는다

@@ -4,6 +4,7 @@
 // - bar: 위 막대에 놓을 단추들. details(info, many): 고른 것이 있을 때, overview(): 없을 때 오른쪽 칸에 놓을 것들
 // - hear: { 메시지이름: (m) => {} } 틀에서 온 메시지. 발표의 스크립트가 흉내 냈을 수 있으니 받은 값은 다시 거른다.
 // - keys(e): 글쇠를 맡아서 했으면 참. shown(editing): 고치기와 눌러 보기를 바꿀 때
+// - before(): 저장할 HTML 을 만들기 전에 마칠 일(약속). 어기면 저장을 멈추고 그 오류의 글을 보인다.
 // - step(by): 이전이나 다음으로 갈 장의 원래 번호. 정한 차례가 없으면 undefined, 더 갈 곳이 없으면 지금 장의 번호
 // - page(): 위 막대에 적을 쪽 번호. 발표가 알려 준 번호를 그대로 적으면 되면 undefined
 import { el, toast } from '../ui.js';
@@ -34,6 +35,8 @@ const cleanMany = (list, info) => {
   return !info ? [] : all.some((i) => i.id === info.id) ? all : [brief(info)];
 };
 const cleanPalette = (list) => (Array.isArray(list) ? list.filter((c) => c && /^--[\w-]+$/.test(c.name) && hue(c.color)).slice(0, 24) : []);
+/** 글쇠의 글자. 한글로 치는 중에는 Ctrl+Z 가 'ㅋ' 으로 올 수 있어 글쇠의 자리로 본다(틀 안의 letter 와 같다). */
+const letter = (e) => ((e.ctrlKey || e.metaKey) && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key).toLowerCase();
 const cleanDeck = (d) => (d && Number.isInteger(d.index) && Number.isInteger(d.total) && d.total > 0 ? { index: d.index, total: d.total } : null);
 
 /**
@@ -104,7 +107,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     source, filename, save, fonts, foot, tell, newId, commit, put, patch, style, remove, undo, readImage, toast,
     edits: () => edits, info: () => info, many: () => many, deck: () => deck, editing: () => editing, typing, closed: () => closed,
     repaint: () => paint(), focus: () => frame.focus(), onChange: (fn) => { watchers.push(fn); },
-    button, field, number, color, toggle, group,
+    before: () => Promise.all(gather('before')), letter, button, field, number, color, toggle, group,
   };
   const saving = htmlEditSaving(app); Object.assign(app, { run: saving.run, onSaved: saving.onSaved, onDown: saving.onDown, say: saving.say });
   const tools = [lookTool, arrangeTool, deckTool, wordsTool, clipTool, shapeTool, pictureTool].map((t) => t(app));
@@ -211,9 +214,9 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     for (const hear of [hears, saving.hear, ...tools.map((t) => t.hear)]) if (hear && Object.hasOwn(hear, m.type)) hear[m.type](m);
   }
   function keys(e) {
-    if (closed) return; const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), field = e.target.closest?.('input:not([type=color]),textarea,select');
+    if (closed) return; const mod = e.ctrlKey || e.metaKey, key = letter(e), field = e.target.closest?.('input:not([type=color]),textarea,select');
     if (tools.some((t) => t.keys?.(e))) e.preventDefault();
-    else if (mod && key === 's') { e.preventDefault(); void saving.keep(); } else if (mod && !field && (key === 'z' || key === 'y')) { e.preventDefault(); if (key === 'y' || e.shiftKey) redo(); else undo(); } else if (e.key === 'Delete' && !field && info) { e.preventDefault(); remove(); }
+    else if (mod && key === 's') { e.preventDefault(); void saving.keep(); } else if (mod && !field && (key === 'z' || key === 'y')) { e.preventDefault(); if (key === 'y' || e.shiftKey) redo(); else undo(); } else if (e.key === 'Delete' && !field && info && !foot.contains(e.target)) { e.preventDefault(); remove(); }
     e.stopImmediatePropagation();      // 뒤에 있는 온바탕 화면의 글쇠가 함께 눌리지 않게
   }
   addEventListener('message', receive); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload);
@@ -223,5 +226,5 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   const open = (left) => { desk.prepend(frame); waking = setTimeout(() => { if (closed) return; if (left) { frame.remove(); open(left - 1); } else status.textContent = 'HTML을 열지 못했어요. 나갔다가 다시 열어 주세요.'; }, 4000 + html.length / 5000); };
   open(3);
   modes[0].focus({ preventScroll: true });
-  return { close: destroy, edits: () => edits, onChange: app.onChange, onSaved: app.onSaved, say: app.say };
+  return { close: destroy, first: source.edits, edits: () => edits, onChange: app.onChange, onSaved: app.onSaved, say: app.say, spare: saving.spare };
 }

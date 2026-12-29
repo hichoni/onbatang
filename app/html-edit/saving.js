@@ -6,7 +6,7 @@ const FAILED = '저장하지 못했어요';
 /** save(html) 은 저장이 끝나면 참이나 알릴 글을, 저장하지 못했으면 거짓을 돌려주거나 오류를 던진다. save 가 없으면 내려받는 것이 저장이다. */
 export function htmlEditSaving(app) {
   const { source, filename, fonts, save, tell, toast, button, closed, typing, repaint } = app, waiting = new Map(), told = { saved: [], down: [] };
-  let saved = source.edits, busy = false, keeping = false, done = false, failed = null, note = '';
+  let saved = source.edits, busy = false, keeping = false, done = false, failed = null, note = '', spared = false;
   const dirty = () => app.edits() !== saved || typing();
   /** 치던 글을 마저 받는다. 글을 치는 중인데 1.5초 안에 답이 없으면 거짓 */
   const settle = () => new Promise((resolve) => {
@@ -14,6 +14,7 @@ export function htmlEditSaving(app) {
     waiting.set(request, () => end(true)); tell('finish', { request });
   });
   async function result(limit = false) {
+    await app.before();
     if (!await settle()) throw Error('치던 글을 마무리하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
     const at = app.edits(), made = source.build(at, fonts);
     if (limit && new Blob([made]).size > HTML_FILE_MAX_BYTES) throw Error(`고친 HTML이 ${HTML_FILE_MAX_BYTES / 1024 / 1024}MB를 넘어 여기에는 저장할 수 없어요. HTML 내려받기로 저장해 주세요.`);
@@ -50,9 +51,9 @@ export function htmlEditSaving(app) {
   const saveBtn = button(save ? '저장' : 'HTML로 저장', keep, { class: 'btn btn-primary' }), downBtn = button('HTML 내려받기', down);
   const state = el('span', { class: 'cv-hx-state', role: 'status' });
   const words = () => (keeping ? '저장하는 중' : app.edits() === failed ? FAILED : dirty() ? '고치는 중' : done ? '저장했어요' : '');
-  /** 위 막대의 상태 글: 저장한 형편은 파일 이름 밑에, 밖에서 알린 것(say)은 저장 단추 옆에 보인다. */
+  /** 위 막대의 상태 글: 저장한 형편과 그 옆에 밖에서 알린 것(say)을 파일 이름 밑에 보인다. */
   function tellState() {
-    const text = words(), list = [text && el('span', { class: `cv-hx-kept${text === FAILED ? ' bad' : ''}`, text }), note && el('span', { text: note })].filter(Boolean);
+    const text = words(), list = [text && el('span', { class: `cv-hx-kept${text === FAILED ? ' bad' : ''}`, text }), note && el('span', { class: 'cv-hx-note', text: note })].filter(Boolean);
     if (list.map((n) => n.textContent).join('\n') !== [...state.children].map((n) => n.textContent).join('\n')) state.replaceChildren(...list);      // 같은 글을 다시 읽어 주지 않게 한다
   }
   return {
@@ -61,12 +62,14 @@ export function htmlEditSaving(app) {
     paint() { saveBtn.disabled = busy || (!!save && !dirty()); downBtn.disabled = busy; tellState(); },
     /** 저장한 형편 옆에 한마디를 더 보인다. 빈 글이면 뺀다. */
     say(text) { note = text; tellState(); },
+    /** 고치던 것이 이 기기에 임시로 남는지. 나갈 때 묻는 말이 달라진다. */
+    spare(on) { spared = on; },
     /** onSaved 는 온바탕에 저장이 끝날 때마다, onDown 은 파일로 내려받을 때마다 부른다. */
     onSaved: (fn) => { told.saved.push(fn); }, onDown: (fn) => { told.down.push(fn); },
     /** 글을 치는 중에 실행 취소를 눌렀을 때: 친 글을 먼저 받아 두고 되돌린다. 그래야 다시 실행으로 되살릴 수 있다. */
     async cancel() { const before = app.edits(); if (await settle() && app.edits() !== before) app.undo(); },
     /** 나가도 되는지 묻는다. */
-    async leave() { await settle(); return !dirty() || confirm(keeping ? '아직 저장하는 중이에요. 그대로 나갈까요?' : '저장하지 않은 내용이 있어요. 그대로 나갈까요?'); },
+    async leave() { await settle(); return !dirty() || confirm(keeping ? '아직 저장하는 중이에요. 그대로 나갈까요?' : `저장하지 않은 내용이 있어요.${spared ? ' 고치던 것은 이 기기에 남아서 나중에 이어서 할 수 있어요.' : ''} 그대로 나갈까요?`); },
     unload: (e) => { if (dirty()) e.preventDefault(); },
   };
 }

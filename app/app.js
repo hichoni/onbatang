@@ -5449,7 +5449,7 @@ function htmlEditButton(loading) {
         S.list = await listCards();
         return stored;
       }});
-      unfollow = followDraft(draft, room, !!last);
+      unfollow = followDraft(draft, room);
     } catch (error) { console.warn(error); importingHtml = false; toast(error?.message || 'HTML을 열지 못했어요.', 5000); }
     finally { button.disabled = loading; }
   };

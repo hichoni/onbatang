@@ -16,7 +16,7 @@ export function arrangeGroup({ tell, group }, many) {
 
 export function arrangeTool(app) {
   function keys(e) {
-    const at = e.target, mod = e.ctrlKey || e.metaKey, key = mod && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key;
+    const at = e.target, mod = e.ctrlKey || e.metaKey, key = mod ? app.letter(e) : e.key;
     if (!app.editing() || app.typing() || e.altKey || e.isComposing || (at !== document.body && !at.closest?.('.cv-hx')) || app.foot.contains(at) || at.closest?.('input:not([type=color]),textarea,select')) return false;
     if (mod ? e.shiftKey || (key !== 'a' && key !== 'd') : !KEYS.has(key)) return false;
     if (key === 'Enter' && at.closest?.('button,a,summary,input')) return false;
