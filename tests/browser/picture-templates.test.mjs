@@ -177,3 +177,20 @@ test('a deck with large pictures downloads as picture slides', options, async t 
   assert.match(await box.innerText(), /8장을 PPTX로 내려받았어요/);
   assert.deepEqual(errors, []);
 });
+
+test('the design panel fetches only the template pictures in view', options, async t => {
+  const {page, errors} = await setup(t), got = new Set();
+  page.on('request', r => { const m = /\/plates\/([\w-]+)\.webp/.exec(r.url()); if (m) got.add(m[1]); });
+  await start(page, 'studio-duo-cover');
+  await openTool(page, 'layout');
+  await page.locator('.fe-layout[data-layout^="studio-"]').first().waitFor();
+  await page.waitForTimeout(1500);
+  const all = await page.locator('.fe-layout img').evaluateAll(list => new Set(list.map(i => i.src)).size);
+  assert.ok(all > 100, `그림 ${all}장`);
+  assert.ok(got.size < all / 2, `${all}장 가운데 ${got.size}장을 받았다`);
+  // 내려가면 그 자리의 그림이 나온다
+  const far = page.locator('.fe-layout[data-layout="deck-field-cover"]');
+  await far.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => { const list = [...document.querySelectorAll('.fe-layout[data-layout="deck-field-cover"] img')]; return list.length && list.every(i => i.complete && i.naturalWidth); });
+  assert.deepEqual(errors, []);
+});

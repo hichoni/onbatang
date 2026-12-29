@@ -4905,7 +4905,7 @@ export function createEditor({
       const tile = (l) => el('button', {
         class: `fe-layout${armed === l.id ? ' armed' : ''}`, type: 'button', dataset: { layout: l.id }, onClick: () => applyLayout(l.id),
       },
-        el('span', { class: 'fe-layout-view', 'aria-hidden': 'true' }, designView({ bg: l.bg || card.bg, items: layoutItems(l.id) })),
+        el('span', { class: 'fe-layout-view', 'aria-hidden': 'true' }, designView({ bg: l.bg || card.bg, items: layoutItems(l.id) }, { lazy: true })),
         el('small', { text: armed === l.id ? '한 번 더 눌러요' : l.name }));
       // 개요로 여러 장 만들기(프로젝트가 outline 을 줄 때만): 틀 하나하나를 고르기 전에, 발표 차례를 적어 장들을 한꺼번에 만든다.
       const fromOutline = typeof outline?.open === 'function' ? [
