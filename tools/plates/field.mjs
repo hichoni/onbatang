@@ -65,6 +65,9 @@ M mat(float id,vec3 p,vec3 n){ if(id<.5){ vec3 c=srgb(10.,96.,50.); c*=.92+.14*v
  vec3 c=srgb(236.,70.,24.); c*=.92+.12*vn(p.xy*34.); return lit(mk(c,.8),p,n,L,vec3(1.,.93,.8)*1.9,.05); }
 vec3 sky(vec3 rd){ return mix(vec3(.42,.5,.55),vec3(.8,.9,1.),smoothstep(-.4,.8,rd.y+rd.z*.4))*.62; }` };
 
+// 종목 소개의 세로 모양: 같은 밧줄을 멀리서 보아 매듭이 온전히 들어온다. 왼쪽 위와 아래는 글 자리로 비운다
+const ropeTall = { ...rope, w: 1000, h: 1400, cam: [0, 0, 34], focus: 32.6, far: 60, fov: 24, glsl: rope.glsl.replace('p-=vec3(.2,.1,.0); p.xy*=rot(-.46);', 'p-=vec3(0.,.8,.0); p.xy*=rot(-.61);').replace('r.x-=3.1;', 'r.x-=1.5;') };
+
 // 안전 약속: 하늘색 바닥에 놓인 주황 호루라기. 두 색으로 꼰 목줄이 화면 밖으로 이어진다
 const whistle = { post: melt, w: 1600, h: 900, cam: [-.2, 7.6, 15.4], at: [.05, .55, 0], fov: 21.5, apert: .13, focus: 15.6, film: .45, exposure: 1, sat: 1.06, bounces: 6, spp: 420, quality: .82, glsl: `${LIB}
 const vec3 L=vec3(-.4,.8,.62);
@@ -128,4 +131,4 @@ vec4 paint(vec2 p0,vec2 uv){ vec2 P=vec2(uv.x*100.,(1.-uv.y)*56.25); float strip
   vec3 c=mix(srgb(12.,92.,44.),srgb(22.,112.,52.),strip); c*=.62+.34*bl+.26*bl2+.2*bl3; vec2 g=P-vec2(105.,63.); float k=abs(length(g)-26.)-1.5; float chalk=smoothstep(.35,-.35,k+1.1*(vn(P*2.4)-.5)+.8*(bl2-.5)); c=mix(c,srgb(240.,238.,228.)*(.72+.3*bl2+.12*bl3),chalk*.94);
   float sh=max(bunting(P,vec2(112.,8.),2.62,3.,10.,.3),bunting(P,vec2(96.,-22.),2.56,3.,10.,.22)); c=mix(c,c*vec3(.34,.36,.5),sh*.8); c*=mix(1.12,.84,smoothstep(0.,110.,P.x*.5+P.y)); return vec4(c,1.); }` };
 
-export default { 'field-track': track, 'field-curve': curve, 'field-rope': rope, 'field-whistle': whistle, 'field-board': board, 'field-sticks': sticks, 'field-gourd': gourd, 'field-lawn': lawn };
+export default { 'field-track': track, 'field-curve': curve, 'field-rope': rope, 'field-tall-rope': ropeTall, 'field-whistle': whistle, 'field-board': board, 'field-sticks': sticks, 'field-gourd': gourd, 'field-lawn': lawn };

@@ -26,6 +26,7 @@ export const PLATE_SIZES = Object.freeze({
   'field-lawn': [1600, 900],
   'field-rope': [1600, 900],
   'field-sticks': [1100, 1200],
+  'field-tall-rope': [1000, 1400],
   'field-track': [1600, 900],
   'field-whistle': [1600, 900],
   'glass-beads': [1600, 1200],
