@@ -13,8 +13,65 @@ export function installEdits(first) {
   const state = { show: true, edits: [], nodes: new Map(), before: new WeakMap(), hold: null }, inert = document.implementation.createHTMLDocument(''), rate = new WeakMap(), gone = new Map();
   const wait = setTimeout.bind(window), clock = performance.now.bind(performance);     // 고치는 화면이 발표의 시계를 멈춰도 여기 것은 돌아야 한다
   let sheet = null, observer = null, queued = false, resting = 0, page = null;
-  const deck = () => { try { return window.onbatangPresentation?.getState?.() || null; } catch { return null; } };
+
+  // ---------- 장 차례와 메모 ----------
+  // 원본에서 장을 빼거나 옮기지 않는다. 발표의 연결(window.onbatangPresentation)을 감싸 번호와 메모를 바꿔 보이고, 발표가 스스로 넘긴 장은 정한 차례의 장으로 고쳐 보낸다.
+  let real = null, shown = null, linked = false, own = false, seat = null, again = 0, jump = 0;
+  const ours = () => linked && window.onbatangPresentation === shown;
+  /** 감싸기 전의 번호와 메모. 고친 것의 장 번호(scene)는 언제나 원래 번호다. */
+  const deck = () => { try { return (ours() ? real : window.onbatangPresentation)?.getState?.() || null; } catch { return null; } };
   const scene = () => { const n = deck()?.index; return Number.isInteger(n) ? n : null; };
+  const whole = (id) => state.edits.find((e) => e.id === id);
+  /** 넘기는 차례(원래 장 번호들). 정한 것이 없거나, 고치는 동안이거나, 장 수가 달라졌으면 null */
+  function order(total) { const v = state.show && whole('all-play')?.play; if (!v || v.total !== total) return null; const out = v.order.filter((i) => !v.hide.includes(i)); return out.length ? out : null; }
+  const clamp = (l, n) => l[Math.max(0, Math.min(l.length - 1, n))];
+  /** 넘어가는 움직임이 끝날 때까지 go 를 받지 않는 발표가 있다. 닿지 못했으면 조금 뒤에 다시 보낸다. */
+  function goTo(to, left = 8) {
+    own = true; try { real.go(to); } finally { own = false; } seat = to; clearTimeout(again); again = 0;
+    if (left && scene() !== to) again = wait(() => { again = 0; if (seat === to && ours() && state.show) goTo(to, left - 1); }, 250);
+  }
+  function wrap(api) {
+    if (!api || typeof api !== 'object') return api;
+    const put = (value) => ({ value, writable: true, configurable: true });
+    return Object.create(api, {
+      getState: put(() => {
+        const s = api.getState?.(); if (!s || !Number.isInteger(s.index) || !Number.isInteger(s.total)) return s;
+        const memo = whole('all-notes')?.notes, note = memo?.total === s.total ? memo.list : {}, l = order(s.total), full = Array.isArray(s.cues) && s.cues.length === s.total;
+        const cues = full ? s.cues.map((c, i) => (note[i] === undefined ? c : { ...c, notes: note[i] })) : s.cues, out = { ...s, notes: note[s.index] ?? s.notes, cues };
+        return l ? { ...out, index: Math.max(0, l.indexOf(s.index)), total: l.length, cues: full ? l.map((i) => cues[i]) : [] } : out;
+      }),
+      go: put((n) => { const s = api.getState?.(), l = s && order(s.total); if (l) goTo(clamp(l, Math.trunc(Number(n)) || 0)); else api.go(n); }),
+    });
+  }
+  /** 차례나 메모를 고쳤을 때만 발표의 연결을 감싼다. 발표가 나중에 넣어도 받아서 감싼다. */
+  function link() {
+    if (linked || !(whole('all-play') || whole('all-notes'))) return;
+    const put = (api) => { real = api; shown = wrap(api); }; put(window.onbatangPresentation);
+    try { Object.defineProperty(window, 'onbatangPresentation', { configurable: true, enumerable: true, get: () => shown, set: (api) => { put(api); if (document.readyState !== 'loading') routed(); } }); linked = true; } catch { window.onbatangPresentation = shown; linked = !!shown && window.onbatangPresentation === shown; /* var 로 적어 둔 연결은 새 값을 넣기만 할 수 있다 */ }
+  }
+  /** 발표가 자기 글쇠나 단추로 장을 넘긴 뒤: 정한 차례에서 가야 할 장이 다르면 그 장으로 보낸다. */
+  function route() {
+    const s = ours() && state.show ? deck() : null, l = s && order(s.total); if (!l) return;
+    const now = s.index, by = now - seat, at = l.indexOf(seat), last = now === s.total - 1; let to = now;
+    if (again) { if (by) return; clearTimeout(again); again = 0; }      // 보낸 장으로 가는 길에 지나는 장(부드럽게 밀려 가는 발표)은 넘긴 것으로 치지 않는다
+    if (seat === null) to = l[0];
+    else if (by) {
+      if (last && (jump > 0 || by > 1)) to = l.at(-1); else if (!now && (jump < 0 || by < -1)) to = l[0];
+      else if (Math.abs(by) === 1 && at >= 0) to = clamp(l, at + by);
+      else if (!l.includes(now)) to = by > 0 ? l.at(-1) : l[0];
+    }
+    if (to !== now) goTo(to); else seat = now;
+  }
+  const routed = () => { if (!own) queueMicrotask(route); };
+  /** 발표는 자기 끝 장에서 더 넘기지 않는다. 그 장이 정한 차례의 가운데에 있을 때만 글쇠를 대신 받아 이웃한 장으로 보낸다. */
+  function edge(e) {
+    const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, End: Infinity, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Home: -Infinity }[e.key];
+    if (!by || !ours() || !state.show || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.(`input,textarea,select,[contenteditable]:not([contenteditable="false"])${e.key === ' ' ? ',button,summary' : ''}`)) return;
+    const s = deck(), l = s && order(s.total); if (!l) return;
+    if (!Number.isFinite(by)) { jump = by; wait(() => { jump = 0; }); }
+    const at = l.indexOf(s.index), to = clamp(l, at + by); if (at < 0 || to === s.index || s.index !== (by > 0 ? s.total - 1 : 0)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); goTo(to);
+  }
 
   // ---------- 글과 지문 ----------
   const added = (n) => /^n/.test(n.getAttribute?.(ATTR) || '');
@@ -230,10 +287,13 @@ export function installEdits(first) {
     const css = rules(state.edits); if (sheet.textContent !== css) sheet.textContent = css;
   }
   /** 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 것이 모두 떨어진다. 새 문서에 다시 건다. */
-  function renew() { page = document.documentElement; window.addEventListener('onbatang:change', later); window.addEventListener('resize', dress); document.addEventListener('DOMContentLoaded', later); }
+  function renew() {
+    page = document.documentElement; window.addEventListener('onbatang:change', routed); window.addEventListener('onbatang:change', later); window.addEventListener('resize', dress); document.addEventListener('DOMContentLoaded', later);
+    window.addEventListener('keydown', edge, true); document.addEventListener('DOMContentLoaded', routed); routed();
+  }
   function apply(edits) {
     state.edits = [...edits].sort((a, b) => (a.path?.steps.length || 0) - (b.path?.steps.length || 0));
-    dress(); settle();
+    link(); dress(); settle();
   }
   function later() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; settle(); }); }
   function watch() { observer.observe(document, { subtree: true, childList: true, characterData: true }); }
@@ -246,7 +306,7 @@ export function installEdits(first) {
     if (/^g/.test(id)) meta.path = pathOf(node); if (now !== null) meta.scene = now; else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
     return meta;
   }
-  /** 정한 장 차례와 숨기기를 넘길 때도 쓸지. 고치는 동안에는 숨긴 장도 볼 수 있게 끈다. */
-  const show = (on) => { state.show = on; };
+  /** 정한 장 차례와 숨기기를 넘길 때도 쓸지. 고치는 동안에는 숨긴 장도 볼 수 있게 끈다. 켜도 지금 장에 그대로 있는다. */
+  const show = (on) => { state.show = on; if (on) seat = scene(); };
   return { apply, deck, show, pathOf, signature, scene, keep, place, state, say, chunks, locate, bind, describe, scaled, nodeOf: (id) => state.nodes.get(id) || document.querySelector(`[${ATTR}="${id}"]`) };
 }

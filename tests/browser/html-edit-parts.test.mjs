@@ -62,9 +62,9 @@ test('도구의 단추, 칸, 글쇠, 장 넘기기, 무대 아래 칸이 제자�
   const next = page.getByRole('button', {name: '다음 장'}), prev = page.getByRole('button', {name: '이전 장'}), order = v => page.evaluate(v => { window.next = v; app.repaint(); }, v);
   assert.deepEqual([await prev.isDisabled(), await next.isDisabled()], [true, false]); await order({1: 0, [-1]: 1}); assert.deepEqual([await prev.isDisabled(), await next.isDisabled()], [false, true]);
   await prev.click(); await page.waitForTimeout(150); assert.equal(await page.locator('.cv-hx-page').textContent(), '2 / 2'); await order(null); await prev.click(); await page.waitForTimeout(150); assert.equal(await page.locator('.cv-hx-page').textContent(), '1 / 2');
-  // 무대 아래 칸은 비어 있으면 높이가 없고, 무엇을 넣으면 무대만 그만큼 준다
+  // 무대 아래 칸은 비어 있으면 높이가 없고, 무엇을 넣으면 무대만 그만큼 준다(장 목록이 들어 있으므로 비우고 본다)
   for (const size of [{width: 1440, height: 860}, {width: 390, height: 844}]) {
-    await page.setViewportSize(size); await soon(page); const a = await desk(); assert.equal(a[1][3], 0); await page.evaluate(() => { const n = document.createElement('p'); n.style.cssText = 'height:44px;margin:0'; app.foot.append(n); }); await soon(page);
+    await page.evaluate(() => app.foot.replaceChildren()); await page.setViewportSize(size); await soon(page); const a = await desk(); assert.equal(a[1][3], 0); await page.evaluate(() => { const n = document.createElement('p'); n.style.cssText = 'height:44px;margin:0'; app.foot.append(n); }); await soon(page);
     const b = await desk(); assert.deepEqual([b[1][3], b[0][3], b[2]], [44, a[0][3] - 44, a[2]], JSON.stringify([size, a, b])); await page.evaluate(() => app.foot.replaceChildren());
   }
   assert.deepEqual(errors, []);
