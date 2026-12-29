@@ -1,25 +1,46 @@
 // 오른쪽 칸: 고른 것의 글, 글자, 모양을 바꾼다.
 import { el } from '../ui.js';
 import { HTML_TEXT_FONTS, embeddedHtmlFont } from '../html-text-fonts.js';
+import { arrangeGroup } from './tool-arrange.js';
 
 const TAGS = { img: '그림', image: '그림', canvas: '코드가 그린 화면', video: '영상', svg: '벡터 그림', text: '글', tspan: '글', path: '도형', rect: '도형', circle: '도형', ellipse: '도형', line: '선', g: '묶음', button: '단추', a: '링크', table: '표', td: '표 칸', th: '표 칸', section: '구역', ul: '목록', ol: '목록', li: '목록 줄' };
 const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (info.text ? '글' : /^h\d$|^p$/.test(info.tag) ? '글' : '칸'));
 
 export function lookTool(app) {
-  const { source, edits, tell, commit, patch, style, remove, newId, fonts, toast, button, field, number, color, toggle, group } = app;
+  const { source, edits, tell, commit, put, patch, style, remove, newId, fonts, toast, button, field, number, color, toggle, group } = app;
   /** 온바탕 글꼴을 틀에 넣고, 저장할 때 함께 담기게 적어 둔다. */
   async function bring(font) { const css = await embeddedHtmlFont(font.id); if (app.closed()) return; fonts.set(font.family, css); tell('font', { id: font.family, css }); }
+  /** list 에 든 것마다 css(하나의 모양 또는 요소를 받아 모양을 돌려주는 함수)를 입힌다. 실행 취소 한 번이다. */
+  const dress = (list, css, merge = '') => commit(list.reduce((next, i) => put(next, i.id, i.meta, typeof css === 'function' ? css(i) : css), edits()), { merge: merge && `${list.map((i) => i.id)}:${merge}` });
   async function setFont(id) {
-    const font = HTML_TEXT_FONTS.find((f) => f.id === id), target = app.info(); if (!target) return;
-    if (!font) { style({ 'font-family': '' }); return; }
-    try { await bring(font); patch(target.id, target.meta, { 'font-family': `"${font.family}"` }); } catch { toast('글꼴을 불러오지 못했어요. 다시 골라 주세요.'); }
+    const font = HTML_TEXT_FONTS.find((f) => f.id === id), list = app.many().filter((i) => i.text); if (!list.length) return;
+    if (!font) { dress(list, { 'font-family': '' }); return; }
+    try { await bring(font); dress(list, { 'font-family': `"${font.family}"` }); } catch { toast('글꼴을 불러오지 못했어요. 다시 골라 주세요.'); }
   }
   /** 이어서 고치는 목록(draft)에서 고른 글꼴은 원본 파일에 들어 있지 않다. 열릴 때 불러온다. */
   function refill() {
     const inFile = (font) => source.inside.doc.querySelector(`style[data-onba-html-font="${font.family}"]`), used = (font) => edits().some((e) => e.css['font-family']?.includes(`"${font.family}"`));
     for (const font of HTML_TEXT_FONTS) if (!fonts.has(font.family) && used(font) && !inFile(font)) bring(font).catch(() => toast('글꼴을 불러오지 못했어요. 글꼴을 다시 골라 주세요.'));
   }
-  function details(i) {
+  /** 여럿을 골랐을 때: 함께 바꿀 수 있는 것만 보인다. 글자는 글에만, 바탕색은 칸에만(칸이 없으면 글에) 입힌다. */
+  function several(i, many) {
+    const texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && v.tag !== 'canvas'), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
+    return [
+      group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove))),
+      arrangeGroup(app, many),
+      texts.length ? group('글자', texts.length < many.length ? el('p', { class: 'muted', text: `글 ${texts.length}개에만 입혀요.` }) : null,
+        field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name })))),
+        el('div', { class: 'cv-hx-row' }, button('글자 작게', () => tell('arrange', { kind: 'smaller' })), button('글자 크게', () => tell('arrange', { kind: 'bigger' }))),
+        color('글자색', i.text ? i.color : '#1d2433', (v) => dress(texts, (t) => (t.svg ? { fill: v } : { color: v, '-webkit-text-fill-color': v }), 'color'))) : null,
+      group('모양',
+        shapes.length ? color('도형 채우기', i.shape ? i.fill : '', (v) => dress(shapes, { fill: v }, 'shapes'), () => dress(shapes, { fill: 'none' })) : null,
+        boxes.length ? color('바탕색', i.svg ? '' : i.fill, (v) => dress(boxes, { 'background-color': v, 'background-image': 'none' }, 'fill'), () => dress(boxes, { 'background-color': 'transparent', 'background-image': 'none' })) : null,
+        number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' })),
+      edits().some((e) => ids.has(e.id)) ? group('', button('고른 것을 처음대로', () => commit(edits().filter((e) => !ids.has(e.id))))) : null,
+    ].filter(Boolean);
+  }
+  function details(i, many) {
+    if (many.length > 1) return several(i, many);
     const css = edits().find((e) => e.id === i.id)?.css || {}, out = [];
     const font = HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
     out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : '') })),
@@ -37,6 +58,7 @@ export function lookTool(app) {
       el('div', { class: 'cv-hx-two' }, number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' }), number('돌리기', i.rotate, (n) => tell('turn', { to: n }), { min: -180, max: 180, unit: '도' })),
       i.svg ? null : number('둥근 모서리', i.radius, (n) => style({ 'border-radius': `${n}px` }), { max: 500, unit: 'px' }),
       i.svg ? null : el('div', { class: 'cv-hx-row' }, button('맨 앞으로', () => style({ 'z-index': '9999', ...(css.position ? {} : { position: 'relative' }) }), { title: '겹친 것들 위로 올려요' }), button('맨 뒤로', () => style({ 'z-index': '-1', ...(css.position ? {} : { position: 'relative' }) })))));
+    out.push(arrangeGroup(app, many));
     if (edits().some((e) => e.id === i.id)) out.push(group('', button('이 요소를 처음대로', () => commit(edits().filter((e) => e.id !== i.id)))));
     return out;
   }

@@ -1,0 +1,109 @@
+// HTML 고치기에서 여러 개 고르기, 함께 옮기기와 키우기, 정렬, 글쇠(브라우저).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {alone, base, drag, leave, opened, options, save, setup} from './html-edit-kit.mjs';
+
+// 3840x2160 으로 만든 장을 절반으로 줄여 그린 무대. 뒤에는 내용이 든 다른 장이 겹쳐 있다
+const box = (id, x, y, w, h, more = '', inner = '') => `<div id="${id}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;${more}">${inner}</div>`;
+const stage = base(`<div id="stage" style="position:absolute;left:0;top:0;width:3840px;height:2160px;transform:scale(.5);transform-origin:0 0">
+<section style="position:absolute;inset:0;background:#eef">${box('behind', 3000, 1500, 400, 300, 'background:#99c')}</section>
+<section id="page" style="position:absolute;inset:0;background:#fff">${box('a', 400, 300, 300, 200, 'background:#e55')}${box('b', 1000, 500, 500, 240, 'background:#5a5')}${box('c', 2100, 420, 240, 420, 'background:#55e;transform:rotate(25deg)')}
+${box('card', 400, 1100, 900, 600, 'background:#fd8', '<h2 id="name" style="margin:60px">모둠 이름</h2><p id="text" style="margin:60px">모둠 설명</p>')}${box('low', 2000, 1200, 600, 400, 'background:#8df')}${box('high', 2300, 1400, 600, 400, 'background:#f8c')}</section></div>`);
+const soon = page => page.waitForTimeout(90);
+/** 화면(1920x1080)의 점으로 잰 자리 */
+const spots = (doc, ids) => doc.evaluate(ids => ids.map(id => { const r = document.getElementById(id).getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, w: r.width, h: r.height}; }), ids);
+const close = (a, b, by = 1, note = '') => assert.ok(Math.abs(a - b) <= by, `${note} ${a} ${b}`);
+const names = page => page.locator('.cv-hx-picked b').textContent();
+const holding = (page, key, work) => page.keyboard.down(key).then(work).finally(() => page.keyboard.up(key));
+const click = async (page, at, id, fx = 0.5, fy = 0.5) => { const r = await at('#' + id); await page.mouse.click(r.x + r.w * fx, r.y + r.h * fy); await soon(page); };
+const grab = async (page, at, id, by, fx = 0.5, fy = 0.5) => { const r = await at('#' + id); await drag(page, [r.x + r.w * fx, r.y + r.h * fy], by); };
+const undo = async page => { await page.getByRole('button', {name: '실행 취소'}).click(); await soon(page); };
+
+test('Shift로 셋을 골라 끌면 같은 만큼 움직이고 한 번에 되돌아오며, 네모로 감싸고, 안팎을 함께 골라도 두 번 움직이지 않는다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage), all = ['a', 'b', 'c'], first = await spots(doc, all);
+  await click(page, at, 'a'); await holding(page, 'Shift', async () => { await click(page, at, 'b'); await click(page, at, 'c'); }); assert.equal(await names(page), '3개를 골랐어요');
+  await holding(page, 'Alt', () => grab(page, at, 'b', [60, 45])); const then = await spots(doc, all), k = (await at('#a')).k;
+  then.forEach((r, i) => { close(r.l - first[i].l, 60 / k, 2, all[i]); close(r.t - first[i].t, 45 / k, 2, all[i]); close(r.l - first[i].l, then[0].l - first[0].l, 0.1); }); assert.equal(await names(page), '3개를 골랐어요', '끈 뒤에도 고른 채로 있다');
+  await undo(page); (await spots(doc, all)).forEach((r, i) => close(r.l, first[i].l, 0.1)); assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true);
+  // 하나를 빼고, 끌지 않고 누르기만 하면 그것 하나만 남는다
+  await holding(page, 'Shift', () => click(page, at, 'c')); assert.equal(await names(page), '2개를 골랐어요'); await click(page, at, 'a'); assert.equal(await names(page), '칸');
+  // 빈 곳에서 끌면 네모에 닿은 것이 모두 골라진다. 카드와 그 안의 글이 함께 닿으면 카드만 남는다
+  const from = await at('#page'), point = (x, y) => [from.x + x * from.k, from.y + y * from.k]; await page.mouse.move(...point(120, 130)); await page.mouse.down(); await page.mouse.move(...point(520, 620), {steps: 4}); await page.waitForTimeout(60);
+  assert.equal(await doc.evaluate(() => { const ui = document.querySelector('onba-edit-ui').shadowRoot; return ui.querySelectorAll('.marks i').length + (ui.querySelector('.net').hidden ? 100 : 0); }), 3, '놓기 전에도 닿은 것의 테두리가 보인다'); await page.mouse.up(); await soon(page); assert.equal(await names(page), '3개를 골랐어요');
+  const before = await spots(doc, ['a', 'card', 'name', 'c']); await holding(page, 'Shift', () => drag(page, point(150, 900), [-20, -30])); assert.equal(await names(page), '3개를 골랐어요', '닿은 것이 없으면 그대로다');
+  await holding(page, 'Alt', () => grab(page, at, 'card', [80, 0], 0.9, 0.9)); const after = await spots(doc, ['a', 'card', 'name', 'c']); for (const i of [0, 1, 2]) close(after[i].l - before[i].l, 80 / k, 2); close(after[3].l, before[3].l, 0.1);
+  // 안의 글을 먼저 고르고 카드를 더해도 같다
+  await click(page, at, 'name', 0.1); await holding(page, 'Shift', async () => { await click(page, at, 'text', 0.1); await click(page, at, 'card', 0.9, 0.9); }); assert.equal(await names(page), '칸'); assert.deepEqual(errors, []);
+});
+
+test('겹친 것: 고른 것이 끌리고, 누르기만 하면 위의 것이, Ctrl을 누르면 아래 것이 골라진다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage), shape = () => page.locator('input[aria-label="바탕색"]').inputValue(), over = [0.8, 0.8], ids = ['low', 'high', 'page'];
+  await click(page, at, 'low', 0.1, 0.1); assert.equal(await shape(), '#88ddff'); const first = await spots(doc, ids); await grab(page, at, 'low', [-30, 0], ...over); let now = await spots(doc, ids);
+  assert.ok(now[0].l < first[0].l - 20); assert.equal(now[1].l, first[1].l); await click(page, at, 'low', ...over); assert.equal(await shape(), '#ff88cc');
+  await holding(page, 'Control', () => click(page, at, 'low', ...over)); assert.equal(await shape(), '#88ddff'); await holding(page, 'Control', () => click(page, at, 'low', ...over)); assert.equal(await shape(), '#ffffff', '거듭 누르면 더 아래로 간다');
+  // 바탕을 고른 채로 끌어도 바탕은 움직이지 않는다
+  const from = await at('#page'); await drag(page, [from.x + 20, from.y + 20], [40, 40]); now = await spots(doc, ids); assert.equal(now[2].l, first[2].l);
+  // 모두 고르기에는 뒤에 겹친 다른 장의 것이 들지 않는다. 한글로 치는 중에도 된다
+  await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Control+a'); await soon(page); assert.equal(await names(page), '6개를 골랐어요');
+  await page.keyboard.press('Escape'); await soon(page); assert.equal(await page.locator('.cv-hx-picked').count(), 0); await doc.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', {key: 'ㅁ', code: 'KeyA', ctrlKey: true, cancelable: true}))); await soon(page); assert.equal(await names(page), '6개를 골랐어요');
+  await page.keyboard.press('Escape'); await soon(page); await page.getByRole('button', {name: '보이는 것 모두 고르기'}).click(); await soon(page); assert.equal(await names(page), '6개를 골랐어요');
+  await page.keyboard.press('Escape'); await soon(page); assert.equal(await page.locator('.cv-hx-picked').count(), 0, '바깥에 초점이 있어도 Esc로 고른 것을 푼다'); assert.deepEqual(errors, []);
+});
+
+test('줄인 무대와 돌린 요소에서도 맞추기와 간격이 1px 안에서 맞고, 저장해 다시 열어도 자리가 같다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, stage), ids = ['a', 'b', 'c'], press = async name => { await page.getByRole('button', {name, exact: true}).click(); await soon(page); };
+  await click(page, at, 'a'); assert.equal(await page.getByRole('heading', {name: '자리 맞추기'}).count(), 1); await holding(page, 'Shift', () => click(page, at, 'b'));
+  assert.equal(await page.getByRole('button', {name: '가로 간격 같게'}).isDisabled(), true); await holding(page, 'Shift', () => click(page, at, 'c'));
+  const first = await spots(doc, ids); await press('왼쪽 맞춤'); let now = await spots(doc, ids); for (const r of now) close(r.l, first[0].l); now.forEach((r, i) => close(r.t, first[i].t)); await undo(page);
+  await press('아래쪽 맞춤'); now = await spots(doc, ids); for (const r of now) close(r.b, Math.max(...first.map(v => v.b))); await undo(page);
+  await press('세로 중간 맞춤'); await press('가로 간격 같게'); now = await spots(doc, ids); for (const r of now) close(r.y, now[0].y); close(now[1].l - now[0].r, now[2].l - now[1].r); close(now[0].l, first[0].l); close(now[2].r, first[2].r);
+  // 하나만 고르면 장에 맞춘다
+  await click(page, at, 'low', 0.1, 0.1); await press('오른쪽 맞춤'); await press('위쪽 맞춤'); const [low] = await spots(doc, ['low']); close(low.r, 1920); close(low.t, 0);
+  const want = await spots(doc, [...ids, 'low']), html = await save(page), shown = await alone(context, html); (await spots(shown, [...ids, 'low'])).forEach((r, i) => { close(r.l, want[i].l, 0.1); close(r.t, want[i].t, 0.1); });
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); (await spots((await opened(page)).doc, [...ids, 'low'])).forEach((r, i) => { close(r.l, want[i].l, 0.1); close(r.t, want[i].t, 0.1); }); assert.deepEqual(errors, []);
+});
+
+test('바깥 단추에 초점이 있어도 글쇠가 듣고, 적는 칸에서는 듣지 않으며, Tab으로 조각을 옮겨 다니다 바깥으로 나간다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage.replace('<div id="stage"', '<button style="position:absolute;left:0;top:0;width:0;height:0;padding:0;border:0">발표의 단추</button><div id="stage"')), left = async id => (await spots(doc, [id]))[0].l, focus = () => page.evaluate(() => document.activeElement.className + '|' + document.activeElement.textContent.slice(0, 20));
+  await click(page, at, 'a'); const from = await left('a'), save = page.getByRole('button', {name: 'HTML 내려받기'}); await save.focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('ArrowRight'); await soon(page);
+  close(await left('a'), from + 12, 0.1); assert.match(await focus(), /HTML 내려받기/, '초점은 그대로다'); await undo(page); close(await left('a'), from, 0.1, '잇달아 누른 것은 한 번에 되돌아온다');
+  const size = page.locator('input[aria-label="진하기"]'); await size.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Backspace'); await soon(page); close(await left('a'), from, 0.1); assert.equal(await doc.locator('#a').isVisible(), true);
+  // 치는 중에는 바깥 단추에서 누른 글쇠가 요소를 지우지 않는다
+  await click(page, at, 'name', 0.1); await save.focus(); await page.locator('.cv-hx-panel').evaluate(n => { n.tabIndex = -1; n.focus(); }); await page.keyboard.press('Enter'); await soon(page); assert.equal(await doc.locator('#name').getAttribute('contenteditable'), 'true'); await page.keyboard.type('새 이름'); await save.focus(); await page.keyboard.press('Backspace'); await soon(page); assert.equal(await doc.locator('#name').isVisible(), true);
+  await click(page, at, 'b'); await save.focus(); await page.keyboard.press('Backspace'); await soon(page); assert.equal(await doc.locator('#b').isVisible(), false); await undo(page);
+  // 틀 안: 문서 차례로 옮겨 가고, 끝에서는 다음 바깥 칸으로, 처음에서는 앞 단추로 나간다
+  await click(page, at, 'card', 0.9, 0.9); const word = () => page.locator('.cv-hx-picked').innerText(); await page.keyboard.press('Tab'); await soon(page); assert.match(await word(), /새 이름/); await page.keyboard.press('Tab'); await soon(page); assert.match(await word(), /모둠 설명/);
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await soon(page); assert.equal(await page.evaluate(() => document.activeElement.localName), 'iframe'); await page.keyboard.press('Tab'); await soon(page); assert.equal(await page.evaluate(() => !!document.activeElement.closest('.cv-hx-panel,.cv-hx-foot')), true, await focus());
+  await click(page, at, 'a'); await page.keyboard.press('Shift+Tab'); await soon(page); assert.equal(await page.evaluate(() => !!document.activeElement.closest('.cv-hx-bar')), true, await focus()); assert.equal(await doc.evaluate(() => document.body.inert), false); assert.deepEqual(errors, []);
+});
+
+test('여럿을 함께 꾸미고, 모서리로 키우고, 복제하고, 지우는 것이 저마다 실행 취소 한 번이다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, stage), style = (id, name) => doc.locator('#' + id).evaluate((n, name) => getComputedStyle(n)[name], name), list = () => page.locator('.cv-hx-list li').count();
+  await click(page, at, 'name', 0.1); await holding(page, 'Shift', async () => { await click(page, at, 'text', 0.1); await click(page, at, 'a'); await click(page, at, 'b'); }); assert.equal(await names(page), '4개를 골랐어요');
+  await page.locator('input[aria-label="바탕색"]').fill('#123456'); await soon(page); assert.deepEqual([await style('a', 'backgroundColor'), await style('b', 'backgroundColor'), await style('name', 'backgroundColor')], ['rgb(18, 52, 86)', 'rgb(18, 52, 86)', 'rgba(0, 0, 0, 0)']);
+  await page.locator('input[aria-label="글자색"]').fill('#aa0000'); await soon(page); assert.deepEqual([await style('name', 'color'), await style('text', 'color'), await style('a', 'color')], ['rgb(170, 0, 0)', 'rgb(170, 0, 0)', 'rgb(0, 0, 0)']);
+  const big = parseFloat(await style('name', 'fontSize')), small = parseFloat(await style('text', 'fontSize')); await page.getByRole('button', {name: '글자 크게'}).click(); await soon(page); close(parseFloat(await style('name', 'fontSize')), big * 1.1, 0.1); close(parseFloat(await style('text', 'fontSize')), small * 1.1, 0.1);
+  await page.locator('select[aria-label="글꼴"]').selectOption({label: '주아'}); await page.waitForTimeout(500); assert.match(await style('text', 'fontFamily'), /jua/i);
+  for (let i = 0; i < 4; i++) await undo(page); assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true); assert.equal(await style('a', 'backgroundColor'), 'rgb(238, 85, 85)');
+  // 돌린 것이 섞여 있어도 맞은편 모서리는 그 자리에 있고 모두 같은 비율로 커진다
+  await page.locator('.cv-hx-frame').focus(); await click(page, at, 'a'); await holding(page, 'Shift', async () => { await click(page, at, 'b'); await click(page, at, 'c'); }); const ids = ['a', 'b', 'c'], first = await spots(doc, ids), k = (await at('#a')).k, frame = await page.locator('.cv-hx-frame').boundingBox();
+  const right = Math.max(...first.map(r => r.r)), bottom = Math.max(...first.map(r => r.b)), top = Math.min(...first.map(r => r.t)), left = first[0].l; await drag(page, [frame.x + right * k, frame.y + bottom * k], [(right - left) * 0.3 * k, (bottom - top) * 0.3 * k]); const now = await spots(doc, ids);
+  now.forEach((r, i) => { close(r.w / first[i].w, 1.3, 0.02); close(r.x - left, (first[i].x - left) * 1.3, 2); close(r.y - top, (first[i].y - top) * 1.3, 2); }); await undo(page); (await spots(doc, ids)).forEach((r, i) => close(r.w, first[i].w, 0.1));
+  // 복제한 것들이 새로 골라져 바로 끌 수 있다
+  await page.keyboard.press('Control+d'); await page.waitForTimeout(200); assert.equal(await names(page), '3개를 골랐어요'); const copies = doc.locator('#page > [data-oe^="n"]'); assert.equal(await copies.count(), 3); const twin = await copies.first().evaluate(n => n.getBoundingClientRect().left); assert.ok(twin > left + 10 && twin < left + 60);
+  await page.keyboard.press('Shift+ArrowDown'); await soon(page); close(await copies.nth(1).evaluate(n => n.getBoundingClientRect().top) - (await spots(doc, ['b']))[0].t, 24 / k + 10, 1.5); await undo(page); await undo(page); assert.equal(await copies.count(), 0); assert.equal(await page.locator('.cv-hx-picked').count(), 0);
+  await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Control+a'); await soon(page); await page.keyboard.press('Delete'); await soon(page); assert.equal(await list(), 6); assert.equal(await doc.locator('#card').isVisible(), false); await undo(page); assert.equal(await list(), 0); assert.equal(await doc.locator('#card').isVisible(), true); assert.deepEqual(errors, []);
+});
+
+test('발표가 다시 그려도 고른 것들이 남고, 4:3 무대는 바탕으로 보며, 복제는 100개까지만 한다', options, async t => {
+  const narrow = base(`<style>.dot{position:absolute;width:20px;height:20px;background:#39c}</style><div id="room" style="position:absolute;left:240px;top:0;width:1440px;height:1080px;background:#ffe"></div><script>const draw=()=>{document.getElementById('room').innerHTML='<h1 style="position:absolute;left:300px;top:200px">첫 글</h1><p style="position:absolute;left:300px;top:500px">둘째 글</p>'+Array.from({length:110},(_,i)=>'<i class="dot" style="left:'+(40+i%22*60)+'px;top:'+(800+Math.floor(i/22)*40)+'px"></i>').join('')};draw()</script>`);
+  const {page, doc, at, errors} = await setup(t, narrow), lefts = () => doc.evaluate(() => ['h1', 'p', '.dot'].map(s => document.querySelector(s).getBoundingClientRect().left)), press = async (s, more) => { const r = await at(s); await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2, more); await soon(page); };
+  await press('h1'); await holding(page, 'Shift', () => press('p')); await doc.evaluate(() => draw()); await soon(page); assert.equal(await names(page), '2개를 골랐어요'); const first = await lefts();
+  await page.keyboard.press('Shift+ArrowRight'); await soon(page); assert.deepEqual(await lefts(), [first[0] + 10, first[1] + 10, first[2]]); await doc.evaluate(() => draw()); await soon(page); assert.deepEqual(await lefts(), [first[0] + 10, first[1] + 10, first[2]]);
+  await press('h1'); await page.getByRole('button', {name: '왼쪽 맞춤', exact: true}).click(); await soon(page); close((await lefts())[0], 240); await undo(page); await undo(page); assert.deepEqual(await lefts(), first);
+  // 무대의 빈 곳을 끌면 무대가 아니라 네모에 닿은 것들이 골라진다
+  const r = await at('#room'), before = r.x; await drag(page, [r.x + 8, r.y + 700 * r.k], [r.w - 16, 370 * r.k]); assert.equal(await names(page), '110개를 골랐어요'); assert.equal((await at('#room')).x, before);
+  await page.keyboard.press('Control+d'); await soon(page); assert.match(await page.locator('#toast').textContent(), /100개까지/); assert.equal(await doc.locator('[data-oe^="n"]').count(), 0);
+  // 많이 골라도 끄는 동안 화면이 멈추지 않는다
+  const spot = await at('.dot'); await page.mouse.move(spot.x + 5, spot.y + 5); await page.mouse.down(); const from = Date.now(); for (let i = 1; i <= 20; i++) await page.mouse.move(spot.x + 5 + i * 3, spot.y + 5); await page.mouse.up(); await soon(page); assert.ok(Date.now() - from < 6000, `${Date.now() - from}ms`); assert.ok((await lefts())[2] > first[2] + 40); await undo(page); assert.deepEqual(await lefts(), first); assert.deepEqual(errors, []);
+});

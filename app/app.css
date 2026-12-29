@@ -2078,6 +2078,8 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 @media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-kept{position:absolute;left:86px;top:31px}.cv-hx-bar:has(.cv-hx-kept) .cv-hx-name{translate:0 -8px}}
 @media(min-width:900px) and (max-width:1399px){.cv-hx-name{max-width:112px}}      /* 이름이 길어도 저장 단추가 다음 줄로 밀리지 않게 */
 /* hx-arrange */
+.cv-hx-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cv-hx-tiles.two{grid-template-columns:1fr 1fr}
+.cv-hx-tiles .btn{display:grid;justify-items:center;gap:3px;padding:7px 4px;font-size:.84rem;line-height:1.2}.cv-hx-tiles .fe-ic{width:20px;height:20px}
 /* hx-deck */
 .cv-hx-deck{position:relative;display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;background:var(--card);border-top:1px solid var(--line)}
 .cv-hx-deck.folded{height:26px}.cv-hx-deck.folded .cv-hx-chips{display:none}
