@@ -280,8 +280,11 @@ export function installEdits(first) {
     for (const [id, node] of state.nodes) if (!state.edits.some((e) => e.id === id)) { if (/^n[^-]+$/.test(id)) node.remove(); else content(node, {}); state.nodes.delete(id); }
   }
   const scaled = (value, fit) => (/^(w|h|wh)$/.test(fit || '') && !value.includes('url(') ? value.replace(/-?\d*\.?\d+px\b/g, (n) => `calc(${n}*var(--oe-${fit}))`) : value);
-  /** 길게 내려가는 쪽에 넣은 것(left 와 right 가 모두 0)은 옮기거나 넓혔어도 좁은 화면에서 너비 안에 머물게 한다. */
-  const within = (e, k, v) => (!e.add || e.css.left !== '0px' || e.css.right !== '0px' ? v : k === 'max-width' ? '100%' : k === 'translate' ? v.replace(/^-?[\d.]+px/, (x) => `clamp(min(0px,50% - 50vw + 12px),${x},max(0px,50vw - 50% - 12px))`) : v);
+  /** 길게 내려가는 쪽에 넣은 것(left 와 right 가 모두 0)은 옮기거나 넓히거나 배율(scale)로 키웠어도 좁은 화면에서 너비 안에 머물게 한다. */
+  function within(e, k, v) {
+    if (!e.add || e.css.left !== '0px' || e.css.right !== '0px') return v; const big = Math.max(1, parseFloat(e.css.scale) || 1), half = `${50 * big}%`;
+    return k === 'max-width' ? `calc(100%/${big})` : k === 'translate' ? v.replace(/^-?[\d.]+px/, (x) => `clamp(min(0px,${half} - 50vw + 12px),${x},max(0px,50vw - ${half} - 12px))`) : v;
+  }
   function rules(edits) {
     const w = innerWidth / 1920, h = innerHeight / 1080, sizes = edits.some((e) => e.fit) ? `:root{--oe-w:${w};--oe-h:${h};--oe-wh:${Math.min(w, h)}}\n` : '';
     return `${sizes}[${OFF}]{display:none!important}\n` + edits.filter((e) => !/^all-/.test(e.id)).map((e) => {

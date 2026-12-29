@@ -157,5 +157,6 @@ test('길게 내려가는 쪽에 넣은 글과 그림은 옮기고 넓혀도 좁
   r = await at(NEW); await drag(page, [r.x + r.w, r.y + r.h / 2], [200 * r.k, 0]); assert.ok((await box(doc))[0][2] > first[2] + 150); await check('넓힌 뒤');
   await retype(page, at, NEW, '3월 14일 금요일에는 체험 학습을 가요. 도시락과 물, 편한 신발을 챙겨 주세요.'); await check('길게 적은 뒤');
   await page.keyboard.press('Escape'); await page.locator('.cv-hx-bar input[type=file]').first().setInputFiles({name: '우리 반.png', mimeType: 'image/png', buffer: await png(page, '#3aa0a8')}); await doc.locator('img' + NEW).waitFor(); await soon(page, 200);
-  r = await at('img' + NEW); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [300 * r.k, 30]); await check('그림을 넣고 오른쪽으로 옮긴 뒤'); assert.deepEqual(errors, []);
+  r = await at('img' + NEW); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [300 * r.k, 30]); await check('그림을 넣고 오른쪽으로 옮긴 뒤');
+  await page.getByLabel('크기', {exact: true}).fill('160'); await page.keyboard.press('Enter'); await soon(page); await check('그림을 크기 칸으로 키운 뒤'); assert.deepEqual(errors, []);
 });
