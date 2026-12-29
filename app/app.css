@@ -2098,6 +2098,12 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-menu .btn{justify-content:flex-start;min-height:36px;padding:6px 14px;border:0;font-size:.9rem;white-space:nowrap}
 .cv-hx-go{min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;display:grid}.cv-hx-go:hover{color:var(--primary);text-decoration:underline}
 /* hx-words */
+.cv-hx-words input[type=text]{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:.95rem}
+.cv-hx-places{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr)}.cv-hx-places:empty{display:none}
+.cv-hx-places li{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start;border-top:1px solid var(--line)}.cv-hx-places li.muted{display:block;padding:8px 0;font-size:.86rem}
+.cv-hx-places input{width:18px;height:18px;margin:10px 0 0;accent-color:var(--primary)}
+.cv-hx-places button{padding:8px 6px;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:.88rem;line-height:1.45;text-align:left;overflow-wrap:anywhere;cursor:pointer}.cv-hx-places button:hover{background:var(--soft)}
+.cv-hx-places mark{padding:0 1px;border-radius:3px;background:#ffe58a;color:inherit}.cv-hx-places small{color:var(--muted);white-space:nowrap}
 /* hx-drafts */
 /* hx-clip */
 /* hx-shape */
