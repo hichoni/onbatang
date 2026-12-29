@@ -51,11 +51,11 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
   };
   const chosen = () => !!(state.colors || state.map.size || state.titleFont || state.bodyFont || (state.logoOn && state.logo) || state.drop);
   // 고른 것을 차례로 입힌다: 색과 글꼴 → 글 크기 맞추기 → 로고. 글 크기는 로고가 끼기 전에 맞춰야 앞뒤 조각의 차례가 같다.
-  let missed = 0, last = null;
+  let missed = 0, moved = 0, last = null;
   async function make(list) {
     const next = await dress(list);
-    missed = 0;
-    if (state.logoOn && state.logo) { const made = placeLogo(next, state.logo, { ...state.place, aspect }); missed = made.skipped; return made.slides; }
+    missed = moved = 0;
+    if (state.logoOn && state.logo) { const made = placeLogo(next, state.logo, { ...state.place, aspect }); missed = made.skipped; moved = made.moved; return made.slides; }
     return state.drop ? removeLogo(next).slides : next;
   }
   // 색과 글꼴을 입힌 것은 기억해 둔다: 로고만 옮길 때 글을 다시 재지 않는다
@@ -126,7 +126,7 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
       draw();
       if (colors) paintUsed();
       const n = shown.reduce((k, s, i) => k + (s === base[i] ? 0 : 1), 0);
-      status.textContent = !chosen() ? '색, 글꼴, 로고를 골라 보세요. 고르는 대로 여기에 보여요.' : `${n ? `${base.length}장 가운데 ${n}장이 바뀌어요.` : '바뀌는 곳이 없어요.'}${missed ? ` ${missed}장은 자리가 없거나 웹사이트나 활동 장이라 로고를 넣지 않아요.` : ''}`;
+      status.textContent = !chosen() ? '색, 글꼴, 로고를 골라 보세요. 고르는 대로 여기에 보여요.' : `${n ? `${base.length}장 가운데 ${n}장이 바뀌어요.` : '바뀌는 곳이 없어요.'}${missed ? ` ${missed}장은 자리가 없거나 웹사이트나 활동 장이라 로고를 넣지 않아요.` : ''}${moved ? ` ${moved}장은 글을 피해 로고를 다른 구석에 놓아요.` : ''}`;
       old.disabled = !n;
     } catch (error) { console.warn(error); if (mine === turn) status.textContent = '미리 보기를 만들지 못했어요. 다시 골라 주세요.'; }
   }

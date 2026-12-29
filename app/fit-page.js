@@ -9,3 +9,5 @@ export function fitted(items, own, aspect) {
 const WIDEST = 2.2, TALLEST = 0.5;
 /** 화면과 종이 모양까지만 자리를 다시 잡는 틀을, 현수막처럼 아주 길쭉한 장에서도 쓸 수 있게 감싼다. */
 export const fitExtreme = (draw) => (aspect) => (aspect > WIDEST ? fitted(draw(16 / 9), 16 / 9, aspect) : aspect < TALLEST ? fitted(draw(9 / 16), 9 / 16, aspect) : draw(aspect));
+/** 이 모양의 장에 틀이 제 자리를 따로 가지고 있는지(현수막처럼 길쭉하면 가까운 모양을 통째로 줄여 쓴다). */
+export const plansFor = (aspect) => aspect >= TALLEST && aspect <= WIDEST;

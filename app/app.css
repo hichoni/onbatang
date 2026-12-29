@@ -709,8 +709,12 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 .btn.cv-film-save { text-decoration: none; }
 .btn.cv-film-quit.armed { background: var(--bad); color: #fff; }
 
-/* 모양을 바꿀 때 묻는 창: 두 가지 결과를 작은 그림으로 보여 준다 */
+/* 모양을 바꿀 때 묻는 창: 바꾼 결과를 작은 그림으로 보여 준다. 틀에서 온 장이 있으면 셋이고 첫째를 권한다 */
 .cv-fits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cv-fits.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cv-fits.three .cv-fit:first-child { border-color: var(--primary); }
+.cv-fits[aria-busy] { opacity: .55; }
+.cv-fits[aria-busy] .cv-fit { cursor: progress; }
 .cv-fit {
   display: grid; gap: 6px; align-content: start; justify-items: center; padding: 10px; border: 2px solid var(--cv-line); border-radius: var(--cv-r-l); background: #fff;
   font: inherit; color: var(--text); text-align: center; cursor: pointer;
@@ -722,6 +726,13 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 .cv-fit b { font-size: 1.05rem; }
 .cv-fit small { color: var(--muted); line-height: 1.4; }
 .cv-fit-foot { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 640px) {
+  /* 셋을 옆으로 놓으면 그림과 글이 너무 좁다: 그림을 왼쪽에 두고 위아래로 놓는다 */
+  .cv-fits.three { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cv-fits.three .cv-fit { grid-template: auto 1fr / 116px minmax(0, 1fr); column-gap: 12px; align-items: end; justify-items: start; text-align: left; }
+  .cv-fits.three .cv-fit-view { grid-row: 1 / 3; }
+  .cv-fits.three .cv-fit small { align-self: start; }
+}
 
 /* ================= 움직임 =================
    화면이 바뀔 때 뚝 끊기지 않게 한다. 짧고(0.15~0.36초) 작게 움직이고, 움직임을 줄이도록 설정한 기기에서는 움직이지 않는다.
