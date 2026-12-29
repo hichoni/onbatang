@@ -152,6 +152,18 @@ test('글을 먼저 넣고 장의 글을 고치거나 낱말을 바꾸어도 넣
   await change(page, '글', '말'); await same(['우리 말 모음', ['새 말을 적어 주세요']], '낱말 바꾸기'); assert.deepEqual(errors, []);
 });
 
+test('장의 글을 치다가 커서가 넣은 글로 넘어가도 친 글은 장의 글에 남고, 넣은 글을 누르면 그 글로 옮겨 간다', options, async t => {
+  const {page, context, doc, at, errors} = await setup(t, plain); await soon(page, 300); await button(page, '글 넣기').click(); await soon(page, 200); await page.keyboard.press('Escape'); await soon(page); await page.keyboard.press('Escape'); await soon(page);
+  const same = async (want, name) => assert.deepEqual((await seenIn(doc)).slice(0, 2), want, name);
+  await slideText(page, at, '+End', ' 끝'); await same(['안녕하세요 직접 적은 글 끝', [NEW]], 'End');
+  await slideText(page, at, '+Control+End', '!'); await same(['안녕하세요 직접 적은 글 끝!', [NEW]], 'Ctrl+End');
+  await slideText(page, at, '+Home', '+ArrowDown', '?'); await same(['안녕하세요 직접 적은 글 끝!?', [NEW]], '아래 화살표');
+  await slideText(page, at, '+Control+a', '+Backspace', '새로 적음'); await same(['새로 적음', [NEW]], '모두 지우고 적기');
+  // 치는 중에 넣은 글을 누르면 치던 글을 마치고 넣은 글을 고른다
+  const r = await at('#s'); await page.mouse.dblclick(r.x + 200 * r.k, r.y + 110 * r.k); await soon(page, 60); await page.keyboard.press('End'); await page.keyboard.type('!'); await retype(page, at, '#s [data-oe^="n"]', '넣은 글도 고침'); await same(['새로 적음!', ['넣은 글도 고침']], '넣은 글을 눌러 고치기');
+  const one = await alone(context, await save(page)); assert.deepEqual((await seenIn(one.mainFrame())).slice(0, 2), ['새로 적음!', ['넣은 글도 고침']], '저장본'); assert.deepEqual(errors, []);
+});
+
 test('좁은 화면에서도 저장은 첫 줄 오른쪽 끝에 있고, 움직임을 이어서 돌리는 단추는 이름으로 알 수 있다', options, async t => {
   const {page, errors} = await setup(t, six, {width: 1024, height: 768}); await soon(page, 400); page.on('dialog', d => void d.accept()); assert.equal(await button(page, '움직임 이어서').count(), 1);
   const look = async (size, what) => {

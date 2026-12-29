@@ -345,10 +345,21 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (!hasText(node) || isSvg(node)) { post('need-text'); return; }
     if (typing?.node === node) { node.focus({ preventScroll: true }); return; }
     select(node); idOf(node); freeze(true);
-    typing = { node, before: node.innerHTML, words: node.innerText, back: snapshot(node), split: split(node), mode: node.getAttribute('contenteditable'), seat: seats(node) }; player.state.hold = node;
+    typing = { node, put: aparts(node), before: node.innerHTML, words: node.innerText, back: snapshot(node), split: split(node), mode: node.getAttribute('contenteditable'), seat: seats(node) }; player.state.hold = node;
     node.setAttribute('contenteditable', 'true'); node.focus({ preventScroll: true });
-    const r = document.createRange(); r.selectNodeContents(node); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    const r = document.createRange(); r.selectNodeContents(node); if (typing.put.length) { const end = tail(); r.setEnd(end.startContainer, end.startOffset); } const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     ui.querySelector('.box').classList.add('typing'); post('typing', { on: true });
+  }
+  /** 치는 칸에서 따로 넣은 것을 뺀 제 글의 끝. 넣은 것의 바로 앞자리는 브라우저가 넣은 것의 첫머리로 볼 때가 있어, 마지막 글이나 줄바꿈을 찾아 잡는다. */
+  function tail() {
+    const walker = document.createTreeWalker(typing.node, 5, (n) => (typing.put.includes(n) ? 2 : (n.localName === 'br' || (n.nodeType === 3 && n.data.trim())) && (n.nodeType === 3 ? n.parentElement : n).getClientRects().length ? 1 : 3)), r = document.createRange(); r.setStart(typing.node, 0);
+    while (walker.nextNode()) { const n = walker.currentNode; if (n.nodeType === 3) r.setStart(n, n.length); else r.setStartBefore(n); }
+    r.collapse(true); return r;
+  }
+  /** 따로 넣은 것 안으로 들어간 커서를 제 글의 끝으로 데려온다. 거기에 친 글은 이 칸의 글로 치지 않아 사라진다. */
+  function recall() {
+    const s = getSelection(); if (!typing || !s.isCollapsed || !typing.put.some((n) => n.contains(s.anchorNode))) return;
+    const r = tail(); s.removeAllRanges(); s.addRange(r);
   }
   /** 이미 글을 고친 바깥 칸이나 새로 넣은 칸 안의 글은 그 칸의 글로 함께 적는다. 둘이 서로 덮지 않게 한다. */
   function owner(node) { for (let n = node; !apart(n) && (n = n.parentElement) && n !== document.body;) { const id = n.getAttribute(ATTR), e = id && editOf(id); if (e && (e.html !== undefined)) return n; } return null; }
@@ -508,7 +519,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
 
   // ---------- 누르기 · 글쇠: 발표의 스크립트보다 먼저 받는다 ----------
-  const inside = (e) => typing && typing.node.contains(e.target);
+  const inside = (e) => typing && typing.node.contains(e.target) && !typing.put.some((n) => n.contains(e.target));
   const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   const ours = (e) => e.composedPath()[0]?.dataset?.h && e.target === host;
   function listen() {
@@ -549,7 +560,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     const mod = e.ctrlKey || e.metaKey, key = letter(e);
     if (!editing) return;
     if (!typing && made.some((p) => p.key?.(e, mod, key))) { stop(e); return; }
-    if (typing) { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); finish(); } else if (mod && key === 's') { e.preventDefault(); finish(); post('save'); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
+    if (typing) { e.stopImmediatePropagation(); recall(); if (e.key === 'Escape') { e.preventDefault(); finish(); } else if (mod && key === 's') { e.preventDefault(); finish(); post('save'); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
     if (mod && 'zys'.includes(key)) { stop(e); post('key', { key: key === 'z' && e.shiftKey ? 'y' : key }); return; }
     if (e.key === 'Tab' && !mod && !e.altKey) {
       if (tab(e.shiftKey)) { stop(e); return; }
@@ -565,6 +576,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (!editing || e.__oe) return; e.stopImmediatePropagation();
     if (name === 'paste' && typing) { e.preventDefault(); (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').split('\n').forEach((text, i) => { if (i) document.execCommand('insertLineBreak'); if (text) document.execCommand('insertText', false, text); }); }
   }, true);
+  addEventListener('selectionchange', recall, true);
   addEventListener('blur', () => { if (drag) endDrag(); });
   addEventListener('onbatang:change', tellDeck); addEventListener('message', heard); addEventListener('load', () => { tellDeck(); announce('palette'); });
   made = parts.map((p) => p(kit));
