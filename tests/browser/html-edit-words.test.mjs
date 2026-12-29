@@ -37,10 +37,10 @@ test('셈: 예시 셋의 낱말이 찾은 수만큼 바뀌고, 다시 열어 되
   const {key} = r;
   assert.deepEqual(r.ids, [[key.a, 2, '우리 새솔 새솔'], [key.wrap, 1, '새솔 옆의 새솔'], ['nq1', 1, '새솔 소식'], [key.q, 1, '새솔 <학교>'], [key.lines, 2, '새솔 하나 둘 새솔 셋'], [key.row, 1, '새솔'], ['nq2', 1, '새솔 둘'], ['g1', 1, '새솔 셋']]);
   assert.deepEqual([r.count, r.broken, r.code, r.inner, r.notes, r.long], [10, 3, 1, false, '새솔', 0], '못 바꾸는 것: 줄바꿈으로 나뉜 것, 꾸민 글자로 나뉜 것, 꾸민 글자가 섞인 벡터 글');
-  assert.deepEqual(r.a, {id: key.a, sig: 'h2|새솔새솔', css: {color: 'blue'}, html: `우리 A&amp;B &lt;i&gt; <b data-oe="${key.b}">A&amp;B &lt;i&gt;</b>`});
+  assert.deepEqual(r.a, {id: key.a, sig: 'h2|새솔새솔', css: {color: 'blue'}, html: `우리 A&amp;B &lt;i&gt; <b id="b" data-oe="${key.b}">A&amp;B &lt;i&gt;</b>`});
   assert.deepEqual([r.n, r.n2, r.g, r.text, r.tags], ['A&amp;B &lt;i&gt; 소식', 'A&amp;B &lt;i&gt; 둘', 'A&amp;B &lt;i&gt; 셋', ['우리 A&B <i> A&B <i>', 'A&B <i> <학교>', '새솔 옆의 A&B <i>'], 0]);
   assert.deepEqual(r.lines, {id: key.lines, sig: 'text|첫줄둘째줄', css: {}, svg: true, text: 'A&B <i> 하나\n둘\nA&B <i> 셋'}); assert.deepEqual(r.row, {id: key.row, sig: 'tspan|새솔', css: {}, svg: true, text: 'A&B <i>'});
-  assert.deepEqual(r.again, [10, `우리 끝 <b data-oe="${key.b}">끝</b>`, '끝 둘']); assert.deepEqual(r.one, [1, '하나 소식', '새솔 둘', 7]); assert.deepEqual(r.back, ['새솔 <b id="b">새솔</b>', '새솔 <학교>', 2]); assert.deepEqual(r.none, {places: [], broken: 0, code: 0});
+  assert.deepEqual(r.again, [10, `우리 끝 <b id="b" data-oe="${key.b}">끝</b>`, '끝 둘']); assert.deepEqual(r.one, [1, '하나 소식', '새솔 둘', 7]); assert.deepEqual(r.back, ['새솔 <b id="b">새솔</b>', '새솔 <학교>', 2]); assert.deepEqual(r.none, {places: [], broken: 0, code: 0});
   assert.deepEqual(errors, []);
 });
 
