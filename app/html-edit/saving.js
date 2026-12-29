@@ -21,7 +21,7 @@ export function htmlEditSaving(app) {
     return { made, at };
   }
   /** 우리가 적은 안내만 그대로 보인다. 브라우저의 영어 오류 글은 보이지 않는다. */
-  const reason = (error) => (error?.name === 'QuotaExceededError' ? '이 기기에 자리가 모자라요. HTML로 내려받아 두세요.' : /[가-힣]/.test(error?.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
+  const reason = (error) => (error?.name === 'QuotaExceededError' ? '이 기기에 자리가 모자라요. HTML로 내려받아 두세요.' : /[\uac00-\ud7a3]/.test(error?.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
   async function run(job) {
     if (busy || closed()) return false; busy = true;
     try { repaint(); return await job(); } catch (error) { console.warn(error); toast(reason(error), 5000); return false; } finally { busy = false; if (!closed()) repaint(); }
