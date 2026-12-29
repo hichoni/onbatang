@@ -102,3 +102,27 @@ test('on a phone the three choices fit the screen, and nothing changes while the
   await shot(page, 'phone-tall');
   assert.deepEqual(errors, []);
 });
+
+test('모양을 이어서 바꾸면 처음 자료에서 다시 놓고, 처음 모양을 다시 고르면 처음 그대로 돌아온다', options, async t => {
+  const {page, errors} = await setup(t, {width: 1280, height: 820});
+  await openDeck(page, 'deck-field-cover', 'occasion');
+  const write = async (old, text) => { const box = await page.locator('.cv-canvas .fi-text', {hasText: old}).first().boundingBox(); await page.mouse.dblclick(box.x + box.width * (old === '운동회' ? .3 : .8), box.y + box.height / 2); await page.keyboard.press('Control+a'); await page.keyboard.type(text); await page.keyboard.press('Escape'); };
+  await write('운동회', '가을 체육대회'); await write('푸른들초등학교', '2027년 10월 8일 금요일 오전 9시 30분 온누리초등학교 운동장과 체육관');
+  const look = async () => [await words(page), await places(page)], to = async (ratio, want) => { await pick(page, ratio); await page.locator('[data-fit=layout]').click(); await until(page, want); await page.evaluate(() => document.fonts.ready); return look(); };
+  const first = await look(), tall = await to('9:16', 9 / 16);
+  await page.keyboard.press('Control+z'); await until(page, 16 / 9); assert.deepEqual(await look(), first);
+  await to('1:1', 1); await to('297:210', 297 / 210);
+  // 다른 장을 보고 와도 고친 것이 없으면 같다
+  await page.locator('.cv-slide').nth(3).click(); await page.locator('.cv-slide').nth(0).click();
+  assert.deepEqual(await to('9:16', 9 / 16), tall); await shot(page, 'chain');
+  await pick(page, '16:9'); await until(page, 16 / 9); assert.equal(await page.locator('.cv-fit').count(), 0, '처음 모양은 묻지 않는다'); assert.deepEqual(await look(), first);
+  // 되돌리기와 다시 하기를 거친 뒤에도 처음 모습을 안다
+  await page.keyboard.press('Control+z'); await until(page, 9 / 16); assert.deepEqual(await look(), tall);
+  await page.keyboard.press('Control+z'); await until(page, 297 / 210);
+  await pick(page, '16:9'); await until(page, 16 / 9); assert.deepEqual(await look(), first);
+  // 바꾼 뒤에 고친 글은 지킨다
+  await to('9:16', 9 / 16); await write('온누리초등학교', '운동장에서 만나요');
+  await pick(page, '16:9'); await page.locator('[data-fit=layout]').click(); await until(page, 16 / 9);
+  assert.ok((await words(page)).some(v => v.includes('운동장에서 만나요'))); assert.ok((await words(page)).some(v => v.includes('가을 체육대회')));
+  assert.deepEqual(errors, []);
+});

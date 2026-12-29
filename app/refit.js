@@ -1,6 +1,6 @@
 // 그림의 모양(비율)을 바꿀 때 틀에서 온 장을 새 모양의 틀 자리로 다시 놓는다. 화면을 모르는 순수 함수만 둔다.
 // 어느 틀에서 왔는지는 저장해 두지 않고, 지금 모양의 틀과 조각의 자리를 견주어 찾는다. 전에 만든 자료에도 통하고 저장하는 내용도 늘지 않는다.
-import { settings, autoSized, backgroundOf, layoutList, layoutItems, cleanItem, joinedPlace, reshapeItems, unfitted } from '../src/model.js';
+import { settings, autoSized, backgroundOf, layoutList, layoutItems, cleanDesign, cleanItem, joinedPlace, reshapeItems, unfitted } from '../src/model.js';
 import { newId } from '../src/document.js';
 import { coverCrop } from '../src/crop.js';
 import { restyleDeck } from './deck-style.js';
@@ -8,12 +8,18 @@ import { inkExtent, isSchoolLogo, reseatLogos } from './school-logo.js';
 
 const near = (a, b, gap = 0.06) => Math.abs(a - b) <= gap;
 const alike = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const equal = (a, b) => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object' && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => equal(a[k], b[k])));
+/** 두 장 목록의 배경과 조각이 모두 같은가. 노트처럼 자리와 상관없는 것은 보지 않는다. */
+export function sameSlides(a, b) {
+  try { return a.length === b.length && a.every((d, i) => { const [p, q] = [d, b[i]].map((v) => cleanDesign(v)); return p.id === q.id && equal([p.bg, p.items], [q.bg, q.items]); }); } catch { return false; }
+}
 const plain = (v) => String(v || '').replace(/[^\p{L}\p{N}]/gu, '');
 const piecesOf = (slide) => (slide?.items || []).filter((it) => it && !isSchoolLogo(it));
 // 저절로 줄거나 좁아진 제목과 표는 틀에 놓였던 크기와 자리로 되돌려서 본다
 const unfit = (slide, aspect = settings().aspect) => (slide?.items?.some(autoSized) ? { ...slide, items: slide.items.map((it) => unfitted(it, aspect)) } : slide);
 const cellsOf = (it) => it.cells.map((cell) => cell?.text || '').join('|');
 const samePlace = (f, s) => f.t === s.t && near(f.x, s.x) && near(f.y, s.y) && near(f.w, s.w);
+const grown = (f, s) => f.t === s.t && near(f.x, s.x) && near(f.w, s.w) && near(f.y, s.y, 15);
 
 // 조각의 내용. 틀의 그림은 파일 주소가 자료 안의 그림으로 바뀌어 있어 주소로는 견줄 수 없다.
 function contentOf(it) {
@@ -42,6 +48,8 @@ export function sourcesOf(slides) {
       const items = drawn.get(page), left = new Set(pieces);
       let hits = 0, same = 0;
       for (const f of items) for (const s of left) if (samePlace(f, s)) { left.delete(s); hits++; if (contentOf(f) === contentOf(s)) same++; break; }
+      // 고친 글이 길어 아래로 늘어난 글상자와 표도 센다. 조각이 서넛뿐인 표지에서는 하나만 움직여도 틀을 놓친다.
+      if (hits > 1) for (const f of items) for (const s of left) if (['text', 'table'].includes(f.t) && grown(f, s)) { left.delete(s); hits++; break; }
       const score = (hits + same * 0.3) / items.length;
       if (hits < 3 || hits * 2 <= items.length || score <= top) continue;
       best = page; top = score;
@@ -60,7 +68,7 @@ function pairsOf(source, pieces) {
     samePlace,
     (f, s) => f.t === s.t && contentOf(f) === contentOf(s),
     (f, s) => f.t === s.t && near(f.x, s.x) && near(f.y, s.y),
-    (f, s) => f.t === s.t && body(f) && near(f.x, s.x) && near(f.w, s.w) && near(f.y, s.y, 15),
+    (f, s) => body(f) && grown(f, s),
   ]) for (const f of source) {
     if (pairs.has(f)) continue;
     for (const s of left) if (pass(f, s)) { pairs.set(f, s); left.delete(s); break; }

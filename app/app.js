@@ -41,7 +41,7 @@ import {PRINT_LAYOUTS,PRINT_EDGES,printHtml} from './print.js';
 import { BLANK_PAPERS } from './doc-layouts.js';
 import { deckOf, BLANK_POSTERS } from './layouts.js';
 import { plansFor } from './fit-page.js';
-import { sourcesOf, refitDeck } from './refit.js';
+import { sourcesOf, refitDeck, sameSlides } from './refit.js';
 import { loadFonts } from './deck-fit.js';
 import {encodeGif,GIF_LIMITS} from './gif.js';
 import {findText,replaceText} from './find-replace.js';
@@ -2511,7 +2511,7 @@ function setSlideHidden(O, hidden) {
 // 편집기는 한 장의 기록만 안다. 프로젝트가 '무슨 일을 어떤 차례로 했는지'를 적어 두고(O.undo), Ctrl+Z 마다 맨 뒤의 일부터 되돌린다:
 //   { t: 'edit', id }               그 장에서 꾸민 일 한 번(그 장으로 가서 편집기의 기록으로 되돌린다)
 //   { t: 'deck', before, after }    장 목록이 바뀐 일(더하기 · 복제 · 지우기 · 옮기기 · 숨김 · 주제). 앞뒤의 { slides, at } 를 통째로 적는다
-//                                   그림의 모양을 바꾼 일이면 그 모양(shape: { ratio, size })도 함께 적는다
+//                                   그림의 모양을 바꾼 일이면 그 모양(shape: { ratio, size })과 처음 모습(reshaped: setRatio)도 함께 적는다
 //   { t: 'order', from, to }        전체 자료(여러 파트)의 쪽 차례를 바꾼 일
 // doc 은 그 일을 한 파트(그림 기록)의 이름표다. 다른 파트의 일이면 그 파트로 먼저 간다.
 // 장마다 편집기의 기록(stacks)을 맡아 두었다가 그 장을 다시 열 때 돌려준다. 다른 장까지 한꺼번에 바꾸는 일은 기록을 모두 비운다(dropUndo).
@@ -2554,7 +2554,7 @@ function patchSlideKept(O, patch) {
 function applyDeck(O, state) {
   keepStack(O);
   if(state.name!==undefined){O.record.name=state.name;O.nameInput.value=state.name;}
-  if (state.shape) takeShape(O, state.shape);
+  if (state.shape) { takeShape(O, state.shape); O.reshaped = state.reshaped; }
   O.slides = state.slides.slice();
   O.at = Math.max(0, Math.min(state.at, O.slides.length - 1));
   showSlide(O);
@@ -3708,28 +3708,32 @@ function takeShape(O, shape) {
 }
 // 그림의 모양을 바꾼다. 놓아 둔 것이 있으면 어떻게 맞출지 먼저 묻는다(파워포인트에서 슬라이드 크기를 바꿀 때처럼).
 //   layout: 틀에서 온 장을 새 모양의 틀 자리로 다시 놓는다(refit.js) · fit: 통째로 줄여 넣는다 · keep: 크기는 그대로 두고 자리만 옮긴다
+// 모양만 이어서 바꾸면 거칠 때마다 작아지거나 어긋나므로, 고치기 전까지는 처음 모습(O.reshaped: 바꾼 결과 made 와 처음의 aspect, slides)에서 다시 맞춘다.
 function setRatio(O, id) {
   const r = ratioOf(id);
   if (O.closed || r.id === O.record.ratio || videoBusy(O)) return;
-  const [width, height] = r.id.split(':').map(Number), from = settings().aspect, to = r.aspect;
-  // 틀의 배치와 크기의 한도가 설정의 모양을 따르므로, 셈하는 동안만 새 모양으로 바꿔 놓는다
-  const inNew = (run) => { configure({ aspect: to }); try { return run(); } finally { configure({ aspect: from }); } };
+  const base = O.slides, last = currentSlides(O), first = O.reshaped && sameSlides(O.reshaped.made, last) ? O.reshaped : null;
+  const slides = first ? last.map((d, i) => ({ ...d, items: first.slides[i].items })) : last;
+  const [width, height] = r.id.split(':').map(Number), now = settings().aspect, from = first ? first.aspect : now, to = r.aspect;
+  // 틀의 배치와 크기의 한도가 설정의 모양을 따르므로, 셈하는 동안만 그 모양으로 바꿔 놓는다
+  const inShape = (aspect, run) => { configure({ aspect }); try { return run(); } finally { configure({ aspect: now }); } }, inNew = (run) => inShape(to, run);
   const fit = (items, mine) => fitRooms(fitTables(items, to, mine), to, mine);
   const remake = (how, slides, sources) => inNew(() => (how === 'layout' ? refitDeck(slides, sources, from, to, fit) : slides.map((d) => ({ ...d, items: reshapeItems(d.items, from, to, { fit: how === 'fit' }) }))));
   const apply = (next) => {
-    const before = { ...deckState(O), shape: shapeOf(O) };
+    const before = { ...deckState(O), shape: shapeOf(O), reshaped: O.reshaped };
     keepStack(O);
     takeShape(O, { ratio: r.id, size: { width, height, unit: 'px' } });
     O.slides = next;
+    O.reshaped = { made: next.slice(), slides, aspect: from };
     showSlide(O);
-    if (next.some((d) => d.items.length)) noteUndo(O, { t: 'deck', doc: O.record.id, before, after: { ...deckState(O), shape: shapeOf(O) } });
+    if (next.some((d) => d.items.length)) noteUndo(O, { t: 'deck', doc: O.record.id, before, after: { ...deckState(O), shape: shapeOf(O), reshaped: O.reshaped } });
     slideIn(stageCard(O));
     renderStrip(O);
     touched(O);
   };
-  const base = O.slides, slides = currentSlides(O), many = slides.length > 1;
-  if (!slides.some((d) => d.items.length)) { apply(slides); return; }
-  const sources = plansFor(to) ? sourcesOf(slides) : [], loose = slides.filter((d, i) => !sources[i] && d.items.length).length;
+  const many = slides.length > 1;
+  if (!slides.some((d) => d.items.length) || (first && from === to)) { apply(slides); return; }
+  const sources = plansFor(to) ? inShape(from, () => sourcesOf(slides)) : [], loose = slides.filter((d, i) => !sources[i] && d.items.length).length;
   // 결과를 미리 그려 본다
   const made = [...(sources.some(Boolean) ? ['layout'] : []), 'fit', 'keep'].map((how) => {
     const next = remake(how, slides, sources), { bg, items } = next[O.at];

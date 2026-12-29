@@ -8,7 +8,7 @@ import { ONBATANG_FONTS } from '../app/fonts.js';
 import { isPlateFile } from '../app/plates/index.js';
 import { restyleDeck, deckColors } from '../app/deck-style.js';
 import { placeLogo, isSchoolLogo, inkExtent } from '../app/school-logo.js';
-import { sourcesOf, refitDeck } from '../app/refit.js';
+import { sourcesOf, refitDeck, sameSlides } from '../app/refit.js';
 
 const SHAPES = RATIOS.filter((r) => !r.banner).map((r) => r.id), PAGES = SHARED_LAYOUTS.filter((l) => typeof l.items === 'function' && !l.paper && !l.poster);
 const PHOTO = 'data:image/png;base64,iVBORw0KGgo=', PLATE = 'data:image/webp;base64,UklGRg==';
@@ -46,6 +46,24 @@ test('저장했다 다시 연 자료와 모양을 여러 번 바꾼 자료에서
   const saved = cleanRecord(JSON.parse(JSON.stringify({ id: 'dsteady00001', ratio: '16:9', slides: deck }))).slides;
   const tall = refit(saved, '16:9', '9:16').slides, back = refit(tall, '9:16', '16:9').slides;
   back.forEach((slide, i) => assert.deepEqual(bare(slide.items), layoutItems(pages[i].id), pages[i].id));
+});
+
+test('조각이 서넛뿐인 표지도 글이 길어져 아래로 늘어난 뒤에 틀을 찾고, 다시 통째로 줄어들지 않는다', () => {
+  const pages = pagesOf('deck-field-cover', 'deck-solid-cover', 'deck-meal-cover', 'deck-history-cover', 'deck-sea-cover'), long = '2027년 10월 8일 금요일 오전 9시 30분, 온누리초등학교 운동장과 체육관에서 함께 만나요';
+  const mine = openDeck(pages, '16:9').map((slide) => { const list = texts(slide).sort((a, b) => b.size - a.size); return change(slide, (it) => (it.t !== 'text' ? it : { ...it, runs: undefined, text: it === list[0] || it.id === list[0].id ? '우리 학교 이야기' : long })); });
+  for (const mid of SHAPES.slice(1)) {
+    const once = refit(mine, '16:9', mid).slides;
+    for (const to of SHAPES) { if (to !== mid) refit(once, mid, to).sources.forEach((s, i) => assert.equal(s?.id, pages[i].id, `${pages[i].id} ${mid} ${to}`)); }
+  }
+});
+
+test('모양만 바꾸었는지는 배경과 조각으로 가린다', () => {
+  const [a, b] = openDeck(pagesOf('deck-solid-cover', 'deck-meal-cover'), '16:9'), copy = JSON.parse(JSON.stringify([a, { ...b, notes: '더한 노트' }]));
+  assert.equal(sameSlides([a, b], copy), true);
+  assert.equal(sameSlides([a, b], [a]), false);
+  assert.equal(sameSlides([a, b], [b, a]), false);
+  assert.equal(sameSlides([a, b], [a, { ...b, bg: '#123456' }]), false);
+  assert.equal(sameSlides([a, b], [change(a, (it) => (it.t === 'text' ? { ...it, text: `${it.text}!` } : it)), b]), false);
 });
 
 test('고친 글은 하나도 잃지 않고 새 자리에 한 번씩 들어가고, 틀의 안내 글은 다시 나오지 않는다', () => {
