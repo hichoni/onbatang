@@ -5,6 +5,7 @@
 // - hear: { 메시지이름: (m) => {} } 틀에서 온 메시지. 발표의 스크립트가 흉내 냈을 수 있으니 받은 값은 다시 거른다.
 // - keys(e): 글쇠를 맡아서 했으면 참. shown(editing): 고치기와 눌러 보기를 바꿀 때
 // - step(by): 이전이나 다음으로 갈 장의 원래 번호. 정한 차례가 없으면 undefined, 더 갈 곳이 없으면 지금 장의 번호
+// - page(): 위 막대에 적을 쪽 번호. 발표가 알려 준 번호를 그대로 적으면 되면 undefined
 import { el, toast } from '../ui.js';
 import { HTML_FILE_SANDBOX, htmlFileSource } from '../../src/html-file.js';
 import { openSource, tidy, tidyAll } from './source.js';
@@ -141,7 +142,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     undoBtn.disabled = !past.length && !typing(); redoBtn.disabled = !future.length; saving.paint();
     holdBtn.disabled = !editing || !held;
     modes.forEach((b, i) => { const on = editing === !i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    place.textContent = deck ? `${deck.index + 1} / ${deck.total}` : ''; prev.disabled = atEnd(-1); next.disabled = atEnd(1);
+    place.textContent = tools.map((t) => t.page?.()).find(Boolean) ?? (deck ? `${deck.index + 1} / ${deck.total}` : ''); prev.disabled = atEnd(-1); next.disabled = atEnd(1);
     // 색을 고르거나 글자를 적거나 밀대를 미는 중에는 그 칸을 다시 그리지 않는다(색 창이 닫히고 커서가 빠진다).
     const active = document.activeElement, picked = many.map((i) => i.id).join();
     if (panel.contains(active) && active.matches('input:is([type=color],[type=range],[type=text],[type=search]),textarea') && panel.dataset.for === picked) return;
