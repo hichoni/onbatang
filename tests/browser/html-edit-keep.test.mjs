@@ -128,3 +128,42 @@ test('온바탕의 ‘글 수정’으로 바꾼 글과 모양이 발표에도, 
   // 하나씩 되돌리면 맨 처음 글로 돌아간다
   r = await enter(); for (const name of ['글: 2학기 계획', '글: 둘째를 또 고침']) await page.locator('.cv-hx-list li', {hasText: name}).getByRole('button', {name: '되돌리기'}).click(); await page.waitForTimeout(150); assert.deepEqual((await look(r.doc)).slice(0, 3), ['처음 제목', '첫째 글', '새 둘째']); assert.deepEqual(errors, []);
 });
+
+test('자기 자료를 스크립트 형식으로 찾는 발표가 저장본에서도 돌고, 전에 저장한 파일도 이어서 열린다', options, async t => {
+  const {page, at, context, errors} = await setup(t, base(`<h1 id="t">제목</h1><ul id="u"></ul><script type="application/json">{"items":["하나","둘"]}</script><script>const d=JSON.parse(document.querySelector('script[type="application/json"]').textContent);document.getElementById('u').innerHTML=d.items.map(v=>'<li>'+v+'</li>').join('')</script>`));
+  await retype(page, at, '#t', '새 제목', 0.03); const html = await save(page), shown = await context.newPage(), bad = []; shown.on('pageerror', e => bad.push(String(e))); await shown.setContent(html); await shown.waitForTimeout(150);
+  assert.deepEqual([await shown.locator('h1,li').allInnerTexts(), bad], [['새 제목', '하나', '둘'], []]);
+  const old = html.replace(/(<script id="onba-html-edits-data" type=")[^"]*/, '$1application/json'); assert.notEqual(old, html); const again = await reopen(page, old); assert.equal(await words(again.doc, '#t'), '새 제목'); assert.deepEqual(await page.locator('.cv-hx-list li span').allTextContents(), ['글: 새 제목']); assert.deepEqual(errors, []);
+});
+
+test('head 에 든 noscript 의 글과 그림이 화면에 나오지 않고 저장본에 그대로 남는다', options, async t => {
+  const off = '<noscript class="a">자바스크립트를 켜 주세요 &amp; <img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></noscript>', css = '<noscript><style>h1{color:red}</style></noscript>', body = '<noscript><p>본문의 안내</p></noscript>';
+  const source = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>글 <noscript> 글</title><!-- <noscript>주석</noscript> --><script>window.word='<noscript>코드</noscript>'</script>${off}${css}<style>body{margin:0}h1{font-size:80px}</style></head><body><h1 id="h">제목</h1>${body}</body></html>`;
+  const {page, doc, at, context, errors} = await setup(t, source); assert.equal(await words(doc, 'body'), '제목'); assert.equal(await doc.locator('body img').count(), 0); assert.equal(await doc.evaluate(() => window.word), '<noscript>코드</noscript>');
+  const same = async (html, name) => { assert.ok(html.includes(off) && html.includes(css) && html.includes(body) && html.includes('<!-- <noscript>주석</noscript> -->'), `${name}: 원본 그대로`); assert.equal(html.split('자바스크립트를 켜').length, 2); assert.ok(!html.includes('onba-html-noscript')); const shown = await alone(context, html); assert.equal((await words(shown, 'body')).trim(), '새 제목', name); assert.equal(await shown.locator('head style').count(), 2, `${name}: 원본과 고친 모양`); await shown.close(); };
+  await retype(page, at, '#h', '새 제목', 0.03); const html = await save(page); await same(html, '저장본'); const again = await reopen(page, html); assert.equal((await words(again.doc, 'body')).trim(), '새 제목');
+  assert.equal(await page.evaluate(async html => (await import('/app/html-edit/source.js')).openSource(html).build([]), html), source.replace('<title>글 <noscript>', '<title>글 &lt;noscript&gt;'), '모두 되돌리면 원본과 같다'); assert.deepEqual(errors, []);
+});
+
+test('보안 문구(CSP)가 적힌 발표도 고친 모양이 저장본에 나오고, 넣을 수 없으면 저장할 때 알린다', options, async t => {
+  const make = (policy, pass) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>보안</title><meta http-equiv="Content-Security-Policy" content="${policy}"><style${pass}>h1{font-size:80px;margin:40px}</style></head><body><h1 id="h">제목</h1><h1 id="k">둘</h1><script${pass}>window.ok=1</script></body></html>`, red = 'rgb(255, 0, 0)';
+  const {page, context, errors} = await start(t), look = f => f.evaluate(() => [getComputedStyle(document.querySelector('#h')).color, document.querySelector('#k').textContent]); let first = true;
+  const paint = async html => {
+    if (!first) await leave(page); first = false; await page.locator('[data-html-edit-input]').setInputFiles({name: '보안.html', mimeType: 'text/html', buffer: Buffer.from(html)}); const r = await opened(page), v = await r.at('#h'); await retype(page, r.at, '#k', '고친 둘', 0.03);
+    return {...r, color: async () => { await page.mouse.click(v.x + 20, v.y + v.h / 2); await page.waitForTimeout(80); await page.getByLabel('색', {exact: true}).first().fill('#ff0000'); await page.waitForTimeout(150); }};
+  };
+  const note = /보안 설정 때문에/;
+  for (const [name, policy] of [['둘 다', `default-src 'none'; script-src 'nonce-abc'; style-src 'nonce-abc'; img-src data:`], ['스크립트만', `script-src 'nonce-abc'; style-src 'unsafe-inline'`], ['default-src', `default-src 'nonce-abc'`]]) {
+    const r = await paint(make(policy, ' nonce="abc"')); await r.color(); assert.deepEqual(await look(r.doc), [red, '고친 둘'], `${name}: 고치는 화면`); const html = await save(page); assert.doesNotMatch(await page.locator('#toast').innerText(), note);
+    const shown = await alone(context, html); assert.deepEqual([...await look(shown), await shown.evaluate(() => window.ok)], [red, '고친 둘', 1], `${name}: 저장본`); await shown.close();
+  }
+  const r = await paint(make(`script-src 'sha256-AAAA'; style-src 'unsafe-inline'`, '')); await save(page); assert.doesNotMatch(await page.locator('#toast').innerText(), note, '글만 고쳤으면 모두 남는다');
+  await r.color(); const html = await save(page); assert.match(await page.locator('#toast').innerText(), note); const shown = await alone(context, html); assert.equal((await look(shown))[1], '고친 둘'); assert.deepEqual(errors, []);
+});
+
+test('글이 아주 긴 칸을 고쳐 저장하면 다시 열었을 때 처음 글로 되돌릴 수 없다고 알리고, 이어서 고칠 수 있다', options, async t => {
+  const {page, at, errors} = await setup(t, base(`<h1 id="t">제목</h1><h2 id="l"><b style="display:none">${'가나다 '.repeat(52000)}</b>긴 칸</h2>`)), note = /처음 글로 되돌릴 수 없어요/, toast = page.locator('#toast');
+  await retype(page, at, '#t', '새 제목', 0.01); await save(page); assert.doesNotMatch(await toast.innerText(), note);
+  await before(page, at, '#l', '아주 '); const html = await save(page); assert.match(await toast.innerText(), note);
+  const again = await reopen(page, html); assert.match(await words(again.doc, '#l'), /아주/); await before(page, again.at, '#l', '또 '); assert.match(await words(again.doc, '#l'), /또/); assert.deepEqual(errors, []);
+});

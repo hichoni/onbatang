@@ -291,7 +291,8 @@ export function installEdits(first) {
   function settle() { if (!document.body) return; observer.disconnect(); try { if (page !== document.documentElement) renew(); if (sheet && !sheet.isConnected) dress(); place(); } finally { watch(); } }
   function dress() {
     if (!sheet?.isConnected) { sheet = document.getElementById('onba-html-edits') || document.createElement('style'); sheet.id = 'onba-html-edits'; (document.head || document.documentElement).append(sheet); }
-    const css = rules(state.edits); if (sheet.textContent !== css) sheet.textContent = css;
+    // 보안 문구(CSP)가 적힌 발표는 그 발표의 nonce 가 있어야 스타일을 받아들인다.
+    const css = rules(state.edits), pass = (document.querySelector('style[nonce]') || document.querySelector('[nonce]'))?.nonce; if (pass) sheet.nonce = pass; if (sheet.textContent !== css) sheet.textContent = css;
   }
   /** 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 것이 모두 떨어진다. 새 문서에 다시 건다. */
   function renew() {
