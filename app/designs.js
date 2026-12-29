@@ -12,7 +12,7 @@ import {cleanStory,copyStoryBindings} from '../src/story.js';
 
 /** 고를 수 있는 화면 비율(aspect 는 가로 ÷ 세로). */
 import { cleanEffect, effectable } from '../src/effect-assets.js';
-import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, LOGO_ALT } from '../src/document.js';
+import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanRoom, LOGO_ALT } from '../src/document.js';
 import { relink } from '../src/links.js';
 import { cleanActivity } from '../src/activity.js';
 import {cleanCrop} from '../src/crop.js';
@@ -196,7 +196,7 @@ const cleanSlide = (d, index, documentId) => {
     const math=item.t==='math'?cleanMath(item):null;
     // 표: 줄 · 칸 · 칸마다의 글과 꾸밈은 table.js 가 정리한다(배열은 위의 ITEM_FIELDS 로 옮겨지지 않는다).
     const table=item.t==='table'?cleanTable(item):null;
-    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...(chart||{}), ...(math||{}), ...(table||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
+    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...cleanRoom(item), ...(chart||{}), ...(math||{}), ...(table||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
   }) };
 };
 const MAX_DECK_PARTS = 100;

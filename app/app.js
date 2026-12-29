@@ -24,6 +24,7 @@ import {createHtmlLesson} from './html-lesson.js';
 import {htmlFlowPages} from './html-lesson-flow.js';
 import {designToHtmlFlow} from '../src/export.js';
 import {growTables} from '../src/table-fit.js';
+import {fitRooms} from '../src/text-fit.js';
 import {cleanItems} from '../src/model.js';
 import {activityDefinitionHash} from './lesson-results.js';
 import {openLessonResults} from './lesson-results-ui.js';
@@ -2155,9 +2156,9 @@ function openFindReplace(O) {
   const all = el('button', { class: 'btn btn-primary', type: 'button', onClick: () => {
     const r = replaceText(slides(), { ...options(), limit: textLimit });
     if (!r.count && !r.skipped) { update(); return; }
-    // 글이 길어진 표는 열지 않은 장에서도 높이를 맞춘다
+    // 글이 길어진 표와 틀의 큰 글은 열지 않은 장에서도 크기를 맞춘다
     const was = O.slides, aspect = aspectOf(O.record);
-    O.slides = r.slides.map((slide, i) => { if (slide === was[i] || !slide.items) return slide; const items = growTables(slide.items, aspect, (it) => !was[i].items.includes(it)); return items === slide.items ? slide : { ...slide, items: cleanItems(items, { keepSpaces: true, strict: !!slide.id }) }; });
+    O.slides = r.slides.map((slide, i) => { if (slide === was[i] || !slide.items) return slide; const mine = (it) => !was[i].items.includes(it), items = fitRooms(growTables(slide.items, aspect, mine), aspect, mine); return items === slide.items ? slide : { ...slide, items: cleanItems(items, { keepSpaces: true, strict: !!slide.id }) }; });
     O.editor.setDesign(O.slides[O.at]);
     renderStrip(O);
     touched(O);
