@@ -255,7 +255,8 @@ vec2 map(vec3 p){ vec2 d; float road=smoothstep(2.35,2.15,abs(p.z-.1)); float g=
 M skin(float id,vec3 p,vec3 n){ if(id<19.)return veg(id,p,.8); vec3 c; if(id<20.5)c=srgb(226.,52.,32.); else if(id<21.5){ M m=mk(srgb(38.,58.,50.),.18); m.coat=1.; return m; } else if(id<22.5)c=srgb(74.,60.,50.); else if(id<23.5)c=srgb(252.,238.,206.); else if(id<24.5)c=srgb(255.,206.,70.); else if(id<25.5)c=srgb(66.,54.,48.); else if(id<26.5)c=srgb(232.,200.,150.); else if(id<27.5)c=srgb(122.,170.,58.); else if(id<28.5)c=mix(srgb(150.,186.,66.),srgb(98.,148.,48.),smoothstep(-.3,.6,sin(p.x*5.2+p.z*1.6))); else if(id<29.5)c=srgb(104.,160.,58.); else c=srgb(148.,186.,92.); return clay(c,p,1.); }
 ${light({ low: 'srgb(206.,206.,120.)', high: 'srgb(255.,244.,220.)', dir: [-.55, .75, .55], power: 9, amb: .62 })}
 vec3 back(vec3 rd){ return ${exact('#FFE7AE', full)}; }`;
-const road = { ...full, w: 1600, h: 900, cam: [0, 3.86, 17], at: [0, 3.58, 0], fov: 27.4, glsl: ROAD, post: `${CLEAN()}\nvec4 post(vec4 c,vec2 px){ return clean(c,px); }`, far: 60 };
+// 무청 뒤쪽 잎의 끝이 빛을 못 받아 까만 점으로 보인다: 그 자리만 바로 위의 잎 색으로 잇는다
+const road = { ...full, w: 1600, h: 900, cam: [0, 3.86, 17], at: [0, 3.58, 0], fov: 27.4, glsl: ROAD, post: `${CLEAN()}\nvec4 post(vec4 c,vec2 px){ if(c.g<.20&&distance(px/R,vec2(.336,.2655))<.012){ px+=vec2(-2.,.014*R.y); c=img(px); } return clean(c,px); }`, far: 60 };
 
 // ---------- 김이 나는 밥과 국 ----------
 const STEAM = `float hh(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }

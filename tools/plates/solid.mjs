@@ -93,16 +93,17 @@ ${light({ dir: [-0.72, 0.9, 0.35], low: 'srgb(255.,190.,175.)', high: 'srgb(255.
 M mat(float id,vec3 p,vec3 n){ ${ROOM('vec3(.505,.0106,.0088)')} return card(vec3(.90,.89,.87),p,n); }` };
 
 // 층층이: 아래에서부터 육각기둥, 오각기둥, 정육면체, 삼각기둥, 사각뿔. 다섯 층의 높이가 모두 같아서 표의 줄과 나란하다(한 층 2, 바닥이 0)
-const tower = { ...base, post: post({ rgb: PALE, top: .86, low: .024 }), cam: [-9, 12.4, 44], at: [2.25, 5.62, 0], fov: 16.46, glsl: `${LIB}${room(7)}
+// 조금 높은 곳에서 내려다본다: 층마다 윗면이 보여서 세모, 네모, 오각형, 육각형을 눈으로 가려낼 수 있다
+const tower = { ...base, post: post({ rgb: PALE, top: .86, low: .024 }), cam: [-7.6, 21.2, 41.4], at: [2.25, 5.35, 0], fov: 16.46, glsl: `${LIB}${room(9)}
 vec2 map(vec3 p){ vec2 d=vec2(room(p),0.); vec3 q;
- q=p-vec3(0,1.,0); q.xz*=rot(.12); d=U(d,vec2(prism(q,6.,2.45,1.,.03),2.));
- q=p-vec3(0,3.,0); q.xz*=rot(.95); d=U(d,vec2(prism(q,5.,2.08,1.,.03),4.));
- q=p-vec3(0,5.,0); q.xz*=rot(.55); d=U(d,vec2(sdBox(q,vec3(1.1,1.,1.1)-.1*vec3(1.,0.,1.),.03),1.));
- q=p-vec3(0,7.,0); q.xz*=rot(-.42); d=U(d,vec2(prism(q,3.,1.36,1.,.03),3.));
- q=p-vec3(0,8.,-.05); q.xz*=rot(.32); d=U(d,vec2(pyr(q,4.,1.08,2.,.02),2.));
+ q=p-vec3(0,1.,0); q.xz*=rot(.12); d=U(d,vec2(prism(q,6.,2.36,1.,.03),2.));
+ q=p-vec3(0,3.,0); q.xz*=rot(.47); d=U(d,vec2(prism(q,5.,2.0,1.,.03),4.));
+ q=p-vec3(0,5.,0); q.xz*=rot(.42); d=U(d,vec2(sdBox(q,vec3(1.02,1.,1.02),.03),1.));
+ q=p-vec3(0,7.,.08); q.xz*=rot(1.78); d=U(d,vec2(prism(q,3.,1.55,1.,.03),3.));
+ q=p-vec3(0,8.,.08); q.xz*=rot(1.2); d=U(d,vec2(pyr(q,4.,.94,2.,.02),2.));
  return d; }
-${light({ dir: [-0.72, 1.45, 0.85], k: 1.15 })}
-M mat(float id,vec3 p,vec3 n){ ${ROOM('vec3(.690,.697,.715)')} return pick(id,p,n); }` };
+${light({ dir: [-0.74, 1.9, 0.9], k: 1.04 })}
+M mat(float id,vec3 p,vec3 n){ ${ROOM('mix(vec3(.650,.657,.675),vec3(.835,.842,.86),smoothstep(.1,.95,n.z))')} return pick(id,p,n); }` };
 
 // 자르기: 같은 원기둥 셋을 다르게 잘랐다. 밑면과 평행하게(떼어 낸 조각을 기대어 세워 원이 보인다), 축을 지나게 세로로(직사각형), 비스듬히(타원). 자른 자리에 나뭇결이 보인다
 // 조각마다 제 원기둥의 좌표(q, 가운데가 원점)로 옮겨 놓고 자른 면인지 본다. id 뒤의 숫자는 조각의 차례
