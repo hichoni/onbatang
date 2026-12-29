@@ -15,7 +15,7 @@ const ink = async (page, at, s, fx = 0.5, fy = 0.5) => { const r = await at(s), 
 const size = (f, s) => f.locator(s).evaluate(n => { const r = n.getBoundingClientRect(); return [r.width, r.height].map(Math.round); }), where = page => async s => { const b = await page.locator(s).boundingBox(); return {x: b.x, y: b.y, w: b.width, h: b.height}; };
 
 // 장마다 도형과 글의 모양을 다르게 정해 둔 발표. 첫 장은 비어 있다.
-const deck = base(`<style>.s{position:absolute;inset:0;width:1920px;height:1080px;display:none;background:#fff}.s.on{display:block}.b{color:#0a7;text-align:right;letter-spacing:3px}.b svg{color:#c0c;opacity:.4}.b svg *{stroke:#c0c!important}.b div{border:9px solid #c0c;border-radius:40px;padding:20px;background:#0f0}</style>
+const deck = base(`<style>.s{position:absolute;inset:0;width:1920px;height:1080px;display:none;background:#fff}.s.on{display:block}.b{color:#0a7;text-align:right;letter-spacing:3px}.b svg{color:#c0c;opacity:.4}.b svg *{stroke:#c0c}.b div{border:9px solid #c0c;border-radius:40px;padding:20px;background:#0f0}</style>
 <section class="s on" id="s0"></section><section class="s b" id="s1"></section>
 <section class="s" id="s2"><svg id="icon" viewBox="0 0 24 24" width="200" height="200" fill="none" stroke="#dd3333" stroke-width="2" style="position:absolute;left:100px;top:100px"><path id="tick" d="M3 3h18M3 21h18"/></svg>
 <svg id="sun" viewBox="0 0 100 100" width="200" height="200" style="position:absolute;left:500px;top:100px"><defs><linearGradient id="glow"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#ff0000"/></linearGradient></defs><rect id="ray" width="100" height="100" fill="url(#glow)"/></svg>
@@ -59,13 +59,22 @@ test('모양 복사는 도형, 아이콘, 칸 사이에서 색을 맞는 곳에 
 });
 
 test('이름으로 색을 빌려 쓰는 벡터 그림은 다른 장에 붙이거나 복제해도 색이 남는다', options, async t => {
-  const {page, doc, at, press, context, errors} = await setup(t, deck.replace('</svg>\n<div', '<circle id="dot" cx="50" cy="85" r="10"/></svg>\n<div').replace('.s.on{', '#dot{fill:url(#glow)}.s.on{')); await go(page, '다음 장'); await go(page, '다음 장');
+  const {page, doc, at, press, context, errors} = await setup(t, deck.replace('id="sun" ', '$&filter="url(#soft)" ').replace('</svg>\n<div', '<filter id="soft"><feOffset dx="0" dy="0"/></filter></svg>\n<div').replace('</svg>\n<div', '<circle id="dot" cx="50" cy="85" r="10"/></svg>\n<div').replace('.s.on{', '#dot{fill:url(#glow)}.s.on{')); await go(page, '다음 장'); await go(page, '다음 장');
   await press('#sun'); assert.equal(await picked(page), '벡터 그림'); assert.equal(await ink(page, at, '#sun'), '빨강'); await key(page, 'Control+c'); await go(page, '이전 장'); await go(page, '이전 장'); await key(page, 'Control+v', 'Control+v'); await nothing(page);
   const ids = () => doc.evaluate(() => { const all = [...document.querySelectorAll('[id]')].map(n => n.id); return all.length - new Set(all).size; }); assert.equal(await doc.locator('#s0 svg').count(), 2); for (const s of ['#s0 svg:nth-of-type(1)', '#s0 svg:nth-of-type(2)']) assert.equal(await ink(page, at, s), '빨강'); assert.equal(await ids(), 0, '이름이 겹치지 않는다');
   // 조각 하나만 골라 붙여도 바깥에 있던 색을 함께 가져온다
   await go(page, '다음 장'); await go(page, '다음 장'); for (const s of ['#ray', '#dot']) { const r = await at(s); await page.mouse.dblclick(r.x + r.w / 2, r.y + r.h / 2); await soon(page); assert.notEqual(await picked(page), '벡터 그림'); await key(page, 'Control+c'); await go(page, '이전 장'); await key(page, 'Control+v'); await nothing(page); await go(page, '다음 장'); }
   await go(page, '이전 장'); assert.equal(await doc.locator('#s1 > svg').count(), 2); for (const s of ['#s1 > svg:nth-of-type(1)', '#s1 > svg:nth-of-type(2)']) assert.equal(await ink(page, at, s), '빨강', s); assert.equal(await ids(), 0);
   const one = await alone(context, await save(page)); assert.equal(await ink(one, where(one), '#s0 svg:nth-of-type(1)'), '빨강'); await one.keyboard.press('ArrowRight'); await soon(one); for (const s of ['#s1 > svg:nth-of-type(1)', '#s1 > svg:nth-of-type(2)']) assert.equal(await ink(one, where(one), s), '빨강', s); assert.deepEqual(errors, []);
+});
+
+test('안쪽을 고친 칸을 복제하거나 붙인 뒤에도 그 안쪽의 색을 다시 바꿀 수 있다', options, async t => {
+  const {page, doc, press, context, errors} = await setup(t, deck.replace('<p id="line"', '<div id="note" style="position:absolute;left:600px;top:500px;width:360px;padding:60px;background:#ffe9a8"><p id="word">칸 안쪽에 든 글</p></div>$&')); await go(page, '다음 장'); await go(page, '다음 장'); const inner = '[data-oe^="n"] > p';
+  const whole = async () => { await button(page, '바깥 칸 고르기').click(); await soon(page); assert.equal(await picked(page), '칸'); };
+  await press('#word'); await paint(page, '색', '#aa3300'); await whole(); await key(page, 'Control+d'); assert.deepEqual(await css(doc, inner, 'color'), ['rgb(170, 51, 0)']); await key(page, 'Control+z');
+  await press('#word'); await whole(); await key(page, 'Control+c'); await go(page, '이전 장'); await key(page, 'Control+v'); assert.deepEqual(await css(doc, inner, 'color', 'text-align'), ['rgb(170, 51, 0)', 'start'], '오른쪽으로 맞추는 장에서도 그대로다');
+  await press(inner); await paint(page, '색', '#224466'); assert.deepEqual(await css(doc, inner, 'color'), ['rgb(34, 68, 102)']); await key(page, 'Control+z'); assert.deepEqual(await css(doc, inner, 'color'), ['rgb(170, 51, 0)']); await key(page, 'Control+y');
+  const one = await alone(context, await save(page)); await one.keyboard.press('ArrowRight'); await soon(one); assert.deepEqual(await css(one, inner, 'color'), ['rgb(34, 68, 102)']); assert.deepEqual(errors, []);
 });
 
 test('그림을 붙여서 바꿔도 틀의 크기가 그대로고, 붙인 그림의 보일 곳을 맞춰 저장해도 같다', options, async t => {

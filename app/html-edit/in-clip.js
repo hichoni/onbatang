@@ -56,7 +56,7 @@ export function htmlEditClip(kit) {
       for (const { made, looks, edit } of all) {
         [...made.querySelectorAll(kit.OWN)].slice(0, DEEP - 1).forEach((n, i) => {
           const look = looks[i + 1], now = getComputedStyle(n); if (!look) return;
-          for (const [name, was] of Object.entries(look)) { const is = roundOf(name) === round ? now.getPropertyValue(name) : was; if (round < 2 ? is !== was : far(was, is)) n.style.setProperty(name, kit.isSvg(n) ? was : kit.scaled(was, kit.fit()), 'important'); }
+          for (const [name, was] of Object.entries(look)) { const is = roundOf(name) === round ? now.getPropertyValue(name) : was; if (round < 2 ? is !== was : far(was, is)) n.style.setProperty(name, kit.isSvg(n) ? was : kit.scaled(was, kit.fit())); }
         });
         edit.html = made.innerHTML;
       }
@@ -81,13 +81,13 @@ export function htmlEditClip(kit) {
   /** 담아 둔 것을 지금 장에 붙인다. 복사한 자리에 놓되, 그 자리에 원래 것이나 먼저 붙인 것이 보이면 조금씩 비켜 놓는다. */
   function paste(id) {
     const { held } = mine; if (!held || !kit.editing()) return; kit.finish();
-    const name = (i) => (held.list.length > 1 ? `${id}_${i}` : id), first = held.list[0].rect, up = kit.long() ? held.scroll - scrollY : 0;
+    const name = (i) => (held.list.length > 1 ? `${id}_${i}` : id), named = (text, i) => text.replace(/(data-oe="|onba-)nclip-/g, `$1${name(i)}-`), first = held.list[0].rect, up = kit.long() ? held.scroll - scrollY : 0;
     const flows = (look) => (kit.long() && /nowrap/.test(look?.['text-wrap-mode'] || look?.['white-space']) ? { 'white-space': 'normal', 'text-wrap-mode': 'wrap' } : {});      // 좁은 화면에서도 너비 안에 들게
     const down = first.bottom + up > 0 && first.top + up < innerHeight ? up : 0, now = player.scene(), step = 24 / kit.k();      // 긴 쪽에서 멀리 내려왔으면 복사할 때 보던 높이에 놓는다
     const taken = (by) => held.spots.some((v) => { const n = v.scene === now && player.nodeOf(v.id); if (!n?.isConnected || !kit.seen(n)) return false; const r = n.getBoundingClientRect(); return r.width + r.height > 0 && Math.abs(r.left - first.left - by) < 3 && Math.abs(r.top - first.top - down - by) < 3; });
     let by = 0; while (taken(by)) by += step;
     const at = slot(held.list.map(({ rect: r }) => new DOMRect(r.left, r.top + down, r.width, r.height)), held.spots.map((v) => v.id)); held.spots.push({ id: name(0), scene: now });
-    lay(held.list.map(({ edit, rect, ...more }, i) => ({ ...more, rect, spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), html: edit.html.replace(/(data-oe="|onba-)nclip-/g, `$1${name(i)}-`), css: { ...edit.css, ...flows(more.text && more.looks[0]) } } })), at, (all, put) => {
+    lay(held.list.map(({ edit, rect, ...more }, i) => ({ ...more, rect, spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), add: { ...edit.add, attrs: Object.fromEntries(Object.entries(edit.add.attrs).map(([key, value]) => [key, named(value, i)])) }, html: named(edit.html, i), css: { ...edit.css, ...flows(more.text && more.looks[0]) } } })), at, (all, put) => {
       for (const { made, rect, looks, edit: { css } } of all) if (!looks[0]) { const { to } = kit.basis(made); css.width = `${kit.round(Math.abs(to(rect.width, 0)[0]))}px`; css.height = `${kit.round(Math.abs(to(0, rect.height)[1]))}px`; }
       dress(all, put);
     });

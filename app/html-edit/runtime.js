@@ -489,11 +489,11 @@ function htmlEditRuntime(player, channel, parts = []) {
   /** 복제한 것을 고친 목록에 적을 모양으로 만든다. */
   function twin(node, id) {
     const from = editOf(node.getAttribute(ATTR)), attrs = {}, inner = node.cloneNode(true); inner.querySelectorAll(`[${OFF}]`).forEach((n) => n.remove());
-    // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양과 css 로 빌려 쓰던 색은 그대로 옮겨 적는다.
+    // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양과 css 로 빌려 쓰던 색은 그대로 옮겨 적는다. !important 로 적으면 나중에 그 안쪽을 고친 모양이 진다.
     const deep = [node, ...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}]`));
     [inner, ...inner.querySelectorAll('*')].forEach((n, i) => {
-      const old = deep[i]; if (!old) return; if (isSvg(old)) for (const p of ['fill', 'stroke', 'filter', 'clip-path', 'mask']) { const v = getComputedStyle(old).getPropertyValue(p); if (lends(v)) n.style.setProperty(p, v); }
-      if (i) { for (const [name, value] of Object.entries(cssOf(old.getAttribute(ATTR)))) n.style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit), 'important'); n.setAttribute(ATTR, `${id}-${i}`); }
+      const old = deep[i]; if (!old) return; if (isSvg(old) || old.localName === 'svg') for (const p of ['fill', 'stroke', 'filter', 'clip-path', 'mask']) { const v = getComputedStyle(old).getPropertyValue(p); if (lends(v)) n.style.setProperty(p, v); }
+      if (i) { for (const [name, value] of Object.entries(cssOf(old.getAttribute(ATTR)))) n.style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit)); n.setAttribute(ATTR, `${id}-${i}`); }
       for (const a of [AWAY, HOLD]) n.removeAttribute(a);
     });
     borrow(inner, id, inner.localName === 'svg' ? inner : inner.querySelector('svg'));
