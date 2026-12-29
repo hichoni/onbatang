@@ -2076,6 +2076,13 @@ body.cv-hx-open{overflow:hidden}
 /* hx-deck */
 /* hx-words */
 /* hx-drafts */
+.cv-hx-drafts{display:grid;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.cv-hx-drafts-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.cv-hx-drafts-head h3{margin:0;font-size:1rem}.cv-hx-drafts-head .btn{margin-left:auto}
+.cv-hx-drafts .btn{min-height:36px;padding:6px 14px;font-size:.9rem;white-space:nowrap}.cv-hx-drafts span{color:var(--muted);font-size:.88rem}
+/* 여러 개여도 아래의 예시와 '내 HTML 파일 고르기'가 화면에 남게 이 목록만 따로 민다 */
+.cv-hx-drafts ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;max-height:max(130px,calc(92vh - 498px));overflow:auto}.cv-hx-drafts li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:7px 8px 7px 14px;border-radius:10px;background:var(--card)}
+.cv-hx-drafts li>div{display:grid;gap:1px}.cv-hx-drafts li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px){.cv-hx-drafts ul{max-height:none}.cv-hx-drafts li{grid-template-columns:1fr 1fr;padding:12px}.cv-hx-drafts li>div{grid-column:1/-1}}
 /* hx-clip */
 /* hx-shape */
 /* hx-picture */
