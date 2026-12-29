@@ -2116,6 +2116,11 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 @media(max-width:640px){.cv-hx-drafts ul{max-height:none}.cv-hx-drafts li{grid-template-columns:1fr 1fr;padding:12px}.cv-hx-drafts li>div{grid-column:1/-1}}
 /* hx-clip */
 /* hx-shape */
+.cv-hx-shapes{position:fixed;z-index:3;width:min(476px,calc(100vw - 16px));overflow:auto;padding:6px 12px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px #171c442e;overscroll-behavior:contain}
+.cv-hx-shapes h3{margin:10px 4px 4px;font-size:.88rem;color:var(--muted)}.cv-hx-shapes>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px}
+.cv-hx-shapes button{display:grid;grid-template-rows:34px auto;justify-items:center;gap:4px;padding:7px 2px 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);font:inherit;font-size:.78rem;line-height:1.2;white-space:nowrap;cursor:pointer}
+.cv-hx-shapes button:hover{background:var(--soft)}.cv-hx-shapes button:focus-visible{outline-offset:-2px}.cv-hx-shapes i{display:grid;place-items:center;width:100%;height:100%}
+@media(min-width:900px) and (max-width:1399px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
 /* hx-picture */
 
 /* 모양 한 번에 바꾸기 */

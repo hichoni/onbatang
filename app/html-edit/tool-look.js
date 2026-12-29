@@ -2,6 +2,7 @@
 import { el } from '../ui.js';
 import { HTML_TEXT_FONTS, embeddedHtmlFont } from '../html-text-fonts.js';
 import { arrangeGroup } from './tool-arrange.js';
+import { inked, shapeOf } from './tool-shape.js';
 
 const TAGS = { img: '그림', image: '그림', canvas: '코드가 그린 화면', video: '영상', svg: '벡터 그림', text: '글', tspan: '글', path: '도형', rect: '도형', circle: '도형', ellipse: '도형', line: '선', g: '묶음', button: '단추', a: '링크', table: '표', td: '표 칸', th: '표 칸', section: '구역', ul: '목록', ol: '목록', li: '목록 줄' };
 const nameOf = (info) => (info.words && info.text ? '글' : TAGS[info.tag] || (info.text ? '글' : /^h\d$|^p$/.test(info.tag) ? '글' : '칸'));
@@ -32,7 +33,7 @@ export function lookTool(app) {
   const release = () => button('고른 것 놓기', drop, { title: 'Esc를 눌러도 놓아요' });
   /** 여럿을 골랐을 때: 함께 바꿀 수 있는 것만 보인다. 글자는 글에만, 바탕색은 칸에만(칸이 없으면 글에) 입힌다. */
   function several(i, many) {
-    const texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && v.tag !== 'canvas'), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
+    const madeOf = (v) => shapeOf(edits().find((e) => e.id === v.id)), made = many.filter(madeOf), texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape), html = many.filter((v) => !v.svg && !v.image && !['canvas', 'svg'].includes(v.tag) && !made.includes(v)), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
     return [
       group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: `${many.length}개를 골랐어요` })), el('p', { class: 'muted', text: '끌면 함께 움직이고, 모서리를 끌면 함께 커져요.' }), el('div', { class: 'cv-hx-row' }, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())),
       arrangeGroup(app, many),
@@ -41,18 +42,19 @@ export function lookTool(app) {
         el('div', { class: 'cv-hx-row' }, button('글자 작게', () => tell('arrange', { kind: 'smaller' })), button('글자 크게', () => tell('arrange', { kind: 'bigger' }))),
         color('글자색', i.text ? i.color : '#1d2433', (v) => dress(texts, (t) => (t.svg ? { fill: v } : { color: v, '-webkit-text-fill-color': v }), 'color'))) : null,
       group('모양',
+        made.length ? color('도형 색', madeOf(i) ? (madeOf(i).css ? i.fill : i.color) : '', (v) => dress(made, (m) => inked(madeOf(m), v), 'made')) : null,
         shapes.length ? color('도형 채우기', i.shape ? i.fill : '', (v) => dress(shapes, { fill: v }, 'shapes'), () => dress(shapes, { fill: 'none' })) : null,
-        boxes.length ? color('바탕색', i.svg ? '' : i.fill, (v) => dress(boxes, { 'background-color': v, 'background-image': 'none' }, 'fill'), () => dress(boxes, { 'background-color': 'transparent', 'background-image': 'none' })) : null,
+        boxes.length ? color('바탕색', boxes.some((v) => v.id === i.id) ? i.fill : '', (v) => dress(boxes, { 'background-color': v, 'background-image': 'none' }, 'fill'), () => dress(boxes, { 'background-color': 'transparent', 'background-image': 'none' })) : null,
         number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' })),
       edits().some((e) => ids.has(e.id)) ? group('', button('고른 것을 처음대로', () => commit(edits().filter((e) => !ids.has(e.id))))) : null,
     ].filter(Boolean);
   }
   function details(i, many) {
     if (many.length > 1) return several(i, many);
-    const css = edits().find((e) => e.id === i.id)?.css || {}, out = [];
+    const css = edits().find((e) => e.id === i.id)?.css || {}, art = app.art(i), out = [];      // art: 넣은 도형이나 통째로 고른 벡터 그림(tool-shape.js)
     const font = worn(i.fontFamily) || HTML_TEXT_FONTS.find((f) => f.family === i.fontFamily);
-    out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : '') })),
-      el('div', { class: 'cv-hx-row' }, i.text && !i.svg ? button('글 고치기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())));
+    out.push(group('', el('div', { class: 'cv-hx-picked' }, el('b', { text: art?.name || nameOf(i) }), el('span', { text: i.words || (i.drawn ? '안의 내용은 바꿀 수 없고 자리와 크기만 바꿔요' : art?.hint || '') })),
+      el('div', { class: 'cv-hx-row' }, (i.text || art?.roomy) && !i.svg ? button(i.text ? '글 고치기' : '글 쓰기', () => { tell('type'); app.focus(); }) : null, i.image ? button('그림 바꾸기', () => app.swap()) : null, i.trail.length ? button('바깥 칸 고르기', () => tell('parent')) : null, button('복제', () => tell('copy', { id: newId() })), button('지우기', remove), release())));
     if (i.text && i.svg) {
       const one = !i.plain.includes('\n'), area = el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: () => { if (one && area.value.includes('\n')) area.value = area.value.replace(/\s*\n\s*/g, ' '); patch(i.id, i.meta, {}, { text: area.value }, { merge: `${i.id}:text` }); } });
       line = one ? area : null; out.push(group('글', area));
@@ -64,12 +66,13 @@ export function lookTool(app) {
       i.svg ? null : el('div', { class: 'cv-hx-row', role: 'group', 'aria-label': '정렬' }, ...[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, text]) => toggle(text, i.align === v || (v === 'left' && i.align === 'start'), () => style({ 'text-align': v })))),
       i.svg ? null : el('div', { class: 'cv-hx-two' }, number('줄 간격', i.lineHeight || 1.4, (n) => style({ 'line-height': String(n) }), { min: 0.6, max: 4, step: 0.05 }), number('글자 사이', i.spacing, (n) => style({ 'letter-spacing': `${n}px` }), { min: -20, max: 60, step: 0.5, unit: 'px' }))));
     out.push(group('모양',
-      i.text ? null : number('크기', Math.round(parseFloat(css.scale || 1) * 100), (n) => tell('resize', { to: n }), { min: 5, max: 1000, unit: '%' }),
+      i.text || art?.thin ? null : number('크기', Math.round(parseFloat(css.scale || 1) * 100), (n) => tell('resize', { to: n }), { min: 5, max: 1000, unit: '%' }),
       i.shape ? el('div', { class: 'cv-hx-two' }, color('채우기', i.fill, (v) => style({ fill: v }, 'fill'), () => style({ fill: 'none' })), color('선', i.stroke, (v) => style({ stroke: v }, 'stroke'), () => style({ stroke: 'none' }))) : null,
-      !i.svg && !i.image && !i.drawn ? color('바탕색', i.fill, (v) => style({ 'background-color': v, 'background-image': 'none' }, 'fill'), () => style({ 'background-color': 'transparent', 'background-image': 'none' })) : null,
+      ...(art?.fields || []),
+      !i.svg && !i.image && !i.drawn && !art ? color('바탕색', i.fill, (v) => style({ 'background-color': v, 'background-image': 'none' }, 'fill'), () => style({ 'background-color': 'transparent', 'background-image': 'none' })) : null,
       el('div', { class: 'cv-hx-two' }, number('진하기', Math.round(i.opacity * 100), (n) => style({ opacity: String(n / 100) }), { max: 100, unit: '%' }), number('돌리기', i.rotate, (n) => tell('turn', { to: n }), { min: -180, max: 180, unit: '도' })),
-      i.svg ? null : number('둥근 모서리', i.radius, (n) => style({ 'border-radius': `${n}px` }), { max: 500, unit: 'px' }),
-      i.svg ? null : el('div', { class: 'cv-hx-row' }, button('맨 앞으로', () => style({ 'z-index': '9999', ...(css.position ? {} : { position: 'relative' }) }), { title: '겹친 것들 위로 올려요' }), button('맨 뒤로', () => style({ 'z-index': '-1', ...(css.position ? {} : { position: 'relative' }) })))));
+      i.svg || (art && !art.corner) ? null : number('둥근 모서리', i.radius, (n) => style({ 'border-radius': `${n}px` }), { max: 500, unit: 'px' }),
+      i.svg ? null : el('div', { class: 'cv-hx-row' }, button('맨 앞으로', () => tell('layer', { to: 'front' }), { title: '겹친 것들 위로 올려요' }), button('맨 뒤로', () => tell('layer', { to: 'back' }), { title: '겹친 것들 아래로 내려요' }))));
     out.push(arrangeGroup(app, many));
     if (edits().some((e) => e.id === i.id)) out.push(group('', button('이 요소를 처음대로', () => commit(edits().filter((e) => e.id !== i.id)))));
     return out;
