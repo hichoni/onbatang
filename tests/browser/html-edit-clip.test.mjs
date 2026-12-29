@@ -142,3 +142,39 @@ test('모양 복사는 한 번 누르면 한 번, 두 번 누르면 끌 때까�
   await page.keyboard.press('Control+z'); await wait(page); assert.deepEqual([(await css('#deep', 'color'))[0], (await css('#head', 'color'))[0]], ['rgb(102, 51, 153)', 'rgb(170, 17, 51)']);
   assert.deepEqual(errors, []);
 });
+
+test('장은 통째로 복사하거나 복제하지 않고 알려 주며, 바탕 그림은 전처럼 복사된다', options, async t => {
+  const {page, doc, press, at, errors} = await setup(t, two.replace('<h2 id="low"', `<img id="back" src="${PNG}" style="position:absolute;inset:0;width:100%;height:100%"><h2 id="low"`)), count = () => doc.locator('.slide').count(), box = await at('.one'), button = name => page.getByRole('button', {name, exact: true}), quiet = () => page.evaluate(() => { const n = document.getElementById('toast'); if (n) n.textContent = ''; });
+  for (const by of [() => page.keyboard.press('Control+d'), () => button('복제').click(), () => page.keyboard.press('Control+c'), () => button('복사').click(), () => page.keyboard.press('Control+x')]) {
+    await quiet(); await page.mouse.click(box.x + box.w * 0.97, box.y + box.h * 0.95); await wait(page); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '구역'); await by(); await wait(page, 250); assert.match(await toast(page).textContent(), /장은 통째로/); assert.equal(await count(), 2);
+  }
+  assert.equal(await button('붙여넣기').isDisabled(), true); assert.equal(await button('실행 취소').isDisabled(), true);
+  // 장을 덮은 그림은 장이 아니라 그림이다. 복제하고 지울 수 있다
+  await go(page, '다음 장'); await press('#back'); await page.keyboard.press('Control+d'); await wait(page, 250); assert.equal(await doc.locator('.two img').count(), 2); await page.keyboard.press('Delete'); await wait(page); assert.equal(await doc.locator('.two img').count(), 1); assert.deepEqual(errors, []);
+});
+
+test('마우스를 올려 떠오른 카드를 복사하거나 복제하거나 모양을 옮겨도 평소 모습으로 붙는다', options, async t => {
+  const card = (id, x) => `<div class="card" id="${id}" style="left:${x}px"><p>${id} 카드</p></div>`, hover = two.replace('</style>', '.card.card{position:absolute;top:400px;width:400px;height:200px;background:#ffe9a8;transition:all .3s}.card.card:hover{transform:translateY(-40px);background:#ff0000}.card:hover p{color:#00ff00}@media all{.card.card:hover{border-radius:90px}}</style>').replace(/<div class="card" id="card">.*?<\/div>/, card('ga', 200) + card('na', 700) + '<div id="plain" style="position:absolute;left:200px;top:800px;width:300px;height:150px;background:#ddeeff"></div>');
+  const {page, doc, press, errors} = await setup(t, hover), looks = s => doc.evaluate(s => [...document.querySelectorAll(s)].map(n => { const c = getComputedStyle(n); return [c.transform, c.backgroundColor, c.borderRadius, getComputedStyle(n.querySelector('p')).color]; }), s), away = async () => { const r = await page.locator('iframe').first().boundingBox(); await page.mouse.move(r.x + 4, r.y + r.height - 4); }, want = ['none', 'rgb(255, 233, 168)', '24px', 'rgb(34, 68, 136)'];
+  await press('#ga'); await wait(page, 500); assert.equal((await looks('#ga'))[0][1], 'rgb(255, 0, 0)', '마우스가 올라가 있다');
+  await page.keyboard.press('Control+c'); await wait(page); await go(page, '다음 장'); await page.keyboard.press('Control+v'); await away(); await wait(page, 600); assert.deepEqual(await looks('.two [data-oe^="n"]:not([data-oe*="-"])'), [want]);
+  await go(page, '이전 장'); await press('#na'); await wait(page, 500); await page.keyboard.press('Control+d'); await away(); await wait(page, 600); assert.deepEqual(await looks('.one [data-oe^="n"]:not([data-oe*="-"])'), [want]);
+  // 복사한 뒤에도 발표의 올린 모습은 그대로 살아 있다
+  await press('#ga'); await wait(page, 500); assert.equal((await looks('#ga'))[0][1], 'rgb(255, 0, 0)'); await page.keyboard.press('Control+Alt+c'); await press('#plain'); await page.keyboard.press('Control+Alt+v'); await wait(page, 200); assert.equal((await look(doc, '#plain')).fill, 'rgb(255, 233, 168)'); assert.deepEqual(errors, []);
+});
+
+test('스크립트와 캔버스가 든 칸을 복사하면 스크립트는 두 번 돌지 않고, 캔버스는 그림으로 붙어 저장본에도 보인다', options, async t => {
+  const chart = two.replace(/<div class="card" id="card">.*?<\/div>/, `<div class="card" id="card"><p id="line">막대 0</p><script>window.runs=(window.runs||0)+1;document.getElementById('line').textContent='막대 '+window.runs</script><canvas id="draw" width="300" height="150" style="border-radius:20px"></canvas><b id="tail" style="color:#884400">끝 글</b></div>`).replace("addEventListener('keydown'", "const x=document.getElementById('draw').getContext('2d');x.fillStyle='#00aa55';x.fillRect(0,0,300,150);addEventListener('keydown'");
+  const {page, doc, press, context, errors} = await setup(t, chart), made = f => f.evaluate(async () => { const n = document.querySelector('[data-oe^="n"]:not([data-oe*="-"])'), pic = n.localName === 'img' ? n : n.querySelector('img'), r = pic.getBoundingClientRect(), v = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d'); await pic.decode(); v.drawImage(pic, 150, 70, 1, 1, 0, 0, 1, 1); return {scripts: n.querySelectorAll('script').length, size: [Math.round(r.width), Math.round(r.height)], round: getComputedStyle(pic).borderRadius, dot: [...v.getImageData(0, 0, 1, 1).data].slice(0, 3), tail: n.querySelector('b') && getComputedStyle(n.querySelector('b')).color}; });
+  const want = {scripts: 0, size: [300, 150], round: '20px', dot: [0, 170, 85], tail: 'rgb(136, 68, 0)'};
+  await press('#line'); await page.keyboard.press('Control+c'); await wait(page); await go(page, '다음 장'); await page.keyboard.press('Control+v'); await wait(page, 300); assert.deepEqual(await made(doc), want);
+  const html = await save(page), one = await alone(context, html); assert.equal(await one.evaluate(() => window.runs), 1); await one.keyboard.press('ArrowRight'); await wait(one); assert.deepEqual(await made(one), want); await one.close();
+  // 칸을 복제하거나 캔버스만 복제해도 같다
+  await page.keyboard.press('Control+z'); await wait(page); await go(page, '이전 장'); await press('#line'); await page.keyboard.press('Control+d'); await wait(page, 300); assert.deepEqual(await made(doc), want); await page.keyboard.press('Control+z'); await wait(page);
+  await press('#draw'); await page.keyboard.press('Control+d'); await wait(page, 300); assert.deepEqual(await made(doc), {...want, tail: null}); assert.deepEqual(errors, []);
+});
+
+test('어두운 장에 붙인 글은 밝은 색으로 들어간다', options, async t => {
+  const {page, doc, errors} = await setup(t, two.replace('.two h2{', '.two{background:#101c36!important}.two h2{')); const paste = async text => { await page.evaluate(v => { document.querySelector('.cv-hx-bar .btn').focus(); return navigator.clipboard.writeText(v); }, text); await page.keyboard.press('Control+v'); await wait(page, 300); };
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); await paste('밝은 장'); await go(page, '다음 장'); await paste('어두운 장'); assert.deepEqual((await fresh(doc)).map(v => [v.text, v.color]).sort(), [['밝은 장', 'rgb(29, 36, 51)'], ['어두운 장', 'rgb(255, 255, 255)']]); assert.deepEqual(errors, []);
+});

@@ -14,7 +14,7 @@ export function htmlEditClip(kit) {
   const FIRST = /^(color|font-.+|line-height|letter-spacing|direction|writing-mode|white-space.*)$/, SIZE = /^(width|height|top|left|right|bottom|margin-.+|grid-template-(columns|rows))$/, ROUNDS = [FIRST, null, SIZE], roundOf = (name) => (FIRST.test(name) ? 0 : SIZE.test(name) ? 2 : 1);
   const SKIP = /^(-webkit-(?!text-|line-clamp|box-orient)|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition|cursor|pointer-events|user-select)/, PLACED = /^(position|top|left|right|bottom|margin-.+|z-index|float)$/;
   const values = (n) => { const s = getComputedStyle(n), out = {}; for (const name of s) if (!SKIP.test(name) && !kit.lends(s.getPropertyValue(name))) out[name] = s.getPropertyValue(name); return out; };
-  const parts = (n) => [n, ...[...n.querySelectorAll(kit.OWN)].filter((c) => !c.closest('[data-oe-off]'))].slice(0, DEEP);
+  const parts = (n) => [n, ...n.querySelectorAll(kit.OWN)].slice(0, DEEP);
   const wordsOf = (n) => (n.innerText ?? n.textContent).trim();
   /** 벡터 조각은 벡터 안에서만 보인다. 그 조각만 든 벡터 그림을 새로 만들어, 어느 장에나 붙일 수 있게 한다. */
   function vector(node) {
@@ -26,8 +26,8 @@ export function htmlEditClip(kit) {
   }
   /** 고른 것을 담는다. 문서 차례로 담아야 겹친 차례가 그대로다. */
   function take() {
-    const nodes = kit.movers().sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)); if (!nodes.length) return false; if (nodes.length > MOST) { post('clip', { what: 'many' }); return false; }
-    const list = nodes.map((node) => (kit.isSvg(node) ? vector(node) : { rect: node.getBoundingClientRect(), looks: parts(node).map(values), text: kit.hasText(node), edit: kit.twin(node, 'nclip') }));
+    const nodes = kit.movers().sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)); if (!nodes.length) return false; if (nodes.length > MOST) { post('clip', { what: 'many' }); return false; } if (nodes.some(kit.whole)) { post('whole'); return false; }
+    const list = kit.calm(() => nodes.map((node) => (kit.isSvg(node) ? vector(node) : { rect: node.getBoundingClientRect(), looks: parts(node).map(values), text: kit.hasText(node), edit: kit.twin(node, 'nclip') })));
     mine.held = { list, scroll: scrollY, spots: [{ id: kit.idOf(nodes[0]), scene: player.scene() }], text: nodes.map(wordsOf).filter(Boolean).join('\n') || `HTML 조각 ${nodes.length}개` };
     post('clip', { what: 'copied', text: mine.held.text }); return true;
   }
@@ -68,7 +68,7 @@ export function htmlEditClip(kit) {
     const also = kit.ground(at), page = kit.long(), base = player.state.edits, scene = player.scene(), path = player.pathOf(at, true), ctx = player.chunks(at).slice(0, 12);
     // 길게 내려가는 쪽은 좁은 화면에서도 너비 안에 들게 가운데를 기준으로 놓는다(runtime.js 의 insert 와 같다).
     const seat = page ? { left: '0px', right: '0px', margin: '0 auto', 'max-width': '100%' } : { left: '0px', right: 'auto', margin: '0' };
-    const all = list.map(({ edit, ...more }) => ({ ...more, edit: { ...edit, add: { ...edit.add, path }, ctx, ...(scene === null ? {} : { scene }), css: { 'z-index': '50', ...edit.css, position: 'absolute', top: '0px', bottom: 'auto', ...seat } } }));
+    const all = list.map(({ edit, ...more }) => ({ ...more, edit: { ...edit, add: { ...edit.add, path }, ctx, ...(scene === null ? {} : { scene }), css: { 'z-index': kit.rise(at), ...edit.css, position: 'absolute', top: '0px', bottom: 'auto', ...seat } } }));
     const put = () => player.apply([...base, ...all.map((v) => v.edit)]);
     put(); for (const v of all) v.made = player.nodeOf(v.edit.id); if (!all.every((v) => v.made)) { player.apply(base); return; }
     fix(all, put); put();
@@ -146,7 +146,7 @@ export function htmlEditClip(kit) {
   }
   /** 모양 복사를 켜고 끈다. keep 이면 끌 때까지 누르는 것마다 입힌다. */
   function brush(on, keep = false) {
-    const node = kit.selected(); if (!on) mine.brush = null; else if (!mine.brush && node) { kit.finish(); mine.brush = { look: read(node) }; }
+    const node = kit.selected(); if (!on) mine.brush = null; else if (!mine.brush && node) { kit.finish(); mine.brush = { look: kit.calm(() => read(node)) }; }
     if (mine.brush) mine.brush.keep = keep; sheet.textContent = mine.brush ? '*:not(#_oe#_oe#_oe){cursor:copy!important}' : ''; if (!sheet.isConnected) document.head.append(sheet);
     post('brush', { on: !!mine.brush, keep });
   }
@@ -161,7 +161,7 @@ export function htmlEditClip(kit) {
   /** 글쇠로 하는 모양 복사. 고른 것 모두에 입힌다. */
   function style(what) {
     const node = kit.selected(); if (!node || !kit.editing()) return; kit.finish();
-    if (what === 'copy') { mine.look = read(node); post('brush', { what: 'copied' }); } else if (mine.look) wear(mine.look, kit.picked());
+    if (what === 'copy') { mine.look = kit.calm(() => read(node)); post('brush', { what: 'copied' }); } else if (mine.look) wear(mine.look, kit.picked());
   }
   function key(e, mod, name) {
     if (e.key === 'Escape' && mine.brush) { brush(false); return true; }
@@ -196,7 +196,7 @@ export function htmlEditClip(kit) {
   for (const type of ['dragover', 'drop']) last(type, (e) => { if (!holds(e, 'Files') || e.target.closest?.('input[type=file]')) return; e.preventDefault(); if (type === 'drop') post('dropped', { why: 'look' }); });
   addEventListener('pagehide', () => post('left'));      // 그래도 떠나면 바깥(index.js)이 다시 연다
 
-  const jobs = { copy: take, cut, paste: (m) => paste(m.id), given, pictures };
+  const jobs = { copy: take, cut, paste: (m) => kit.calm(() => paste(m.id)), given, pictures };
   return {
     key, press, clip: (e) => !!signals[e.type]?.(e),
     hear: { clip: (m) => { if (kit.editing()) jobs[m.what]?.(m); }, brush: (m) => { if (m.what) style(m.what); else brush(m.on, m.keep); }, mode: () => { if (mine.brush) brush(false); } },

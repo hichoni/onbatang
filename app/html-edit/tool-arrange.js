@@ -26,5 +26,9 @@ export function arrangeTool(app) {
     return true;
   }
   const overview = () => (app.editing() ? [app.group('여러 개를 함께 고치기', el('p', { text: 'Shift를 누른 채 하나씩 누르거나, 빈 곳에서 끌어 네모로 감싸 보세요.' }), el('div', { class: 'cv-hx-row' }, app.button('보이는 것 모두 고르기', () => app.tell('all'))))] : []);
-  return { keys, overview, hear: { 'too-many': () => app.toast('한 번에 100개까지 복제할 수 있어요.') } };
+  return { keys, overview, hear: {
+    'too-many': () => app.toast('한 번에 100개까지 복제할 수 있어요.'),
+    whole: () => app.toast('장은 통째로 복사하거나 복제할 수 없어요. 장 안의 글이나 그림을 골라 주세요.', 4000),
+    copied: () => app.toast('맨 끝에 하나 더 넣고 그 자리로 옮겨 왔어요.', 4000),
+  } };
 }
