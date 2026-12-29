@@ -6,7 +6,7 @@ import { shapeOf } from './tool-shape.js';
 const WHOLE = { root: '전체 색', 'all-play': '장 차례와 숨기기', 'all-notes': '발표자 노트', 'all-fonts': '글꼴 바꾸기' };
 const drawn = (e) => /^(img|image)\|/.test(e.sig || '');      // 그림의 sig 는 글이 아니라 주소의 끝이라 보여 주지 않는다
 const inside = (html) => { const text = new DOMParser().parseFromString(html, 'text/html').body.textContent.trim().slice(0, 18); return text && `: ${text}`; };
-const describe = (e) => WHOLE[e.id] || (e.add ? (shapeOf(e) ? `넣은 ${shapeOf(e).name}` : e.add.tag === 'img' ? '넣은 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : (e.html ?? e.text) !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? inside(e.html) : e.text ? `: ${e.text.replace(/\s+/g, ' ').trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
+const describe = (e) => WHOLE[e.id] || (e.add ? (shapeOf(e) ? `넣은 ${shapeOf(e).name}` : e.add.tag === 'img' ? '넣은 그림' : e.add.tag === 'svg' ? '넣은 벡터 그림' : '넣은 글이나 칸') : e.css?.display === 'none' ? '지운 것' : (e.html ?? e.text) !== undefined ? '글' : e.src !== undefined || drawn(e) ? '그림' : '모양') + (e.html ? inside(e.html) : e.text ? `: ${e.text.replace(/\s+/g, ' ').trim().slice(0, 18)}` : e.sig && !drawn(e) ? `: ${e.sig.slice(e.sig.indexOf('|') + 1).slice(0, 18)}` : '');
 
 const NO_SLIDES = { kind: 'none', at: 0, note: '', list: [] };
 /** 틀이 알려 준 장 목록. 발표의 스크립트가 흉내 냈을 수 있으니 쓰는 것만 추린다. */

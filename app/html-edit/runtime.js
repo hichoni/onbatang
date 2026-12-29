@@ -53,6 +53,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   const hold = (on) => { if (held !== on) { held = on; post('held', { held }); } pace(); };
   const editOf = (id) => player.state.edits.find((e) => e.id === id);
   const cssOf = (id) => editOf(id)?.css || {};
+  const LENT = 'data-onba-lent', OWN = `*:not([${LENT}],[${LENT}] *)`, lends = (value) => /url\(["']?#/.test(value);      // 같은 문서의 다른 것을 이름으로 빌려 쓰는 값인지
   const isSvg = (n) => n.namespaceURI === 'http://www.w3.org/2000/svg' && n.localName !== 'svg';
   const round = (n) => Math.round(n * 100) / 100;
 
@@ -422,9 +423,10 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
 
   // ---------- 새로 넣기 ----------
-  /** 지금 보이는 장(화면을 거의 채운 가장 안쪽 칸). 여기에 넣어야 다른 장에 함께 나오지 않는다. */
+  /** 지금 보이는 장(화면을 거의 채운 가장 안쪽 칸). 여기에 넣어야 다른 장에 함께 나오지 않는다. 긴 쪽을 내려와 고른 것이 안 보이면 지금 보이는 칸을 찾는다. */
   function home() {
-    let n = (selected && !isSvg(selected) ? selected : document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((v) => v !== host && seen(v))) || document.body;
+    const r = selected?.getBoundingClientRect(), near = r && r.bottom >= 0 && r.top <= innerHeight;
+    let n = (near && !isSvg(selected) ? selected : document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((v) => v !== host && seen(v))) || document.body;
     for (; n && n !== document.body; n = n.parentElement) {
       if (n.closest('svg') || MEDIA.has(n.localName) || n.hasAttribute(SHAPE)) continue; const r = n.getBoundingClientRect();
       if (r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.5) return n;
@@ -460,22 +462,44 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   /** #id 로 적은 모양은 복제한 것에 걸리지 않는다. 원래 것과 달라진 값을 직접 적어 같은 모습으로 만든다. */
   function alike(from, to, css) {
-    const olds = [from, ...from.querySelectorAll('*')].slice(0, 300), news = [to, ...to.querySelectorAll('*')];
+    const olds = [from, ...from.querySelectorAll(OWN)].slice(0, 300), news = [to, ...to.querySelectorAll(OWN)];
     olds.forEach((old, i) => {
       if (!news[i] || (i && !old.id && !from.id)) return; const a = getComputedStyle(old), b = getComputedStyle(news[i]), add = {};
-      for (const name of a) if (!/^(-webkit-|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition)/.test(name) && a.getPropertyValue(name) !== b.getPropertyValue(name)) add[name] = a.getPropertyValue(name);
+      for (const name of a) if (!/^(-webkit-|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition)/.test(name) && a.getPropertyValue(name) !== b.getPropertyValue(name) && !lends(a.getPropertyValue(name))) add[name] = a.getPropertyValue(name);
       if (i) for (const [name, value] of Object.entries(add)) news[i].style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit)); else for (const [name, value] of Object.entries(add)) if (!(name in css)) css[name] = value;
     });
+  }
+  /**
+   * 벡터 그림이 이름으로 빌려 쓰는 것(그라데이션, 자르기, 그림자)을 복사본(top) 안에 두고 새 이름으로 부른다. 다른 이름은 지운다.
+   * 원래 것이 든 장이 숨으면 빌려 쓰던 색이 함께 사라지기 때문이다. 밖에 있는 것은 room(복사본 안의 svg) 끝에 하나 옮겨 온다.
+   */
+  function borrow(top, id, room) {
+    const all = [top, ...top.querySelectorAll('*')], names = []; let shelf = null;
+    const take = (name, far) => {
+      const old = names.findIndex((v) => v.name === name); if (old >= 0) return `onba-${id}-${old}`;
+      let n = all.find((v) => v.id === name); const there = !n && far && room && document.getElementById(name);
+      if (there && isSvg(there)) { n = there.cloneNode(true); if (!shelf) { shelf = document.createElementNS(room.namespaceURI, 'defs'); shelf.setAttribute(LENT, ''); room.append(shelf); } shelf.append(n); all.push(n, ...n.querySelectorAll('*')); }
+      return n ? `onba-${id}-${names.push({ name, n }) - 1}` : name;
+    };
+    for (const n of all) for (const a of [...n.attributes]) {      // 옮겨 온 것도 뒤에 붙어 함께 본다
+      if (/(^|:)href$/.test(a.name)) { if (a.value[0] === '#') a.value = `#${take(a.value.slice(1), n.localName !== 'use')}`; } else if (lends(a.value)) a.value = a.value.replace(/url\((["']?)#([^"')]+)\1\)/g, (_, q, name) => `url(#${take(name, true)})`);
+    }
+    for (const n of all) n.removeAttribute('id'); names.forEach(({ n }, i) => { n.id = `onba-${id}-${i}`; });
   }
   /** 복제한 것을 고친 목록에 적을 모양으로 만든다. */
   function twin(node, id) {
     const from = editOf(node.getAttribute(ATTR)), attrs = {}, inner = node.cloneNode(true); inner.querySelectorAll(`[${OFF}]`).forEach((n) => n.remove());
-    for (const a of node.attributes) if (![ATTR, AWAY, HOLD, 'id', 'contenteditable'].includes(a.name)) attrs[a.name] = a.value;
-    // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양은 그대로 옮겨 적는다.
-    const deep = [...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}]`));
-    [...inner.querySelectorAll('*')].forEach((n, i) => { for (const [name, value] of Object.entries(deep[i] ? cssOf(deep[i].getAttribute(ATTR)) : {})) n.style.setProperty(name, isSvg(deep[i]) ? value : player.scaled(value, fit), 'important'); for (const a of ['id', AWAY, HOLD]) n.removeAttribute(a); n.setAttribute(ATTR, `${id}-${i + 1}`); });
+    // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양과 css 로 빌려 쓰던 색은 그대로 옮겨 적는다.
+    const deep = [node, ...node.querySelectorAll('*')].filter((n) => !n.closest(`[${OFF}]`));
+    [inner, ...inner.querySelectorAll('*')].forEach((n, i) => {
+      const old = deep[i]; if (!old) return; if (isSvg(old)) for (const p of ['fill', 'stroke', 'filter', 'clip-path', 'mask']) { const v = getComputedStyle(old).getPropertyValue(p); if (lends(v)) n.style.setProperty(p, v); }
+      if (i) { for (const [name, value] of Object.entries(cssOf(old.getAttribute(ATTR)))) n.style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit), 'important'); n.setAttribute(ATTR, `${id}-${i}`); }
+      for (const a of [AWAY, HOLD]) n.removeAttribute(a);
+    });
+    borrow(inner, id, inner.localName === 'svg' ? inner : inner.querySelector('svg'));
+    for (const a of inner.attributes) if (![ATTR, 'id', 'contenteditable'].includes(a.name)) attrs[a.name] = a.value;
     const edit = { id, add: { tag: node.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css }, ...(isSvg(node) ? { svg: true } : {}) }, scene = player.scene();
-    if (scene !== null) edit.scene = scene;
+    if (scene !== null) edit.scene = scene; if (node.localName === 'img' && attrs.src) { edit.src = attrs.src; delete attrs.src; }      // 임시 저장이 같은 그림을 한 번만 담게
     return edit;
   }
   /** 고른 것을 모두 복제한다. 여럿이면 새 번호는 id_0, id_1 … 이다. */
@@ -703,7 +727,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     player, post, k: () => k, fit: () => fit, editing: () => editing, typing: () => !!typing, selected: () => selected, picked, pick, pieces,
     idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, unit, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, movers, round, clear, hex, hasText, room, carry, land, scaled: player.scaled,
     type, finish, freeze, hold, step, changes, adds,
-    twin, long,
+    twin, borrow, lends, long, OWN,
     later,      // 발표의 시간을 멈춘 동안에도 도는 setTimeout
   };
   const ready = () => { if (host) return; page = document.documentElement; document.head.append(reach); build(); listen(); loop(); announce(); };

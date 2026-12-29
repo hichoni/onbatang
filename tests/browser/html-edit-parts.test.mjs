@@ -6,12 +6,12 @@ import {readFileSync} from 'node:fs';
 import {bundleApp} from '../../tools/bundle-app.mjs';
 import {deck, drag, leave, opened, options, save, setup, start, stored} from './html-edit-kit.mjs';
 
-const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds', 'twin', 'long', 'movers', 'hasText', 'room', 'carry', 'land'];
-const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'before', 'letter', 'button', 'field', 'number', 'color', 'toggle', 'group'];
+const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds', 'twin', 'long', 'movers', 'hasText', 'room', 'carry', 'land', 'unit', 'framed', 'borrow', 'lends', 'OWN', 'inkOf'];
+const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'before', 'letter', 'button', 'field', 'number', 'color', 'toggle', 'group', 'art', 'swap', 'trade', 'frame', 'focus'];
 const overlay = new Map([
   ['app/html-edit/in-clip.js', `export function htmlEditClip(kit) { window.kit = kit; window.log = [];
     return { hear: { clip: (m) => window.log.push('clip ' + m.what), apply: () => window.log.push('apply') }, key: (e, mod, key) => key === 'q' && !!window.log.push('key'), press: (e) => e.altKey && !!window.log.push('press'), draw: () => { window.drawn = (window.drawn || 0) + 1; } }; }`],
-  ['app/html-edit/tool-clip.js', `export function clipTool(app) { window.app = app; window.got = []; app.clipRow = () => [];
+  ['app/html-edit/tool-clip.js', `export function clipTool(app) { window.app = app; window.got = []; app.clipParts = () => ({});
     return { bar: [app.button('시험 단추', () => app.tell('clip', { what: 'copy' }))], details: (info, many) => [app.group('시험 ' + many.map((i) => i.id === info.id))], overview: () => [app.group('시험 처음')],
       hear: { dropped: (m) => window.got.push(m.why) }, keys: (e) => e.key === 'F9' && !!window.got.push('F9'), step: (by) => window.next?.[by], shown: (on) => window.got.push(on) }; }`],
 ]);

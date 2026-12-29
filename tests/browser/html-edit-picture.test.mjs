@@ -26,7 +26,7 @@ const button = (page, name) => page.getByRole('button', {name, exact: true}), fi
 const size = (f, s) => f.locator(s).evaluate(n => { const r = n.getBoundingClientRect(); return [r.width, r.height].map(v => Math.round(v * 10) / 10); }), where = async (page, s) => { const b = await page.locator(s).boundingBox(); return {x: b.x, y: b.y, w: b.width, h: b.height}; };
 const kept = html => JSON.parse(/<script id="onba-html-edits-data"[^>]*>([^<]*)</.exec(html)?.[1] || '[]');
 const pressed = page => page.locator('.cv-hx-panel [aria-label="그림 맞추기"] [aria-pressed=true]').allTextContents();
-const sides = async page => [await field(page, '가로로 보일 곳').isEnabled(), await field(page, '세로로 보일 곳').isEnabled()];
+const sides = async page => [!!await field(page, '가로로 보일 곳').count(), !!await field(page, '세로로 보일 곳').count()];
 
 test('옆 손잡이로 줄이면 눌리지 않고 잘리며, 밀대로 보일 쪽을 고른다. 저장본과 다시 연 화면도 같다', options, async t => {
   const {page, context, errors} = await start(t), wide = await card(page, 900, 600); let {doc, at, press} = await open(page, base(`<div style="position:absolute;left:0;top:0;width:1280px;height:720px;transform:scale(1.5);transform-origin:0 0"><img id="a" src="${wide}" style="position:absolute;left:100px;top:100px;width:600px"></div>`));
@@ -60,7 +60,7 @@ test('맞춤을 바꿔도 틀과 옆의 것이 그대로고, 너비와 높이를
   const group = page.getByRole('heading', {name: '그림 맞추기'}); assert.equal(await group.count(), 1); await press('#v'); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '그림'); assert.equal(await group.count(), 0); await press('#a'); assert.equal(await group.count(), 1);
   await page.keyboard.down('Shift'); await press('#b'); await page.keyboard.up('Shift'); assert.equal(await group.count(), 0);
   // 고른 그림의 이름 바로 다음에 보이고, Tab 도 그 차례로 간다
-  await press('#a'); const top = name => page.getByRole('heading', {name, exact: true}).evaluate(n => n.getBoundingClientRect().top); assert.ok(await top('그림 맞추기') < await top('그림 틀의 크기') && await top('그림 틀의 크기') < await top('모양')); await button(page, '고른 것 놓기').focus(); await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.textContent), '채우기'); assert.deepEqual(errors, []);
+  await press('#a'); const top = name => page.getByRole('heading', {name, exact: true}).evaluate(n => n.getBoundingClientRect().top); assert.ok(await top('그림 맞추기') < await top('그림 틀의 크기') && await top('그림 틀의 크기') < await top('모양')); await button(page, '지우기').focus(); await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => document.activeElement.textContent), '채우기'); assert.deepEqual(errors, []);
 });
 
 test('그림을 바꿔도 틀의 크기가 그대로고 눌리지 않으며, 장을 넘기거나 저장해도 같다', options, async t => {

@@ -2054,9 +2054,11 @@ body.cv-hx-open{overflow:hidden}
 .cv-hx-panel{grid-area:2/2/4/3;overflow:auto;padding:4px 16px 24px;background:var(--card);border-left:1px solid var(--line);overscroll-behavior:contain}
 .cv-hx-group{display:grid;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}.cv-hx-group:last-child{border:0}
 .cv-hx-group h3{margin:0;font-size:.92rem}.cv-hx-group p{margin:0;font-size:.9rem}
-.cv-hx-picked{display:grid;gap:2px}.cv-hx-picked span{color:var(--muted);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cv-hx-row{display:flex;flex-wrap:wrap;gap:6px}.cv-hx-row .btn[aria-pressed=true]{background:var(--soft);border-color:var(--primary);color:var(--primary)}
-.cv-hx-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cv-hx-adds{display:flex;gap:inherit}      /* 넣기 단추들은 좁아도 떨어지지 않는다 */
+.cv-hx-picked{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}.cv-hx-picked span{order:1;width:100%;color:var(--muted);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-hx-picked>div{display:flex;gap:2px;margin:0 -4px 0 auto}.cv-hx-picked .btn{min-height:28px;padding:2px 4px;border:0;background:none;color:var(--muted);font-size:.8rem;font-weight:600}.cv-hx-picked .btn:hover{color:var(--text);text-decoration:underline}
+.cv-hx-row{display:flex;flex-wrap:wrap;gap:6px}.cv-hx-even .btn{flex:1 1 auto;padding:6px}.cv-hx-row .btn[aria-pressed=true]{background:var(--soft);border-color:var(--primary);color:var(--primary)}
+.cv-hx-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.cv-hx-two.cv-hx-three{grid-template-columns:repeat(3,minmax(0,1fr))}.cv-hx-two>p{grid-column:1/-1}
 .cv-hx-field{display:grid;gap:4px;font-size:.84rem;color:var(--muted);min-width:0}
 .cv-hx-field :is(input[type=number],select),.cv-hx-group textarea{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:.95rem}
 .cv-hx-color{display:flex;gap:6px;align-items:center}.cv-hx-color input,.cv-hx-swatches input{width:44px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
@@ -2123,11 +2125,8 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-hx-shapes button:hover{background:var(--soft)}.cv-hx-shapes button:focus-visible{outline-offset:-2px}.cv-hx-shapes i{display:grid;place-items:center;width:100%;height:100%}
 @media(min-width:900px) and (max-width:1399px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
 /* hx-picture */
-/* 그림을 골랐을 때는 그림 맞추기를 맨 위 묶음 바로 다음에 둔다. Tab 도 보이는 차례대로 간다(reading-flow). */
-.cv-hx-panel:has(.cv-hx-spot){display:flex;flex-direction:column;reading-flow:flex-visual}.cv-hx-panel:has(.cv-hx-spot)>*{flex:none}.cv-hx-panel:has(.cv-hx-spot)>:first-child{order:-2}
-.cv-hx-group:has(.cv-hx-spot),.cv-hx-group:has(.cv-hx-spot)+.cv-hx-group{order:-1;border-bottom:1px solid var(--line)}
 .cv-hx-spot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;color:var(--muted);font-size:.84rem}
-.cv-hx-spot input{width:100%;height:32px;margin:0;accent-color:var(--primary);cursor:pointer}.cv-hx-spot input:disabled{cursor:default}.cv-hx-spot span:has(+input:disabled),.cv-hx-spot input:disabled+span{opacity:.5}
+.cv-hx-spot input{width:100%;height:32px;margin:0;accent-color:var(--primary);cursor:pointer}
 
 /* 모양 한 번에 바꾸기 */
 .modal-panel:has(.cv-style-box) { width: min(100%, 1080px); max-height: calc(100dvh - 24px); overflow: hidden; display: flex; padding: 0; }

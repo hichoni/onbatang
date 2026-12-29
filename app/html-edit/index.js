@@ -139,7 +139,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     el('header', { class: 'cv-hx-bar' }, el('div', { class: 'cv-hx-tools' }, button('나가기', close), el('b', { class: 'cv-hx-name', text: filename, title: filename }), el('span', { class: 'cv-hx-beta', text: '시험판' }),
       el('div', { class: 'cv-seg', role: 'group', 'aria-label': '화면 쓰는 방법' }, ...modes), holdBtn, undoBtn, redoBtn,
       el('span', { class: 'cv-hx-space' }), prev, place, next, el('span', { class: 'cv-hx-space' }),
-      ...tools.flatMap((t) => t.bar || []), ...saving.bar), saving.saveBtn), desk, foot, panel);
+      el('div', { class: 'cv-hx-adds' }, ...tools.flatMap((t) => t.bar || [])), ...saving.bar), saving.saveBtn), desk, foot, panel);
 
   function overview() {
     const out = [group('', el('p', { text: editing ? '화면의 글이나 그림을 눌러 고르세요. 끌면 옮겨지고, 글을 두 번 누르면 바로 고칠 수 있어요.' : '발표의 단추와 움직임을 그대로 쓰고 있어요. 고치려면 위에서 고치기를 눌러 주세요.' }))];
@@ -239,8 +239,8 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   function keys(e) {
     if (closed) return; const mod = e.ctrlKey || e.metaKey, key = letter(e), field = e.target.closest?.('input:not([type=color]),textarea,select');
-    // 글을 적는 칸의 Ctrl+Z 는 그 칸의 글을 되돌린다. 목록이나 이미 입힌 숫자에서는 고친 것을 되돌린다.
-    const writing = field && (field.type === 'number' ? field.value !== field.defaultValue : !field.matches('select,[type=checkbox]')); anew = false;
+    // 글을 적는 칸의 Ctrl+Z 는 그 칸의 글을 되돌린다. 목록, 밀대, 이미 입힌 숫자에서는 고친 것을 되돌린다.
+    const writing = field && (field.type === 'number' ? field.value !== field.defaultValue : !field.matches('select,[type=checkbox],[type=range]')); anew = false;
     if (e.key === 'Tab' && panel.contains(e.target)) { pressing = panel; setTimeout(() => { pressing = null; settle(); }); }      // 옮겨 갈 칸이 없어지지 않게, 옮긴 뒤에 그린다
     if (tools.some((t) => t.keys?.(e))) e.preventDefault();
     else if (mod && key === 's') { e.preventDefault(); void saving.keep(); } else if (mod && !writing && (key === 'z' || key === 'y')) { e.preventDefault(); if (key === 'y' || e.shiftKey) redo(); else undo(); } else if (e.key === 'Delete' && !field && info && !foot.contains(e.target)) { e.preventDefault(); remove(); }

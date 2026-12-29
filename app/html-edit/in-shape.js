@@ -16,6 +16,8 @@ export function htmlEditShape(kit) {
     }
     look(['fill', 'stroke']); all.forEach((n) => n.removeAttribute(HOLD)); return by;
   }
+  /** 이 벡터 그림을 통째로 물들일 때 적을 이름. 모양 복사(in-clip.js)도 쓴다. */
+  kit.inkOf = (svg) => (svg.hasAttribute('data-onba-shape') ? 'color' : inkOf(svg));
   /** 작은 벡터 그림을 고르면 그 색을 바꿀 수 있는지 바깥에 알린다. */
   function draw() {
     const node = kit.selected(); if (node === last) return; last = node;

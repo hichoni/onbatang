@@ -13,15 +13,16 @@ export function htmlEditClip(kit) {
   // 물려주는 값(글자)을 먼저, 크기를 맨 나중에 맞춘다. 앞의 것을 맞추면 뒤의 것은 저절로 같아질 때가 많다.
   const FIRST = /^(color|font-.+|line-height|letter-spacing|direction|writing-mode|white-space.*)$/, SIZE = /^(width|height|top|left|right|bottom|margin-.+|grid-template-(columns|rows))$/, ROUNDS = [FIRST, null, SIZE], roundOf = (name) => (FIRST.test(name) ? 0 : SIZE.test(name) ? 2 : 1);
   const SKIP = /^(-webkit-(?!text-|line-clamp|box-orient)|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition|cursor|pointer-events|user-select)/, PLACED = /^(position|top|left|right|bottom|margin-.+|z-index|float)$/;
-  const values = (n) => { const s = getComputedStyle(n), out = {}; for (const name of s) if (!SKIP.test(name)) out[name] = s.getPropertyValue(name); return out; };
-  const parts = (n) => [n, ...[...n.querySelectorAll('*')].filter((c) => !c.closest('[data-oe-off]'))].slice(0, DEEP);
+  const values = (n) => { const s = getComputedStyle(n), out = {}; for (const name of s) if (!SKIP.test(name) && !kit.lends(s.getPropertyValue(name))) out[name] = s.getPropertyValue(name); return out; };
+  const parts = (n) => [n, ...[...n.querySelectorAll(kit.OWN)].filter((c) => !c.closest('[data-oe-off]'))].slice(0, DEEP);
   const wordsOf = (n) => (n.innerText ?? n.textContent).trim();
   /** 벡터 조각은 벡터 안에서만 보인다. 그 조각만 든 벡터 그림을 새로 만들어, 어느 장에나 붙일 수 있게 한다. */
   function vector(node) {
     const { left, top, width, height } = node.getBoundingClientRect(), rect = new DOMRect(left, top, Math.max(width, 2), Math.max(height, 2)), m = node.parentElement.getScreenCTM().inverse();
     const a = new DOMPoint(rect.left, rect.top).matrixTransform(m), b = new DOMPoint(rect.right, rect.bottom).matrixTransform(m), { add, html, css } = kit.twin(node, 'nclip'), piece = document.createElementNS(NS, add.tag);
     for (const [name, value] of Object.entries(add.attrs)) piece.setAttribute(name, value); piece.innerHTML = html; for (const [name, value] of Object.entries(css)) piece.style.setProperty(name, value); piece.setAttribute(ATTR, 'nclip-0');
-    return { rect, looks: [null, ...parts(node).map(values)], edit: { add: { tag: 'svg', attrs: { viewBox: [a.x, a.y, b.x - a.x, b.y - a.y].map(kit.round).join(' '), preserveAspectRatio: 'none' } }, html: piece.outerHTML, css: { overflow: 'visible' } } };
+    const box = document.createElementNS(NS, 'svg'); box.append(piece); kit.borrow(box, 'nclip', box);
+    return { rect, looks: [null, ...parts(node).map(values)], edit: { add: { tag: 'svg', attrs: { viewBox: [a.x, a.y, b.x - a.x, b.y - a.y].map(kit.round).join(' '), preserveAspectRatio: 'none' } }, html: box.innerHTML, css: { overflow: 'visible' } } };
   }
   /** 고른 것을 담는다. 문서 차례로 담아야 겹친 차례가 그대로다. */
   function take() {
@@ -35,7 +36,6 @@ export function htmlEditClip(kit) {
   // ---------- 붙여넣기 ----------
   /** 화면의 rects 자리에 놓을 것을 넣을 칸. 넘치는 것을 가리는 칸이나 담아 둔 것(ids)의 안이면 바깥으로 나간다. 담아 둔 것을 지울 때 함께 사라지지 않게 한다. */
   function slot(rects, ids = []) {
-    const chosen = kit.selected()?.getBoundingClientRect(); if (chosen && (chosen.bottom < 0 || chosen.top > innerHeight)) kit.pick([]);      // 긴 쪽을 내려와 고른 것이 안 보이면 지금 보이는 칸에 넣는다
     const held = ids.map((id) => player.nodeOf(id)).filter(Boolean), shared = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
     const hides = (n) => { const r = n.getBoundingClientRect(), all = r.width >= innerWidth - 2 && r.height >= innerHeight - 2 && r.top < 2 && r.bottom > innerHeight - 2; return !all && getComputedStyle(n).overflow !== 'visible' && rects.some((v) => shared(r, v) < v.width * v.height / 2); };
     let at = kit.home(); for (let n = at; n && n !== document.body; n = n.parentElement) if (held.some((v) => v.contains(n)) || hides(n)) at = n.parentElement;
@@ -54,9 +54,9 @@ export function htmlEditClip(kit) {
       }
       put();
       for (const { made, looks, edit } of all) {
-        [...made.querySelectorAll('*')].slice(0, DEEP - 1).forEach((n, i) => {
+        [...made.querySelectorAll(kit.OWN)].slice(0, DEEP - 1).forEach((n, i) => {
           const look = looks[i + 1], now = getComputedStyle(n); if (!look) return;
-          for (const [name, was] of Object.entries(look)) { const is = roundOf(name) === round ? now.getPropertyValue(name) : was; if (round < 2 ? is !== was : far(was, is)) n.style.setProperty(name, kit.isSvg(n) ? was : kit.scaled(was, kit.fit())); }
+          for (const [name, was] of Object.entries(look)) { const is = roundOf(name) === round ? now.getPropertyValue(name) : was; if (round < 2 ? is !== was : far(was, is)) n.style.setProperty(name, kit.isSvg(n) ? was : kit.scaled(was, kit.fit()), 'important'); }
         });
         edit.html = made.innerHTML;
       }
@@ -87,7 +87,7 @@ export function htmlEditClip(kit) {
     const taken = (by) => held.spots.some((v) => { const n = v.scene === now && player.nodeOf(v.id); if (!n?.isConnected || !kit.seen(n)) return false; const r = n.getBoundingClientRect(); return r.width + r.height > 0 && Math.abs(r.left - first.left - by) < 3 && Math.abs(r.top - first.top - down - by) < 3; });
     let by = 0; while (taken(by)) by += step;
     const at = slot(held.list.map(({ rect: r }) => new DOMRect(r.left, r.top + down, r.width, r.height)), held.spots.map((v) => v.id)); held.spots.push({ id: name(0), scene: now });
-    lay(held.list.map(({ edit, rect, ...more }, i) => ({ ...more, rect, spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), html: edit.html.replaceAll(`${ATTR}="nclip-`, `${ATTR}="${name(i)}-`), css: { ...edit.css, ...flows(more.text && more.looks[0]) } } })), at, (all, put) => {
+    lay(held.list.map(({ edit, rect, ...more }, i) => ({ ...more, rect, spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), html: edit.html.replace(/(data-oe="|onba-)nclip-/g, `$1${name(i)}-`), css: { ...edit.css, ...flows(more.text && more.looks[0]) } } })), at, (all, put) => {
       for (const { made, rect, looks, edit: { css } } of all) if (!looks[0]) { const { to } = kit.basis(made); css.width = `${kit.round(Math.abs(to(rect.width, 0)[0]))}px`; css.height = `${kit.round(Math.abs(to(0, rect.height)[1]))}px`; }
       dress(all, put);
     });
@@ -106,6 +106,7 @@ export function htmlEditClip(kit) {
     const plain = text.replace(/\r\n?/g, '\n'), images = files.filter((f) => /^image\//.test(f.type)), { held } = mine;
     if (files.length && (!plain.trim() || (images.length && /<img[\s>]/i.test(html)))) post('dropped', { files: images.length ? images : files, swap: images.length === 1 && pictured(kit.picked()) });
     else if (held && (plain.trim() === held.text.trim() || !plain.trim())) post('clip', { what: 'paste' });
+    else if (/^HTML 조각 \d+개$/.test(plain.trim())) post('clip', { what: 'lost' });      // 글이 없는 것을 복사한 뒤 창을 새로 열었다
     else if (plain.trim()) post('clip', { what: 'text', text: plain.replace(/^\n+|\s+$/g, '') });
   }
   const pictured = (nodes) => nodes.length === 1 && ['img', 'image'].includes(nodes[0].localName);
@@ -116,28 +117,33 @@ export function htmlEditClip(kit) {
   /** 화면의 1px 이 이 요소가 놓인 칸에서 얼마인지. 줄인 무대나 벡터 사이에서도 글자가 같은 크기로 보이게 한다. */
   const zoom = (n) => Math.hypot(...kit.basis(n).out(1, 0)) || 1;
   function read(node) {
-    const s = getComputedStyle(node), v = (name) => s.getPropertyValue(name), svg = kit.isSvg(node), px = parseFloat(v('font-size')), kind = kit.hasText(node) ? 'text' : ['img', 'image', 'canvas', 'video'].includes(node.localName) ? 'image' : 'box', ink = svg ? v('fill') : v('-webkit-text-fill-color');
+    // own: 이것을 물들이는 모양의 이름, tint: 지금 그 색(칠이 없으면 빈 글). shape: 넣은 도형이면 그 이름
+    const s = getComputedStyle(node), v = (name) => s.getPropertyValue(name), svg = kit.isSvg(node), root = node.localName === 'svg', own = root ? kit.inkOf(node) : svg ? 'fill' : 'background-color', shape = node.getAttribute('data-onba-shape') || '', px = parseFloat(v('font-size')), kind = kit.hasText(node) ? 'text' : ['img', 'image', 'canvas', 'video'].includes(node.localName) ? 'image' : 'box', ink = svg ? v('fill') : v('-webkit-text-fill-color'), tint = own && !(svg && kind === 'text') && CSS.supports('color', v(own)) && !kit.clear(v(own)) ? v(own) : '';
     const lined = parseFloat(v('border-top-width')) > 0 && v('border-top-style') !== 'none', cast = v('box-shadow') !== 'none', rounded = parseFloat(v('border-top-left-radius')) > 0, picture = /url\(/.test(v('background-image'));
-    return { svg, kind, ink: CSS.supports('color', ink) ? ink : '', size: px * zoom(node), opacity: v('opacity'), align: v('text-align'),
+    return { html: !svg && !root, svg, kind, own, tint, shape, ink: CSS.supports('color', ink) ? ink : '', size: px * zoom(node), opacity: v('opacity'), align: v('text-align'),
       letters: { 'font-family': kit.cssOf(node.getAttribute(ATTR))['font-family'] || v('font-family'), 'font-weight': v('font-weight'), 'font-style': v('font-style'), 'text-decoration-line': v('text-decoration-line'), 'text-shadow': v('text-shadow'),
         'letter-spacing': v('letter-spacing') === 'normal' ? 'normal' : `${kit.round(parseFloat(v('letter-spacing')) / px)}em`, 'line-height': v('line-height') === 'normal' ? 'normal' : String(kit.round(parseFloat(v('line-height')) / px)) },
-      filled: svg ? kind === 'box' && !!ink : !kit.clear(v('background-color')) || v('background-image') !== 'none', edged: lined || cast || rounded, stroke: { fill: v('fill'), stroke: v('stroke'), 'stroke-width': v('stroke-width'), 'stroke-dasharray': v('stroke-dasharray') },
+      filled: !!tint || (!svg && !root && v('background-image') !== 'none'), edged: lined || cast || rounded, stroke: { fill: v('fill'), stroke: v('stroke'), 'stroke-width': v('stroke-width'), 'stroke-dasharray': v('stroke-dasharray') },
       fill: { 'background-color': v('background-color'), ...(picture ? {} : { 'background-image': v('background-image'), 'background-clip': v('background-clip') }) }, edge: Object.fromEntries(['border-width', 'border-style', 'border-color', 'border-radius', 'box-shadow'].map((name) => [name, v(name)])) };
   }
-  /** look 의 모양을 node 에 입힐 css. 자리와 크기는 옮기지 않는다. 칠과 테두리가 없는 글의 모양을 칸에 입혀 칸이 사라지지 않게, 갈래가 다르면 있는 것만 입힌다. */
+  /** look 의 모양을 node 에 입힐 css. 자리와 크기, 도형의 생김새는 옮기지 않는다. 칠과 테두리가 없는 글의 모양을 칸이나 도형에 입혀 그것이 사라지지 않게, 갈래가 다르면 있는 것만 입힌다. */
   function worn(look, node) {
-    const svg = kit.isSvg(node), to = read(node), alike = look.kind === to.kind, css = { opacity: look.opacity };
-    if (look.kind === 'text' && to.kind === 'text') {
+    const to = read(node), { svg } = to, alike = look.kind === to.kind, css = { opacity: look.opacity };
+    if (look.kind === 'text' && (to.kind === 'text' || (look.shape && to.html && to.shape && to.shape !== 'line'))) {
       Object.assign(css, look.letters, { 'font-size': `${kit.round(look.size / zoom(node))}px` }, svg || look.svg ? {} : { 'text-align': look.align });
       if (look.ink) Object.assign(css, svg ? { fill: look.ink } : { color: look.ink, '-webkit-text-fill-color': look.ink });
     }
-    if (svg && look.svg && alike && to.kind !== 'image') Object.assign(css, look.stroke);
-    if (!svg && !look.svg && (alike || look.filled) && look.kind !== 'image' && to.kind !== 'image') Object.assign(css, look.fill);
-    if (!svg && !look.svg && (alike || look.edged)) Object.assign(css, look.edge);
-    if (svg !== look.svg && look.kind === 'box' && to.kind === 'box' && look.filled) Object.assign(css, svg ? { fill: look.fill['background-color'] } : { 'background-color': look.ink, 'background-image': 'none' });
+    const paints = look.kind !== 'image' && to.kind !== 'image';
+    if (svg && look.svg) { if (alike && paints) Object.assign(css, look.stroke); } else if (to.html && look.html) {
+      if (paints && (look.filled || (alike && !to.shape))) Object.assign(css, look.fill);
+      if (alike || look.edged) { Object.assign(css, look.edge); if (look.shape !== to.shape) delete css['border-radius']; }
+    } else if (paints && look.tint && to.own && (to.kind === 'box' || to.shape)) Object.assign(css, { [to.own]: look.tint }, to.html ? { 'background-image': 'none' } : {});
     return css;
   }
-  const wear = (look, nodes) => kit.land(nodes.map((n) => ({ id: kit.idOf(n), css: worn(look, n) })));
+  function wear(look, nodes) {
+    const list = nodes.map((n) => ({ id: kit.idOf(n), css: worn(look, n), was: getComputedStyle(n).opacity })).filter(({ css, was }) => Object.keys(css).length > 1 || css.opacity !== was);
+    if (list.length) kit.land(list.map(({ id, css }) => ({ id, css }))); else post('brush', { what: 'none' });
+  }
   /** 모양 복사를 켜고 끈다. keep 이면 끌 때까지 누르는 것마다 입힌다. */
   function brush(on, keep = false) {
     const node = kit.selected(); if (!on) mine.brush = null; else if (!mine.brush && node) { kit.finish(); mine.brush = { look: read(node) }; }

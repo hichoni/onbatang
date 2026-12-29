@@ -31,13 +31,13 @@ export function shapeTool(app) {
 
   // ---------- 도형 고르는 창 ----------
   const open = button('도형 넣기', () => (menu ? shut() : show()), { 'aria-expanded': 'false', title: '네모, 화살표, 말풍선 같은 도형을 넣어요' });
-  const shut = (focus = false) => { if (!menu) return; menu.remove(); menu = null; open.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', away, true); if (focus) open.focus(); };
-  const away = (e) => { if (!menu?.contains(e.target) && e.target !== open) shut(); };
+  const shut = (focus = false) => { if (!menu) return; menu.remove(); menu = null; open.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', away, true); removeEventListener('resize', resized); if (focus) open.focus(); };
+  const resized = () => shut(), away = (e) => { if (!menu?.contains(e.target) && e.target !== open) shut(); };
   const add = (shape) => { shut(); tell('insert', { id: app.newId(), ...recipe(shape) }); app.focus(); };
   function show() {
     hideToast(); const tile = (s) => el('button', { type: 'button', dataset: { shape: s.id }, onClick: () => add(s) }, el('i', {}, shapeThumb(s.id)), el('span', { text: s.name }));
     menu = el('div', { class: 'cv-hx-shapes', role: 'group', 'aria-label': '도형 고르기', onFocusout: (e) => { if (e.relatedTarget && e.relatedTarget !== open && !menu?.contains(e.relatedTarget)) shut(); } }, ...GROUPS.flatMap((g) => [el('h3', { text: g.name }), el('div', { role: 'group', 'aria-label': g.name }, ...SHAPE_ASSETS.filter((s) => s.group === g.id).map(tile))]));
-    open.after(menu); open.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', away, true);
+    open.after(menu); open.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', away, true); addEventListener('resize', resized);
     const r = open.getBoundingClientRect(); Object.assign(menu.style, { top: `${r.bottom + 6}px`, left: `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.left))}px` }); menu.style.maxHeight = `${innerHeight - r.bottom - 18}px`; menu.querySelector('button').focus();
   }
   /** 창 안에서는 화살표로 옆과 위아래의 도형으로 간다. 고른 것을 옮기거나 지우는 데 쓰이지 않는다. */

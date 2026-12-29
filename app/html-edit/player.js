@@ -246,7 +246,8 @@ export function installEdits(first) {
       if (!node?.isConnected) { todo.push(edit); continue; }
       if (held(node)) continue;
       check(node);
-      const sig = signature(node), strict = !edit.sig || sig === edit.sig, other = Number.isInteger(edit.scene) && now !== null ? now !== edit.scene : !!edit.path && !edit.live;
+      // 스크립트가 만든 그림은 바꾸고 나면 지문(주소)이 달라진다. 우리가 바꾼 주소면 같은 것으로 본다.
+      const sig = signature(node), strict = !edit.sig || sig === edit.sig || (edit.src !== undefined && node.getAttribute(node.namespaceURI === NS ? 'href' : 'src') === edit.src), other = Number.isInteger(edit.scene) && now !== null ? now !== edit.scene : !!edit.path && !edit.live;
       if (!strict && soft(sig) !== soft(edit.sig) && other) { node.removeAttribute(ATTR); if (/^\d+$/.test(edit.id)) { node.setAttribute(AWAY, edit.id); gone.set(edit.id, node); } state.nodes.delete(edit.id); state.before.delete(node); } else mine.set(edit, strict);
     }
     // 2. 아직 자리를 못 찾은 것을 찾는다.
