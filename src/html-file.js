@@ -1,11 +1,25 @@
 import {installHtmlPresentation} from './html-presentation.js';
 // Uploaded documents stay inert until opened in an opaque-origin sandbox.
-export const HTML_FILE_MAX_BYTES = 50 * 1024 * 1024;
+export const HTML_FILE_MAX_BYTES = 100 * 1024 * 1024;
+// Bound temporary memory even when a presentation is near 100 MiB.
+export function htmlFits(html) {
+  if (typeof html !== 'string' || html.length > HTML_FILE_MAX_BYTES) return false;
+  if (html.length * 3 <= HTML_FILE_MAX_BYTES) return true;
+  let bytes = 0, start = 0;
+  const encoder = new TextEncoder(), buf = new Uint8Array(256 * 1024);
+  while (start < html.length) {
+    const {read, written} = encoder.encodeInto(html.slice(start, start + buf.length), buf);
+    bytes += written;
+    if (!read || bytes > HTML_FILE_MAX_BYTES) return false;
+    start += read;
+  }
+  return true;
+}
 export const cleanHtmlPoster = value => typeof value === 'string' && value.length <= 400000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : '';
 export const isHtmlFile = file => /\.html?$/i.test(file?.name || '') || file?.type?.split(';')[0].trim().toLowerCase() === 'text/html';
 export function cleanHtmlFile(value) {
   if (!value || typeof value.html !== 'string' || !value.html.trim() || value.html.includes('\0')) return null;
-  if (value.html.length > HTML_FILE_MAX_BYTES || new TextEncoder().encode(value.html).length > HTML_FILE_MAX_BYTES) return null;
+  if (!htmlFits(value.html)) return null;
   const filename = String(value.filename || 'HTML 자료.html').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160) || 'HTML 자료.html';
   const poster=cleanHtmlPoster(value.poster);
   return { html: value.html, filename, ...(poster ? {poster} : {}) };

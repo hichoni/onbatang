@@ -12,7 +12,7 @@ import {cleanStory,copyStoryBindings} from '../src/story.js';
 
 /** 고를 수 있는 화면 비율(aspect 는 가로 ÷ 세로). */
 import { cleanEffect, effectable } from '../src/effect-assets.js';
-import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice } from '../src/document.js';
+import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, LOGO_ALT } from '../src/document.js';
 import { relink } from '../src/links.js';
 import { cleanActivity } from '../src/activity.js';
 import {cleanCrop} from '../src/crop.js';
@@ -175,7 +175,7 @@ export function unusedVideos(files, designId, used, more = []) {
 }
 
 // Visual fields remain compatible with model.js; nested extension data is explicitly validated.
-const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
+const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'deco', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
 const cleanSlide = (d, index, documentId) => {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('INVALID_PAGE', `slides.${index}`, d);
   const pageId = d.id ?? legacyId('p', `${documentId}:page:${index}`);
@@ -531,4 +531,11 @@ export function cleanBrand(raw) {
   if (!name || name.length > 40 || !logo || logo.length > 2000 || logo.startsWith('//')) return null;
   if (!/^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml)[;,]|\.{0,2}\/|[a-z0-9_-]+\/)/i.test(logo) || /^[a-z][a-z0-9+.-]*:/i.test(logo) && !/^(?:https|data):/i.test(logo)) return null;
   return { name, logo };
+}
+
+/** 자료의 무게(바이트). 장마다 똑같이 들어간 학교 로고는 한 번만 센다(로고 때문에 활동이나 결과를 못 넣는 일이 없게). */
+export function recordWeight(record) {
+  const seen = new Set();
+  const text = JSON.stringify(record, function (key, v) { if (key !== 'url' || this.alt !== LOGO_ALT) return v; if (seen.has(v)) return ''; seen.add(v); return v; });
+  return new TextEncoder().encode(text).length;
 }

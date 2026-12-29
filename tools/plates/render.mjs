@@ -1,0 +1,37 @@
+// node render.mjs <장면 파일.mjs> [결과 폴더] [장면 이름들(쉼표) 또는 all] [draft|final]
+// 장면 파일은 export default { 이름: { w, h, cam:[x,y,z], at:[x,y,z], fov, apert, focus, cut(투명 바탕), bounces, spp, exposure, sat, grain, quality, glsl, far, step, flat, post } }
+//   flat: true 면 입체 대신 평면을 칠한다. glsl 에 vec4 paint(vec2 p, vec2 uv) 를 적는다(p 는 세로 -1~1, uv 는 0~1. 색은 빛의 양이라 srgb() 로 적는다).
+//   post: 다 그린 뒤의 손질. vec4 post(vec4 c, vec2 px) 를 적는다. 둘레의 색은 img(px) 로 읽는다(망점, 판화). 여기의 색은 화면에 보이는 값 그대로다.
+import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';import {pathToFileURL} from 'node:url';import {resolve,join} from 'node:path';import {tmpdir} from 'node:os';
+import {HEAD,TAIL} from './core.glsl.js';
+// Playwright 는 MINICAN_PLAYWRIGHT_PATH(모듈 파일)로 알린다. 한 번에 하나만 그리도록 임시 폴더에 자물쇠를 둔다.
+const [file,out='out',names='all',mode='draft']=process.argv.slice(2),lock=join(tmpdir(),'onbatang-plates-lock');
+// 자물쇠 안의 owner 에 주인의 번호를 적는다. 주인이 끊겨 남은 자물쇠는 기다리던 쪽이 치운다(번호가 없는 것은 10분이 지나야 치운다).
+const alive=pid=>{try{process.kill(pid,0);return true}catch(e){return e.code==='EPERM'}};
+const dead=async dir=>{try{const pid=+await readFile(join(dir,'owner'),'utf8');if(pid)return !alive(pid)}catch{}try{return Date.now()-(await stat(dir)).mtimeMs>600000}catch{return false}};
+const clear=async()=>{if(!await dead(lock))return;const old=`${lock}-${process.pid}`;try{await rename(lock,old)}catch{return}if(await dead(old))await rm(old,{recursive:true,force:true});else await rename(old,lock).catch(()=>{})};
+let ok=false;for(let n=0;n<600&&!ok;n++){try{await mkdir(lock);await writeFile(join(lock,'owner'),String(process.pid));ok=true}catch{await clear();await new Promise(r=>setTimeout(r,500))}}if(!ok){console.log('다른 렌더링이 끝나지 않음');process.exit(2)}
+const free=()=>rm(lock,{recursive:true,force:true});process.on('SIGTERM',async()=>{await free();process.exit(1)});
+const guard=setTimeout(async()=>{console.log('시간 넘김');await free();process.exit(3)},150000);
+try{const scenes=(await import(pathToFileURL(resolve(file)).href)).default;await mkdir(out,{recursive:true});
+const {chromium}=await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+const b=await chromium.launch({channel:'msedge',headless:true,args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist','--force_high_performance_gpu']}),p=await b.newPage();
+await p.setContent('<canvas id=c></canvas>');
+for(const [name,s] of Object.entries(scenes)){if(names!=='all'&&!names.split(',').includes(name))continue;s.cam||=[0,0,5];s.at||=[0,0,0];const t0=Date.now(),k=mode==='final'?1:.5,w=Math.round(s.w*k),h=Math.round(s.h*k),total=mode==='final'?(s.spp||400):Math.min(64,s.spp||64);
+ const r=await p.evaluate(async({s,w,h,total,HEAD,TAIL})=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false,alpha:true});if(!g)return{err:'WebGL2 없음'};if(!g.getExtension('EXT_color_buffer_float'))return{err:'float 없음'};
+  const sh=(t,src)=>{const o=g.createShader(t);g.shaderSource(o,src);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(o).slice(0,900));return o};
+  const prog=(f)=>{const q=g.createProgram();g.attachShader(q,sh(g.VERTEX_SHADER,'#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'));g.attachShader(q,sh(g.FRAGMENT_SHADER,f));g.linkProgram(q);if(!g.getProgramParameter(q,g.LINK_STATUS))throw Error(g.getProgramInfoLog(q)||'link');return q};
+  try{const SPP=4,back=/vec3\s+back\s*\(/.test(s.glsl)?'':'\nvec3 back(vec3 rd){return sky(rd);}\n';const main=prog(s.flat?`${HEAD}\n${s.glsl}\nvoid main(){uvec2 px=uvec2(gl_FragCoord.xy);s0=px.x*1973u+px.y*9277u+uint(F)*26699u+uint(seed*1000.)+1u;pcg();pcg();vec4 a=vec4(0);for(int k=0;k<${SPP};k++){vec2 q=gl_FragCoord.xy-.5+vec2(rnd(),rnd());a+=paint((2.*q-R)/R.y,q/R);}outC=a;}`:`${HEAD}\n#define SPP ${SPP}\n#define FAR ${(s.far||40).toFixed(1)}\n#define STEP ${(s.step||.9).toFixed(2)}\n${s.glsl}${back}${TAIL}`);
+  const show=prog(`#version 300 es\nprecision highp float;uniform sampler2D T;uniform float N,ex,sat,grain,con;uniform bool cut;out vec4 o;float h(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+vec3 tone(vec3 x){x*=ex;vec3 a=max(vec3(0),x-.004);vec3 agx=pow((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),vec3(1./2.2));vec3 lin=pow(clamp(x,0.,1.),vec3(1./2.2));return mix(lin,agx,con);}
+uniform vec2 R;vec4 img(vec2 px){vec4 v=texelFetch(T,ivec2(clamp(px,vec2(0),R-1.)),0)/N;float al=cut?clamp(v.a,0.,1.):1.;return vec4(tone(cut&&al>0.?v.rgb/al:v.rgb),al);}
+${s.post||''}
+void main(){vec4 v=texelFetch(T,ivec2(gl_FragCoord.xy),0)/N;float al=cut?clamp(v.a,0.,1.):1.;vec3 c=tone(cut&&al>0.?v.rgb/al:v.rgb);float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,sat);${s.post?'{vec4 q=post(vec4(c,al),gl_FragCoord.xy);c=q.rgb;al=q.a;}':''}c+=(h(gl_FragCoord.xy)-.5)*grain;o=vec4(clamp(c,0.,1.),al);}`);
+  const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);g.texStorage2D(g.TEXTURE_2D,1,g.RGBA32F,w,h);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);const fb=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,fb);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,tex,0);
+  if(!g.getExtension('EXT_float_blend'))return{err:'float blend 없음'};g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.viewport(0,0,w,h);g.useProgram(main);const U=n=>g.getUniformLocation(main,n);g.uniform2f(U('R'),w,h);g.uniform3fv(U('camP'),s.cam);g.uniform3fv(U('camT'),s.at);g.uniform1f(U('fov'),(s.fov||35)*Math.PI/180);g.uniform1f(U('apert'),s.apert||0);g.uniform1f(U('focusD'),s.focus||Math.hypot(...s.cam.map((v,i)=>v-s.at[i])));g.uniform1f(U('seed'),s.seed||1);g.uniform1i(U('cut'),s.cut?1:0);g.uniform1i(U('BOUNCES'),s.bounces||7);
+  g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE);g.enable(g.SCISSOR_TEST);const tile=200,passes=Math.ceil(total/SPP),px=new Uint8Array(4);
+  for(let f=0;f<passes;f++){g.uniform1i(U('F'),f);for(let y=0;y<h;y+=tile)for(let x=0;x<w;x+=tile){g.scissor(x,y,tile,tile);g.drawArrays(g.TRIANGLES,0,3)}g.finish();if(f%4===3)await new Promise(r=>setTimeout(r,0))}
+  g.disable(g.BLEND);g.disable(g.SCISSOR_TEST);g.bindFramebuffer(g.FRAMEBUFFER,null);g.useProgram(show);g.uniform2f(g.getUniformLocation(show,'R'),w,h);g.uniform1f(g.getUniformLocation(show,'N'),passes*SPP);g.uniform1f(g.getUniformLocation(show,'ex'),s.exposure||1);g.uniform1f(g.getUniformLocation(show,'sat'),s.sat??1);g.uniform1f(g.getUniformLocation(show,'con'),s.film??.6);g.uniform1f(g.getUniformLocation(show,'grain'),s.grain||0);g.uniform1i(g.getUniformLocation(show,'cut'),s.cut?1:0);g.drawArrays(g.TRIANGLES,0,3);
+  const info=g.getExtension('WEBGL_debug_renderer_info');const url=c.toDataURL('image/webp',s.quality||.86),png=c.toDataURL('image/png');g.getExtension('WEBGL_lose_context')?.loseContext();return{url,png,gpu:info&&g.getParameter(info.UNMASKED_RENDERER_WEBGL)}}catch(e){return{err:e.message}}},{s,w,h,total,HEAD,TAIL});
+ if(r.err){console.log(name,'실패:',r.err);continue}const wb=Buffer.from(r.url.split(',')[1],'base64');if(mode==='final')await writeFile(`${out}/${name}.webp`,wb);await writeFile(`${out}/${name}.png`,Buffer.from(r.png.split(',')[1],'base64'));console.log(name,w+'x'+h,Math.round(wb.length/1024)+'KB(webp)',((Date.now()-t0)/1000).toFixed(1)+'초',r.gpu||'')}
+await b.close()}catch(e){console.log('실패',e.message)}finally{clearTimeout(guard);await free()}process.exit(0);

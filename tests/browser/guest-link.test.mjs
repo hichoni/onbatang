@@ -91,7 +91,7 @@ test('7-day links: anyone makes a view link and an edit link, no video, says whe
   await page.locator('.cv-down-btn').click(); await page.locator('.cv-down-format[data-type=link]').click();
   const body = await page.locator('.cv-down-body').innerText();
   assert.match(body, /보기 링크: 받은 사람이 발표처럼 그대로 봐요/); assert.match(body, /고치기 링크: 받은 사람의 온바탕에 사본이 생겨/);
-  assert.match(body, /7일 동안만 열려요/); assert.match(body, /사진 포함 60MB까지, 하루에 5개까지/);
+  assert.match(body, /7일 동안만 열려요/); assert.match(body, /사진 포함 60MB까지, HTML 한 장은 100MB까지 공유할 수 있어요. 하루에 5개까지/);
   assert.match(body, /바탕 영상 1개는 7일 링크에 실리지 않아요/);
   assert.equal(await page.locator('[data-copy-members]').count(), 0);
   const save = page.locator('[data-download-save]');
@@ -163,7 +163,7 @@ test('7-day links: anyone makes a view link and an edit link, no video, says whe
   await dialog.locator('[data-guest-mode=edit]').click();
   state.fail = 'onbatang_guest_limit';
   await dialog.locator('[data-guest-create]').click();
-  await dialog.getByText(/하루에 5개까지 만들 수 있어요/).waitFor();
+  await dialog.getByText(/^링크는 하루에 5개까지 만들 수 있어요/).waitFor();
   state.fail = 'PGRST202';
   await dialog.locator('[data-guest-create]').click();
   await dialog.getByText(/링크 서버가 아직 준비되지 않았어요/).waitFor();

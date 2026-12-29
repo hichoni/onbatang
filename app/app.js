@@ -74,12 +74,15 @@ import {
   RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, exportSizesFor, isBanner, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
-  migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion,
+  migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight,
 } from './designs.js';
 import { saveVideo, listVideos, removeVideos, placeVideo, ownVideos } from './videos.js';
 import { saveVoice, loadVoice, listVoices, removeVoices, ownVoices } from './voices.js';
 import { moveToTrash, restoreRecords, listTrash, readTrashed, dropTrash, sweepTrash, shownRows } from './trash.js';
 import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
+import { openStylePanel } from './style-panel.js';
+import { openMyTemplates } from './my-templates-panel.js';
+import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
 import { listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
@@ -348,7 +351,7 @@ function upsert(record) {
 // ---------- 첫 화면: 소개 + 새로 만들기(빈 그림 · 템플릿) 띠 · 내 그림 ----------
 // 첫 화면의 "틀로 시작하기": 기본 틀과 주제 테마는 표지를 고르면 그 벌의 장이 모두 들어간 자료로 시작한다(layouts.js 의 deckOf).
 // 학교 문서와 포스터·현수막은 인쇄하는 것이라 빈 종이를 맨 앞에 둔다.
-const STARTS = [['studio', '기본 틀'], ['theme', '주제 테마'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['poster', '포스터·현수막'], ['collection', '디자인 세트']];
+const STARTS = [['studio', '기본 틀'], ['mine', '내 틀'], ['theme', '주제 테마'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['poster', '포스터·현수막'], ['collection', '디자인 세트']];
 let startTab = 'studio';
 let startScroll = 0;
 /** 한 줄 템플릿: 터치·트랙패드·키보드는 브라우저의 가로 스크롤을 그대로 쓴다. */
@@ -400,9 +403,12 @@ const thumbAspect = (layout) => ratioOf(layout?.ratio || DEFAULT_RATIO).aspect;
 let startWatch = null;
 function startView(layout) {
   const view = el('span', { class: 'cv-start-view', 'aria-hidden': 'true' });
-  if (!window.IntersectionObserver) { view.append(layoutThumb(layout)); return view; }
-  startWatch ||= new IntersectionObserver((rows) => { for (const row of rows) if (row.isIntersecting && row.target.isConnected && !S.open) { startWatch.unobserve(row.target); row.target.drawStart?.(); } }, { rootMargin: '160px 320px' });
   view.drawStart = () => { view.drawStart = null; view.append(layoutThumb(layout)); };
+  return watchStart(view);
+}
+function watchStart(view) {
+  if (!window.IntersectionObserver) { view.drawStart(); return view; }
+  startWatch ||= new IntersectionObserver((rows) => { for (const row of rows) if (row.isIntersecting && row.target.isConnected && !S.open) { startWatch.unobserve(row.target); row.target.drawStart?.(); } }, { rootMargin: '160px 320px' });
   startWatch.observe(view);
   return view;
 }
@@ -415,7 +421,8 @@ function layoutThumb(layout) {
  * 새 그림을 연다. 지정된 틀의 비율을 따르고, 빈 그림과 비율 없는 틀은 16:9로 시작한다.
  * tile 은 누른 템플릿 단추(그 작은 그림이 커지면서 열린다).
  */
-function startNew(layoutId = '', tile = null, ratio = '') {
+let startWaiting = false;
+async function startNew(layoutId = '', tile = null, ratio = '') {
   if (S.open || !S.list || moving) return;
   const layout = layoutId ? layoutList().find((l) => l.id === layoutId) : null;
   if (layout?.collection && layout.cover) { void startCollection(layout.collection); return; }
@@ -423,7 +430,18 @@ function startNew(layoutId = '', tile = null, ratio = '') {
   if (layout) {
     setupApp(record.ratio);          // 템플릿의 도형 높이는 그림의 모양에 맞춰 만들어진다
     // 한 벌로 쓰는 틀의 표지를 고르면 그 벌의 장이 모두 들어간 자료로 시작한다.
-    record.slides = deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) }));
+    const slides = () => { setupApp(record.ratio); return deckOf(layout, layoutList()).map((l) => ({ bg: l.bg, items: layoutItems(l.id) })); };
+    record.slides = slides();
+    // 틀의 그림은 먼저 받아서 자료 안에 담는다(그림이 있는 틀에서만 기다린다).
+    const ready = settings().readyLayout?.(record.slides.flatMap((slide) => slide.items));
+    if (ready) {
+      if (startWaiting) return;
+      startWaiting = true;
+      tile?.setAttribute('aria-busy', 'true');
+      try { await ready; } catch (error) { console.warn(error); toast('틀의 그림을 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4500); return; } finally { startWaiting = false; tile?.removeAttribute('aria-busy'); }
+      if (S.open || moving) return;
+      record.slides = slides();
+    }
   }
   // 작은 그림과 새 그림의 모양이 같을 때에만 그 그림을 키워서 연다(모양이 다르면 찌그러져 보인다).
   const from = Math.abs(aspectOf(record) - thumbAspect(layout)) < 0.01 ? tile?.querySelector('.fe-card') : null;
@@ -433,6 +451,44 @@ function startNew(layoutId = '', tile = null, ratio = '') {
     // 좁은 화면에서는 장 목록이 접혀 있어 표지 한 장뿐인 것처럼 보인다
     if (record.slides.length > 1 && window.matchMedia?.('(max-width: 899px)').matches) toast(`${record.slides.length}장이 들어 있어요. 장 목록에서 모두 볼 수 있어요.`, 3500);
   }, 'open', from);
+}
+
+/** 첫 화면에서 내 틀로 새 자료를 시작한다: 틀에 담긴 장이 모두 들어간다. */
+async function startMine(row, tile = null) {
+  if (S.open || !S.list || moving || startWaiting) return;
+  if (homeEntries(S.list, homeGroups(S.list)).length >= MAX_DESIGNS) { toast('새 그림을 둘 공간이 없어요. 내 그림 목록을 확인해 주세요.'); return; }
+  startWaiting = true;
+  tile?.setAttribute('aria-busy', 'true');
+  let slides = null;
+  try { slides = await readTemplate(row.id); } catch (error) { console.warn(error); } finally { startWaiting = false; tile?.removeAttribute('aria-busy'); }
+  if (S.open || moving) return;
+  if (!slides?.length) { toast('이 틀을 불러오지 못했어요. 다시 눌러 주세요.', 4000); return; }
+  const record = newRecord(row.ratio, nextNumber(S.list));
+  setupApp(record.ratio);
+  record.slides = freshSlides(slides);
+  transit(() => { if (!S.open) openDesign(record, true); }, 'open', tile?.querySelector('.fe-card'));
+}
+/** 첫 화면의 내 틀 목록. 다 읽으면 그 줄만 다시 그린다. */
+let mineRows = null, mineFailed = false;
+async function loadMine(track, full) {
+  const was = JSON.stringify([mineRows, mineFailed]);
+  try { mineRows = await listTemplates(); mineFailed = false; } catch (error) { console.warn(error); mineRows = []; mineFailed = true; }
+  if (!track.isConnected || startTab !== 'mine' || was === JSON.stringify([mineRows, mineFailed])) return;
+  const left = track.scrollLeft, id = track.contains(document.activeElement) ? document.activeElement.dataset.myTemplate : '';
+  paintMine(track, full);
+  track.scrollLeft = left;
+  if (id) track.querySelector(`[data-my-template="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+function paintMine(track, full) {
+  if (!mineRows) { track.replaceChildren(el('p', { class: 'cv-mine-empty muted', role: 'status', text: '내 틀을 불러오고 있어요.' })); return; }
+  if (!mineRows.length) {
+    track.replaceChildren(el('p', { class: 'cv-mine-empty muted', role: 'status', text: mineFailed ? '이 브라우저에서는 내 틀을 불러올 수 없어요.' : '아직 저장한 틀이 없어요. 꾸미는 화면의 틀 칸에서 내 틀을 누르면 지금 장이나 자료 전체를 저장할 수 있어요.' }));
+  } else track.replaceChildren(...mineRows.map((row) => {
+    const view = el('span', { class: 'cv-start-view', 'aria-hidden': 'true' });
+    view.drawStart = async () => { view.drawStart = null; try { const cover = await readTemplateCover(row.id); if (cover) view.append(fitView(templateView(cover, row.ratio), ratioOf(row.ratio).aspect)); } catch (error) { console.warn(error); } };
+    return el('button', { class: 'cv-start', type: 'button', disabled: full, dataset: { myTemplate: row.id }, onClick: (e) => void startMine(row, e.currentTarget) }, watchStart(view), el('b', { text: row.pages > 1 ? `${row.name} ${row.pages}장` : row.name }));
+  }));
+  track.dispatchEvent(new Event('scroll'));          // 줄의 좌우 단추를 새 너비에 맞춘다
 }
 
 async function startCollection(id) {
@@ -548,7 +604,7 @@ function render() {
   const oldRail = app.querySelector('.cv-start-list');
   if (oldRail?.dataset.starts === startTab) startScroll = oldRail.scrollLeft;
   const focused = document.activeElement?.closest('.cv-start');
-  const focusedLayout = oldRail?.contains(focused) ? focused.dataset.layout : '';
+  const focusedLayout = oldRail?.contains(focused) ? focused.dataset.layout : '', focusedMine = oldRail?.contains(focused) ? focused.dataset.myTemplate : '';
   const focusedControl = document.activeElement?.closest('.cv-start-arrow, .cv-seg-btn');
   const focusedSelector = app.contains(focusedControl) ? focusedControl.classList.contains('cv-start-prev') ? '.cv-start-prev'
     : focusedControl.classList.contains('cv-start-next') ? '.cv-start-next'
@@ -565,7 +621,8 @@ function render() {
   const here = new Set(list.map((r) => r.id));
   const away = loading ? [] : cloudEntries(S.cloud.filter((r) => !here.has(r.id)));
   // 주제 테마는 표지만 보여 준다(내용 장은 꾸미는 화면의 템플릿 칸에서 넣는다). 이름은 테마의 이름.
-  const starts = startTab === 'theme'
+  const starts = startTab === 'mine' ? []
+    : startTab === 'theme'
     ? layoutList().filter((l) => l.cover && !l.occasion && !l.collection && !l.studio).map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`])
     : startTab === 'collection' ? layoutList().filter(l => l.collection && l.cover)
       .sort((a,b) => Number(b.animated) - Number(a.animated))
@@ -713,7 +770,9 @@ function render() {
     el('p', { class: 'cv-note', text: `${sync ? `그림은 이 기기에 먼저 저장한 뒤 내 계정에도 저장돼요. ${videoMB() ? `바탕 영상도 한 개 ${videoMB()}MB까지 올라가요(더 큰 영상은 이 기기에만 있어요).` : '바탕에 깐 영상만 이 기기에 남아요.'}` : '그림은 이 기기(이 브라우저)에만 저장돼요(서버로 올라가지 않아요). 다른 기기에서는 보이지 않으니, 다 만든 그림은 내려받아 두세요.'} 그림의 모양(정사각형·세로·가로·길게)은 꾸미는 화면에서 언제든 바꿀 수 있어요.` }),
     // 지금 쓰는 온바탕의 버전: 맨 아래에 작고 옅게(새 배포가 들어왔는지 알 수 있게).
     el('p', { class: 'cv-version', dataset: { onbatangVersion: ONBATANG_VERSION }, text: `온바탕 v${ONBATANG_VERSION}` })));
+  if (startTab === 'mine') paintMine(track, loading || full);          // 줄을 먼저 채워야 보던 자리로 돌아간다
   homeRail = mountStartRail(track, previous, next);
+  if (startTab === 'mine') void loadMine(track, loading || full);
   if(activityAuthoring&&appMaker){
     const prefix=storageName()+'.native-helper-v1.';
     void listAiTasks(prefix).then(rows=>{if(!hero.isConnected)return;
@@ -724,6 +783,7 @@ function render() {
     }).catch(()=>{});
   }
   if (focusedLayout) track.querySelector(`[data-layout="${CSS.escape(focusedLayout)}"]`)?.focus({ preventScroll: true });
+  else if (focusedMine) track.querySelector(`[data-my-template="${CSS.escape(focusedMine)}"]`)?.focus({ preventScroll: true });
   else if (focusedSelector) templates.querySelector(focusedSelector)?.focus({ preventScroll: true });
 }
 
@@ -1269,7 +1329,7 @@ function openDesign(record, isNew) {
     } : null,
     notify: toast,
     // 같이 고치는 사람의 온바탕이 표를 모르는 옛 판이면 표를 넣지 않는다(그 사람 화면에서 빠지거나, 시작한 사람의 그림으로 다시 맞출 때 사라진다)
-    tableNote: () => (O.co?.lacks?.('table') ? '같이 고치는 사람의 온바탕이 옛 판이라 지금은 표를 넣을 수 없어요. 모두 화면을 새로 고친 뒤 다시 들어와 주세요.' : ''),
+    tableNote: () => (O.co?.lacks?.('table') ? TABLE_NOTE : ''),
     canPaste: item => [...(item.assetRefs || []), ...(item.source?.assetId ? [item.source.assetId] : [])]
       .every(id => O.record.assets.some(asset => asset.id === id)),
     // 올린 파일 목록: 이 그림에 올린 사진들(슬라이드가 여러 장이어도 목록은 하나다). 저장할 때 편집기에서 꺼내 기록에 넣는다.
@@ -1285,6 +1345,8 @@ function openDesign(record, isNew) {
     // 카드의 빈 곳(과 그 둘레)을 우클릭하면 나오는 장(슬라이드) 메뉴
     slideMenu: () => slideMenuGroups(O),
     outline: { open: () => openOutline(O) },
+    deckStyle: { open: () => openDeckStyle(O) },
+    myTemplates: { open: () => openMine(O) },
     // 영상 장면(그 장의 바탕에 까는 영상): 파일은 이 기기에 두고(videos.js), 어느 그림에 딸린 것인지 함께 적는다.
     // 저장하지 못하면 오류가 나고, 편집기가 영상을 넣지 않은 채 알린다(저장되지 않은 영상을 그림에 적어 두지 않는다).
     saveVideo: embedMode ? null : (made) => saveVideo({ blob: made.blob, design: O.record.id, seconds: made.seconds }),
@@ -2029,6 +2091,8 @@ function slideMenuGroups(O, { strip = false } = {}) {
       ...(O.editor.getDesign().activity?.kind === 'wall' && activityAuthoring && wallAction ? [{ icon: 'check', label: '한바탕 바꾸기', run: () => configureWall(O, true) }] : [])],
     strip ? [] : [
       { icon: 'swap', label: '찾아 바꾸기', run: () => openFindReplace(O) },
+      { icon: 'palette', label: '모양 한 번에 바꾸기', run: () => openDeckStyle(O) },
+      { icon: 'template', label: '내 틀', run: () => openMine(O) },
       { icon: 'check', label: '단축키 보기', hint: '?', run: () => openShortcuts() },
       { icon: 'check', label: '새 기능 보기', run: () => openWhatsNew() },
     ],
@@ -2133,6 +2197,57 @@ function openFindReplace(O) {
     el('div', { class: 'cv-find-actions' }, el('button', { class: 'btn btn-ghost', type: 'button', onClick: closeModal }, '닫기'), all)), { onClose: () => O.editor.refresh() });
   update();
   requestAnimationFrame(() => find.focus());
+}
+// 모양 한 번에 바꾸기: 지금 연 자료(여러 파트면 지금 연 파트)의 모든 장에 색 · 글꼴 · 학교 로고를 입힌다(style-panel.js).
+function openDeckStyle(O) {
+  if (O.closed || O.aiWorking || O.inlineImport || videoBusy(O)) return;
+  const aspect = aspectOf(O.record);
+  openStylePanel({
+    slides: () => currentSlides(O), at: O.at, aspect, fonts: fontList(), view: (slide) => slideView(slide, aspect, 360),
+    note: O.materialDeck ? '여러 파트로 된 전체 자료는 지금 연 파트의 장에만 입혀요.' : '',
+    onApply: async (make, { one, isClosed }) => {
+      O.slides[O.at] = O.editor.getDesign();
+      const base = O.slides, now = base.slice(), next = await make(now);
+      // 만드는 사이에 장이 바뀌었으면(같이 고치는 사람, 화면을 닫음) 그 일을 덮어쓰지 않게 그만둔다. 입히는 동안 창을 닫았을 때도 그만둔다
+      if (isClosed() || O.closed || S.open !== O || O.slides !== base || base.length !== now.length || base.some((s, i) => s !== now[i])) return false;
+      const n = next.reduce((k, s, i) => k + (s === now[i] ? 0 : 1), 0);
+      if (n) changeSlides(O, (_, at) => [next, at]);
+      toast(!n ? '바뀐 곳이 없어요.' : `${one ? `${next.findIndex((s, i) => s !== now[i]) + 1}번째 장의` : `${n}장의`} 모양을 바꿨어요.${undoOn(O) ? ' 실행 취소로 한 번에 되돌릴 수 있어요.' : ''}`, 4000);
+      return true;
+    },
+    onClose: () => O.editor.refresh(),
+  });
+}
+// 내 틀: 지금 장이나 자료 전체를 이 기기에 저장해 두고, 다른 자료에서 지금 장 뒤에 넣는다(my-shelf.js).
+const templateView = (slide, ratio) => { const aspect = ratioOf(ratio).aspect; if (Math.abs(settings().aspect - aspect) < 1e-6) return slideView(slide, aspect, 360);
+  // 장의 모양이 지금 그림과 다르면 그리는 동안만 그 모양으로 둔다(연결선의 길이 이 모양에서 계산된다)
+  const now = settings().aspect; configure({ aspect }); try { return slideView(slide, aspect, 360); } finally { configure({ aspect: now }); } };
+const TABLE_NOTE = '같이 고치는 사람의 온바탕이 옛 판이라 지금은 표를 넣을 수 없어요. 모두 화면을 새로 고친 뒤 다시 들어와 주세요.';
+function openMine(O) {
+  if (O.closed || O.aiWorking || O.inlineImport || videoBusy(O)) return;
+  openMyTemplates({
+    view: templateView, applyText: '지금 장 뒤에 넣기', ...(O.materialDeck ? { allText: '지금 연 파트를 내 틀로' } : {}),
+    onSave: async (what) => {
+      const slides = currentSlides(O), list = what === 'page' ? [slides[O.at]] : slides;
+      const saved = await saveTemplate({ name: what === 'page' && slides.length > 1 ? `${O.record.name} ${O.at + 1}번째 장` : O.record.name, ratio: canvasRatioOf(O.record).id, slides: list });
+      return { ...saved, dropped: list.some((s) => s.activity) };
+    },
+    onUse: (row, slides) => {
+      if (O.closed || S.open !== O) return true;
+      if (O.co?.lacks?.('table') && slides.some((s) => s.items.some((it) => it.t === 'table'))) { toast(TABLE_NOTE, 6000); return false; }
+      const aspect = aspectOf(O.record), from = ratioOf(row.ratio).aspect;
+      const made = slides.map((s) => (Math.abs(from - aspect) < 1e-6 ? s : { ...s, items: reshapeItems(s.items, from, aspect, { fit: true }) }));
+      let added = 0;
+      changeSlides(O, (all, at) => {
+        const here = all[at], empty = !here.items.length && !here.video && !here.web && !here.live && !here.activity && !here.notes;
+        if (all.length + made.length - (empty ? 1 : 0) > MAX_SLIDES) return [all, -1];
+        const next = all.slice(); next.splice(empty ? at : at + 1, empty ? 1 : 0, ...made); added = made.length;
+        return [next, empty ? at : at + 1];
+      });
+      if (added) toast(`내 틀에서 ${added}장을 넣었어요.`, 3000);
+      return added > 0;           // 장이 꽉 차서 넣지 못했으면 창을 그대로 둔다
+    },
+  });
 }
 // 개요로 장 만들기: 줄글 개요(제목 줄 · 들여 쓴 내용 줄 · > 노트)를 적으면 장마다 제목과 내용을 놓아 한꺼번에 만든다(outline.js).
 // 지금 장이 비어 있으면 그 장부터 채우고, 아니면 지금 장 뒤에 넣는다. 바탕 · 글꼴 · 움직임은 지금 장을 따른다.
@@ -2753,7 +2868,7 @@ async function configureActivity(O,editing=false,photoStart=null){
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
         const extra=value.photoStudy?value.photoStudy.image.length+(photoCover?.length||0):0;
         record=candidates.find(row=>row.slides.length<=MAX_SLIDES-2&&
-          ((!O.materialDeck&&photoStart)||new TextEncoder().encode(JSON.stringify(row)).length+extra<500000));
+          (!O.materialDeck||recordWeight(row)+extra<500000));
         if(!record)throw Error('활동과 결과를 넣을 공간이 부족해요. 새 그림에 활동을 만들어주세요. 기존 자료는 그대로예요.');
       }
       const cover=photoCover?{bg:'#10202a',items:[{id:newId('e'),t:'image',layout:'slide',x:50,y:50,w:100,h:100,url:photoCover,alt:'사진 속으로 들어가기',lock:true}]}:
@@ -2818,7 +2933,7 @@ async function configureQuiz(O,editing=false){
       if(!editing){
         // 퀴즈 장들과 결과 장 하나가 들어갈 자리가 있는 파트에 넣는다
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
-        record=candidates.find(row=>row.slides.length<=MAX_SLIDES-list.length-1&&new TextEncoder().encode(JSON.stringify(row)).length<500000);
+        record=candidates.find(row=>row.slides.length<=MAX_SLIDES-list.length-1&&(!O.materialDeck||recordWeight(row)<500000));
         if(!record)throw Error(`퀴즈 ${list.length}장을 넣을 자리가 없어요. 한 그림은 ${MAX_SLIDES}장까지예요. 문제 수를 줄이거나 새 그림에 넣어 주세요.`);
       }
       const make=(quiz,id)=>({...quizCover(quiz,aspectOf(record)),id,source:editing?selected.source:{kind:'local'},
@@ -2862,7 +2977,7 @@ async function configureWall(O,editing=false){
       let record={...O.record,slides:currentSlides(O)};
       if(!editing){
         const candidates=O.materialDeck?[record,...O.materialDeck.documents.filter(row=>row.id!==record.id)]:[record];
-        record=candidates.find(row=>row.slides.length<MAX_SLIDES&&new TextEncoder().encode(JSON.stringify(row)).length<500000);
+        record=candidates.find(row=>row.slides.length<MAX_SLIDES&&(!O.materialDeck||recordWeight(row)<500000));
         if(!record)throw Error(`한바탕 장을 넣을 자리가 없어요. 한 그림은 ${MAX_SLIDES}장까지예요. 새 그림에 넣어 주세요.`);
       }
       const page={...wallCover(wall,aspectOf(record)),id:editing?selected.id:newId('p'),source:editing?selected.source:{kind:'local'},
@@ -4289,7 +4404,7 @@ async function linkRecordsFromEditor(O) {
   if (O.materialLoadingPromise) await O.materialLoadingPromise;
   if (O.closed || S.open !== O) throw Error('EDITOR_BUSY');
   if (O.materialLoadError || O.recoveryRequired) throw Error('자료를 다시 열어 최신 내용을 확인한 뒤 링크를 만들어 주세요.');
-  await flushSavedDesign(O.record.id);
+  await flushSavedDesign(O.record.id, { keep: true });
   if (O.closed || S.open !== O) throw Error('EDITOR_BUSY');
   const current = { ...O.record, updatedAt: O.persistedRecord.updatedAt, slides: currentSlides(O), uploads: O.editor.getUploads().map(u => u.url) };
   return (O.materialDeck?.documents || [current]).map(record =>
@@ -4364,7 +4479,7 @@ async function openGuestLink(O) {
         el('p', { class: 'cv-guest-note', text: `보낼 자료: ${pages}쪽${ids.length > 1 ? ` · 파트 ${ids.length}개` : ''}` }),
         el('ul', { class: 'cv-guest-terms' },
           el('li', {}, el('b', { text: `${kit.GUEST_DAYS}일 동안만 열려요.` }), ' 그 뒤에는 링크와 자료가 서버에서 저절로 지워져요.'),
-          el('li', { text: `사진 포함 ${kit.GUEST_MAX_BYTES / 1e6}MB까지, 하루에 ${kit.GUEST_PER_DAY}개까지 만들 수 있어요. 바탕 영상은 빠져요.` }),
+          el('li', { text: `사진 포함 ${kit.GUEST_MAX_BYTES / 1e6}MB까지, HTML 한 장은 100MB까지 공유할 수 있어요. 하루에 ${kit.GUEST_PER_DAY}개까지 만들 수 있어요. 바탕 영상은 빠져요.` }),
           el('li', { text: '오래 두고 보내거나 영상까지 보내려면 내려받기의 "온바탕 파일"을 써 주세요.' })),
         el('label', { class: 'cv-guest-field' }, '자료 이름(받는 사람에게 보여요)', title),
         el('div', { class: 'cv-file-choices' },
@@ -4419,7 +4534,7 @@ async function openGuestLink(O) {
 async function openShareFromEditor(O){
   if(!shareAction||S.open!==O)return;
   try{
-    await shareAction.open({designId:O.record.id,flush:()=>flushSavedDesign(O.record.id),
+    await shareAction.open({designId:O.record.id,flush:()=>flushSavedDesign(O.record.id, { keep: true }),
       goTo:(slideIndex,{upload=null}={})=>{if(S.open!==O)return;if(Number.isSafeInteger(slideIndex)&&slideIndex>=0&&slideIndex<O.slides.length)goSlide(O,slideIndex);if(upload)O.editor.openUpload?.(upload);}});
   }catch(error){toast(String(error?.message||'공유 창을 열지 못했어요.').slice(0,200),4500);}
 }
@@ -4911,7 +5026,7 @@ function askDownload(O, btn) {
       const films=filmAll.filter(p=>hasVideo(p)).length;
       rows.push(section('링크로 보낼 것',el('p',{class:'cv-down-note',text:`이 자료 전체 ${scopeN}쪽${O.materialDeck?`(파트 ${O.materialDeck.documents.length}개)`:''}을 링크 하나로 보내요.`}),
         el('p',{class:'cv-down-note',dataset:{linkModes:''}},el('b',{text:'두 가지로 만들어요. '}),'보기 링크: 받은 사람이 발표처럼 그대로 봐요(고칠 수 없어요). 고치기 링크: 받은 사람의 온바탕에 사본이 생겨 바로 고쳐요.'),
-        el('p',{class:'cv-down-note',dataset:{guestTerms:''}},el('b',{text:'7일 동안만 열려요. '}),'7일이 지나면 링크와 자료가 서버에서 저절로 지워져요. 사진 포함 60MB까지, 하루에 5개까지 만들 수 있어요.'),
+        el('p',{class:'cv-down-note',dataset:{guestTerms:''}},el('b',{text:'7일 동안만 열려요. '}),'7일이 지나면 링크와 자료가 서버에서 저절로 지워져요. 사진 포함 60MB까지, HTML 한 장은 100MB까지 공유할 수 있어요. 하루에 5개까지 만들 수 있어요.'),
         el('p',{class:'cv-down-note',text:'사진 · 움직임 · 발표자 노트까지 그대로 가요. 오래 두고 보내려면 "온바탕 파일"을 써 주세요.'}),
         films?el('p',{class:'cv-down-note warn',role:'note',text:`바탕 영상 ${films}개는 7일 링크에 실리지 않아요(유튜브 주소로 넣은 영상은 그대로 틀어져요). 영상까지 보내려면 "온바탕 파일"을 써 주세요.`}):null));
     }
@@ -5091,7 +5206,7 @@ async function makeOnbatangFile(O) {
   const abort = new AbortController(), status = el('p', { role: 'status', 'aria-live': 'polite', text: '고친 내용을 저장하고 있어요…' });
   openModal(el('section', { class: 'cv-file-make' }, el('h2', { text: '온바탕 파일 만들기' }), status, el('button', { class: 'btn', type: 'button', onClick: closeModal }, '취소')), { onClose: () => abort.abort() });
   try {
-    await flushSavedDesign(O.record.id);
+    await flushSavedDesign(O.record.id, { keep: true });
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
     if (abort.signal.aborted || O.closed) return;
     const ids = O.materialDeck ? O.materialDeck.documents.map((r) => r.id) : [O.record.id], records = [];
@@ -5301,7 +5416,7 @@ function htmlOpenButton(loading) {
     const file = input.files?.[0]; input.value = '';
     if (file) { button.disabled = true; try { await importHtml(file); } finally { button.disabled = false; } }
   }});
-  const button = el('button', {class: 'btn cv-html-open-btn', type: 'button', disabled: loading, dataset: {htmlOpen: ''}, title: 'HTML 파일을 한 장으로 가져와 발표에서 실행해요(50MB까지). 그림·코드가 파일 안에 포함된 HTML을 사용해 주세요.', onClick: () => input.click()}, ...face('upload', 'HTML 가져오기'));
+  const button = el('button', {class: 'btn cv-html-open-btn', type: 'button', disabled: loading, dataset: {htmlOpen: ''}, title: 'HTML 파일을 한 장으로 가져와 발표에서 실행해요(100MB까지). 그림·코드가 파일 안에 포함된 HTML을 사용해 주세요.', onClick: () => input.click()}, ...face('upload', 'HTML 가져오기'));
   return [button, input];
 }
 /** 첫 화면에서 바로 여는 HTML 고치기(시험판): 저장하면 내 그림에 새 자료로 들어가고, 이어서 저장하면 그 자료가 바뀐다. */
@@ -5575,7 +5690,7 @@ async function makePptx(O, {all, mode}) {
   const box = el('div', {class: 'cv-pptx-export'}, el('h2', {text: 'PPTX 내려받기'}), label, progress, notes, cancel);
   openModal(box, {onClose: () => controller.abort()});
   try {
-    await flushSavedDesign(O.record.id);
+    await flushSavedDesign(O.record.id, { keep: true });
     if (controller.signal.aborted || O.closed) return;
     const slides = structuredClone(currentSlides(O));let selected=all?slides:[slides[O.at]];
     if(all&&O.materialDeck){
@@ -5941,8 +6056,9 @@ export async function openSavedDesign(id, { slideIndex = 0, tab = null } = {}) {
 let hostFlush = null;
 /** Persist the latest editor state before an explicit host save. Never closes or replaces it.
  * Rejects on failed local persistence rather than returning an older saved record.
+ * keep: 틀을 열기만 하고 아직 고치지 않은 새 자료도 저장한다(그대로 내려받거나 나눌 때).
  */
-export function flushSavedDesign(id) {
+export function flushSavedDesign(id, { keep = false } = {}) {
   if (!app || moving) return Promise.reject(new Error('EDITOR_BUSY'));
   if (S.open && S.open.record.id !== id) return Promise.reject(new Error('EDITOR_MISMATCH'));
   if (hostFlush) return hostFlush.id === id ? hostFlush.job : Promise.reject(new Error('EDITOR_BUSY'));
@@ -5955,8 +6071,9 @@ export function flushSavedDesign(id) {
       if (editor) {
         if (editor.putting) await editor.putting;
         if (editor.closed || S.open !== editor) throw new Error('EDITOR_BUSY');
-        let ok = await save(editor);
-        if (editor.dirty) ok = await save(editor);
+        if (keep && !editor.saved) editor.dirty = true;
+        let ok = await save(editor, { preserveBlank: keep });
+        if (editor.dirty) ok = await save(editor, { preserveBlank: keep });
         if (!ok || editor.dirty || editor.localOk === false) throw new Error('EDITOR_SAVE_FAILED');
       }
       const record = await getDesign(id);

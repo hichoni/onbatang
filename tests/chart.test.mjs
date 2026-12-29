@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanChart, sampleChart, chartFromText, chartScale, chartSummary, chartNumber, CHART_LIMITS, CHART_KINDS } from '../src/chart.js';
+import { cleanChart, sampleChart, chartFromText, chartScale, chartSummary, chartNumber, CHART_LIMITS, CHART_KINDS, chartColors, CHART_PALETTES } from '../src/chart.js';
 import { cleanItem, newChart, itemLabel, configure } from '../src/model.js';
 import { newRecord, migrateRecord } from '../app/designs.js';
 import { validatePageInput } from '../src/document.js';
@@ -66,4 +66,15 @@ test('글자 크게(big): 켠 것만 저장하고, 모르는 값은 버린다', 
   const base = { kind: 'bar', labels: ['가', '나'], series: [{ name: '수', values: [1, 2] }] };
   assert.equal(cleanChart({ ...base, big: true }).big, true);
   for (const big of [false, 'yes', 1, undefined]) assert.equal('big' in cleanChart({ ...base, big }), false);
+});
+
+test('직접 고른 색(colors): 쓸 수 있는 색만 저장하고, 모자라면 색 묶음에서 이어 쓴다', () => {
+  const base = { kind: 'bar', labels: ['가', '나'], series: [{ name: '수', values: [1, 2] }], palette: 'warm' };
+  assert.deepEqual(cleanChart({ ...base, colors: ['#D83A1E', 'red', 3, '#0b4f56'] }).colors, ['#d83a1e', '#0b4f56']);
+  for (const colors of [undefined, [], 'red', ['url(x)'], {}]) assert.equal('colors' in cleanChart({ ...base, colors }), false);
+  assert.equal(cleanChart({ ...base, colors: Array(30).fill('#112233') }).colors.length, 12);
+  assert.deepEqual(chartColors(cleanChart(base)), CHART_PALETTES.warm);
+  const mixed = chartColors(cleanChart({ ...base, colors: [CHART_PALETTES.warm[1]] }));
+  assert.equal(mixed[0], CHART_PALETTES.warm[1]);
+  assert.equal(new Set(mixed).size, mixed.length);
 });

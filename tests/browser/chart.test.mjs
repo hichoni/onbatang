@@ -55,7 +55,18 @@ test('chart: add from the decorate tab, paste a table, apply, reopen by double c
  const box=await chart.boundingBox();
  await page.mouse.dblclick(box.x+box.width/2,box.y+box.height/2);
  await dlg.waitFor();
+ // 색을 직접 고른다: 막대는 계열마다, 원은 항목마다 한 칸. 모자란 색은 색 묶음에서 이어 쓰고, 색 묶음을 누르면 직접 고른 색은 지워진다
+ const colors=()=>dlg.locator('[data-chart-color]').evaluateAll(list=>list.map(i=>i.value));
+ assert.equal((await colors()).length,2);
+ await dlg.locator('[data-chart-color="1"]').fill('#0b4f56');
+ assert.match(await dlg.locator('.fe-chart-preview .fi-chart').innerHTML(),/#0b4f56|rgb\(11, 79, 86\)/);
+ assert.equal(await dlg.locator('.fe-chart-palette.on').count(),0);
+ if(process.env.CHART_SHOT)await page.screenshot({path:process.env.CHART_SHOT+'-colors.png'});
  await dlg.locator('[data-chart-kind="pie"]').click();
+ assert.equal(new Set(await colors()).size,4);
+ await dlg.locator('[data-chart-palette="warm"]').click();
+ assert.equal(await dlg.locator('[data-chart-palette="warm"]').getAttribute('aria-checked'),'true');
+ await dlg.locator('[data-chart-color="2"]').fill('#0b4f56');
  await dlg.getByText('원 · 도넛은 첫 계열만 그려요.').waitFor();
  // 숫자가 아닌 칸은 알리고 적용하지 않는다
  await dlg.locator('[data-chart-value="0:0"]').fill('팔십');
@@ -72,6 +83,7 @@ test('chart: add from the decorate tab, paste a table, apply, reopen by double c
  const saved=await page.evaluate(()=>new Promise(done=>{const q=indexedDB.open('minican');q.onsuccess=()=>{const g=q.result.transaction('designs').objectStore('designs').getAll();g.onsuccess=()=>done(g.result.flatMap(r=>r.slides.flatMap(s=>s.items)).filter(i=>i.t==='chart'));};}));
  assert.equal(saved.length,1);
  assert.deepEqual([saved[0].kind,saved[0].title,saved[0].unit,saved[0].labels,saved[0].series.map(s=>s.name),saved[0].series[0].values],['pie','1학기 과목별 평균','점',['국어','수학','과학','사회'],['1반','2반'],[80,72,90,68]]);
+ assert.equal(saved[0].colors.length,4);assert.equal(saved[0].colors[2],'#0b4f56');
  if(process.env.CHART_SHOT)await page.screenshot({path:process.env.CHART_SHOT+'-editor.png'});
  // 그림(PNG)으로 내보내도 차트가 그대로 그려진다(막대 색 · 글자)
  const png=await page.evaluate(async()=>{

@@ -151,7 +151,8 @@ export function applyOps(state, ops) {
 }
 
 /** 받은 ops 를 믿을 수 있는 모양만 남긴다(모르는 것 · 이상한 이름표는 버린다). 내용은 끼워 넣은 뒤 그림 쪽에서 다시 정리한다. */
-export function cleanOps(raw, { max = 2000 } = {}) {
+const MAX_OPS = 2000;
+export function cleanOps(raw, { max = MAX_OPS } = {}) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   const keys = (v) => (Array.isArray(v) ? v.filter((k) => typeof k === 'string' && k.length <= 40).slice(0, 80) : undefined);
@@ -282,7 +283,7 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
 /** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
-export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게
+export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색
 const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
@@ -323,11 +324,15 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     const ops = diffState(base, state);
     setBase(state);
     if (!ops.length) return;
-    if (host) { seq++; wire.send({ k: 'commit', seq, by: me.id, ops }); return; }
-    n++;
-    if (!pending.size) pendingSince = now();
-    for (const op of ops) for (const p of placesOf(op)) pending.set(p, n);
-    wire.send({ k: 'op', n, name: me.name, ops });
+    // 받는 쪽은 한 묶음에서 MAX_OPS 개까지만 읽는다. 모든 장의 모양을 바꾸면 그보다 많아지므로 나누어 보낸다.
+    for (let at = 0; at < ops.length; at += MAX_OPS) {
+      const part = ops.slice(at, at + MAX_OPS);
+      if (host) { seq++; wire.send({ k: 'commit', seq, by: me.id, ops: part }); continue; }
+      n++;
+      if (!pending.size) pendingSince = now();
+      for (const op of part) for (const p of placesOf(op)) pending.set(p, n);
+      wire.send({ k: 'op', n, name: me.name, ops: part });
+    }
   }
   function changed() {
     if (ended || phase !== 'live') return;
@@ -361,8 +366,9 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   // 시작한 사람: 들어온 사람이 고친 것을 끼워 넣고, 차례 번호를 붙여 모두에게 나눠 준다(보낸 사람에게도: 다 돌아왔는지 안다).
   function take(m) {
     let ops = cleanOps(m.ops);
-    // 옛 판은 차트의 '글자 크게'를 몰라서 그 칸을 지운 것으로 보낸다. 끈 것이 아니므로 넘긴다.
-    if (!peers.get(m.from)?.caps?.includes('bigchart')) ops = ops.map((op) => (op.unset?.includes('big') ? { ...op, unset: op.unset.filter((k) => k !== 'big') } : op));
+    // 옛 판은 차트의 '글자 크게'와 직접 고른 색을 몰라서 그 칸을 지운 것으로 보낸다. 지운 것이 아니므로 넘긴다.
+    const knows = peers.get(m.from)?.caps || [], blind = [['bigchart', 'big'], ['chartcolors', 'colors']].filter(([cap]) => !knows.includes(cap)).map(([, key]) => key);
+    if (blind.length) ops = ops.map((op) => (op.unset?.some((k) => blind.includes(k)) ? { ...op, unset: op.unset.filter((k) => !blind.includes(k)) } : op));
     flush();                       // 내가 먼저 고친 것이 먼저다
     apply(ops);
     seq++;
@@ -440,7 +446,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     tellPeers();
   }
   // 글자 크기를 성글게 적는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;

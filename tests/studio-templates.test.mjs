@@ -1,4 +1,4 @@
-// 첫 화면의 기본 틀(app/studio): 열두 벌, 벌마다 여덟 쪽. 모든 모양에서 장 안에 들어오고, 그림 파일 없이 고칠 수 있는 요소로만 짠다.
+// 첫 화면의 기본 틀(app/studio): 열여덟 벌, 벌마다 여덟 쪽. 모든 모양에서 장 안에 들어오고, 그림은 직접 그린 것(app/plates)만 쓴다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,10 +9,10 @@ import { RATIOS } from '../app/designs.js';
 const groups = new Map();
 for (const l of STUDIO_LAYOUTS) groups.set(l.studio, [...(groups.get(l.studio) || []), l]);
 
-test('열두 벌이 여덟 쪽씩 있고, 벌마다 첫 쪽이 표지다', () => {
-  assert.equal(groups.size, 12);
-  assert.equal(new Set(STUDIO_LAYOUTS.map((l) => l.id)).size, 96);
-  assert.equal(new Set(STUDIO_LAYOUTS.map((l) => l.group)).size, 12);
+test('열여덟 벌이 여덟 쪽씩 있고, 벌마다 첫 쪽이 표지다', () => {
+  assert.equal(groups.size, 18);
+  assert.equal(new Set(STUDIO_LAYOUTS.map((l) => l.id)).size, 144);
+  assert.equal(new Set(STUDIO_LAYOUTS.map((l) => l.group)).size, 18);
   for (const [id, list] of groups) {
     assert.equal(list.length, 8, id);
     assert.deepEqual(list.map((l) => l.cover === true), [true, ...Array(7).fill(false)], id);

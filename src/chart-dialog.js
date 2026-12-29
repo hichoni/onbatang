@@ -2,7 +2,7 @@
 // 표 칸에 엑셀 · 구글 시트 · 한글 표를 붙여 넣으면 표 전체를 바꾼다(chartFromText). 적용하면 onApply(차트 내용)을 부른다.
 // 편집기 바깥 화면에 기대지 않게 브라우저의 <dialog> 하나로 그린다(모양은 editor.css 의 .fe-chart-dlg).
 import { el } from './dom.js';
-import { CHART_KINDS, CHART_LIMITS, CHART_PALETTES, CHART_PALETTE_NAMES, cleanChart, chartFromText, chartView } from './chart.js';
+import { CHART_KINDS, CHART_LIMITS, CHART_PALETTES, CHART_PALETTE_NAMES, chartColors, cleanChart, chartFromText, chartView } from './chart.js';
 
 const KIND_ART = {
   bar: '<path d="M5 20V11h3.5v9zM10.25 20V5h3.5v15zM15.5 20v-6H19v6z"/>',
@@ -38,9 +38,20 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
     onClick: () => { c.kind = id; kindButtons(); grid(); draw(); },
   }, el('span', { class: 'fe-chart-kind-art', html: chartKindIcon(id) }), el('span', { text: name }))));
   const paletteButtons = () => palettes.replaceChildren(...CHART_PALETTE_NAMES.map(([id, name]) => el('button', {
-    class: `fe-chart-palette${c.palette === id ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(c.palette === id), title: name, dataset: { chartPalette: id },
-    onClick: () => { c.palette = id; paletteButtons(); draw(); },
+    class: `fe-chart-palette${!c.colors?.length && c.palette === id ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(!c.colors?.length && c.palette === id), title: name, dataset: { chartPalette: id },
+    onClick: () => { c.palette = id; delete c.colors; paletteButtons(); ownColors(); draw(); },
   }, ...CHART_PALETTES[id].slice(0, 4).map((color) => { const i = el('i'); i.style.background = color; return i; }), el('span', { text: name }))));
+
+  // 색 직접 고르기: 원과 도넛은 항목마다, 나머지는 계열마다 한 칸. 하나라도 고치면 지금 보이는 색을 모두 이 차트에 담는다.
+  const own = el('div', { class: 'fe-chart-own', role: 'group', 'aria-label': '색 직접 고르기' });
+  function ownColors() {
+    const names = round() ? c.labels : c.series.map((s) => s.name), now = chartColors(c);
+    own.replaceChildren(...names.map((name, i) => el('label', { class: 'fe-chart-color', title: `${name} 색` },
+      el('input', { type: 'color', value: now[i % now.length], 'aria-label': `${name} 색`, dataset: { chartColor: String(i) }, onInput: () => {
+        c.colors = [...[...own.querySelectorAll('input')].map((box) => box.value), ...(c.colors || []).slice(names.length)];
+        paletteButtons(); draw();
+      } }), el('span', { text: name }))));
+  }
 
   // 표: 첫 줄은 계열 이름, 그 아래 줄마다 [항목, 값…]. 칸을 고치면 바로 미리 보기에 그린다.
   const num = (text) => { const n = Number(String(text).replace(/[,\s]/g, '').replace(/%$/, '')); return text.trim() === '' ? 0 : Number.isFinite(n) ? n : null; };
@@ -59,7 +70,7 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
       ...c.series.map((s, k) => el('th', { scope: 'col', class: round() && k ? 'off' : '' },
         el('span', { class: 'fe-chart-series' },
           cell(s.name, (v) => { s.name = v.slice(0, CHART_LIMITS.label); }, { 'aria-label': `${k + 1}번째 계열 이름`, maxlength: String(CHART_LIMITS.label), dataset: { chartSeries: String(k) } }),
-          m > 1 ? el('button', { class: 'fe-chart-x', type: 'button', title: '이 계열 빼기', 'aria-label': `${s.name} 계열 빼기`, onClick: () => { c.series.splice(k, 1); grid(); draw(); } }, '×') : null))),
+          m > 1 ? el('button', { class: 'fe-chart-x', type: 'button', title: '이 계열 빼기', 'aria-label': `${s.name} 계열 빼기`, onClick: () => { c.series.splice(k, 1); if (!round()) c.colors?.splice(k, 1); grid(); draw(); } }, '×') : null))),
       m < CHART_LIMITS.series ? el('th', {}, el('button', { class: 'fe-chart-add', type: 'button', dataset: { chartAddSeries: '' }, title: '계열(비교할 묶음) 더하기', onClick: () => { c.series.push({ name: `계열 ${m + 1}`, values: c.labels.map(() => 0) }); grid(); draw(); } }, '+ 계열')) : null);
     const rows = c.labels.map((label, i) => el('tr', {},
       el('th', { scope: 'row' }, cell(label, (v) => { c.labels[i] = v.slice(0, CHART_LIMITS.label); }, { 'aria-label': `${i + 1}번째 항목 이름`, maxlength: String(CHART_LIMITS.label), dataset: { chartLabel: String(i) } })),
@@ -67,13 +78,14 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
         const n = num(v); input.toggleAttribute('aria-invalid', n === null); s.values[i] = n ?? 0;
         note.textContent = n === null ? '숫자만 넣어 주세요(예: 12, 3.5, -2).' : '';
       }, { inputmode: 'decimal', 'aria-label': `${label} · ${s.name} 값`, dataset: { chartValue: `${i}:${k}` } }))),
-      el('td', {}, c.labels.length > 1 ? el('button', { class: 'fe-chart-x', type: 'button', title: '이 줄 빼기', 'aria-label': `${label} 줄 빼기`, onClick: () => { c.labels.splice(i, 1); c.series.forEach((s) => s.values.splice(i, 1)); grid(); draw(); } }, '×') : null)));
+      el('td', {}, c.labels.length > 1 ? el('button', { class: 'fe-chart-x', type: 'button', title: '이 줄 빼기', 'aria-label': `${label} 줄 빼기`, onClick: () => { c.labels.splice(i, 1); if (round()) c.colors?.splice(i, 1); c.series.forEach((s) => s.values.splice(i, 1)); grid(); draw(); } }, '×') : null)));
     const more = c.labels.length < CHART_LIMITS.labels ? el('tr', {}, el('td', { colspan: String(m + 2) }, el('button', { class: 'fe-chart-add', type: 'button', dataset: { chartAddRow: '' }, onClick: () => {
       c.labels.push(`항목 ${c.labels.length + 1}`); c.series.forEach((s) => s.values.push(0)); grid(); draw();
       table.querySelector(`[data-chart-label="${c.labels.length - 1}"]`)?.select();
     } }, '+ 항목'))) : null;
     table.replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows, more));
     note.textContent = round() && m > 1 ? '원 · 도넛은 첫 계열만 그려요.' : '';
+    ownColors();
   }
   function fromText(text) {
     const got = chartFromText(text);
@@ -96,6 +108,7 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
     if (!out.unit) out.unit = undefined;
     if (out.vals !== false) out.vals = undefined;
     if (!out.big) out.big = undefined;
+    if (!out.colors) out.colors = undefined;
     onApply?.(out);
     close();
   };
@@ -107,7 +120,7 @@ export function openChartDialog({ value, aspect = 4 / 3, onApply, onClose } = {}
           kinds,
           el('label', { class: 'fe-chart-field' }, el('span', { text: '제목' }), title),
           el('div', { class: 'fe-chart-row' }, el('label', { class: 'fe-chart-field' }, el('span', { text: '단위' }), unit), el('label', { class: 'fe-chart-check' }, vals, ' 값 보이기'), el('label', { class: 'fe-chart-check' }, big, ' 글자 크게(항목 9개까지)')),
-          el('div', { class: 'fe-chart-field' }, el('span', { text: '색' }), palettes),
+          el('div', { class: 'fe-chart-field' }, el('span', { text: '색' }), palettes, own),
           el('div', { class: 'fe-chart-tablewrap' }, table),
           note,
           el('details', { class: 'fe-chart-pastebox' }, el('summary', { text: '엑셀 · 구글 시트에서 붙여넣기' }),
