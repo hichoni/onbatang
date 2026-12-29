@@ -16,7 +16,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
   const metas = new Map();
   post('hello'); player.show(false);
-  let k = 1, editing = true, selected = null, typing = null, drag = null, serial = 0, lastBox = '', host = null, ui = null, fit = '', made = [];
+  let k = 1, editing = true, chosen = [], selected = null, typing = null, drag = null, serial = 0, lastBox = null, host = null, ui = null, fit = '', made = [];
 
   // ---------- 고치는 동안 발표의 시간을 멈춘다 ----------
   // 화면을 누르면 발표의 시계 · 차례 넘기기 · 소리가 멈추고, 장을 넘기거나 '이어서'를 누르면 멈춘 곳부터 다시 흐른다.
@@ -76,7 +76,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     return at;
   }
   /** inert 로 막아 둔 층은 누르기와 글 고치기에서 통째로 빠진다. 고치는 동안에만 풀고, 장을 넘기거나 눌러 볼 때 돌려놓는다. */
-  const shut = new Set(), open = () => { for (const n of document.querySelectorAll('[inert]')) { shut.add(n); n.removeAttribute('inert'); } }, close = () => { for (const n of shut) n.setAttribute('inert', ''); shut.clear(); };
+  const shut = new Set(), open = () => { for (const n of document.querySelectorAll('body [inert]')) { shut.add(n); n.removeAttribute('inert'); } }, close = () => { for (const n of shut) n.setAttribute('inert', ''); shut.clear(); };
   function hit(x, y) {
     open();
     const list = document.elementsFromPoint(x, y).filter((n) => n !== host && n !== document.documentElement && n !== document.body);
@@ -93,6 +93,21 @@ function htmlEditRuntime(player, channel, parts = []) {
     return found ? block(found) : null;
   }
   const wide = (n) => { const r = n.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
+  /** 장의 바탕인지. 여기를 끌면 바탕이 움직이지 않고 네모로 여러 개를 고른다. 화면보다 좁은 무대(4:3)와 아래로 긴 쪽의 구역도 바탕이다. */
+  function floor(n) {
+    if (wide(n)) return true; if (hasText(n)) return false; const r = n.getBoundingClientRect(), w = r.width / innerWidth, h = r.height / innerHeight;
+    return (w >= 0.9 && h >= 0.7) || (h >= 0.9 && w >= 0.7) || (w >= 0.9 && h >= 0.5 && !MEDIA.has(n.localName) && long());
+  }
+  /** 이 요소가 놓인 장의 네모. 하나만 맞출 때와 맞춤선의 기준이다. 아래로 긴 쪽에서는 화면 너비를 채운 구역을 본다. */
+  function room(node) {
+    for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) if (!isSvg(n) && (long() ? n.getBoundingClientRect().width >= innerWidth * 0.9 : floor(n))) return n.getBoundingClientRect();
+    return new DOMRect(0, 0, innerWidth, innerHeight);
+  }
+  /** 그 자리에 겹친 것들(위에서부터). 화면을 덮은 것은 맨 뒤에 둔다. */
+  function layers(x, y) {
+    open(); const all = [...new Set(document.elementsFromPoint(x, y).filter((n) => n !== host && n !== document.documentElement && n !== document.body && painted(n, x, y) && seen(n)).map(block))];
+    return [...all.filter((n) => !wide(n)), ...all.filter(wide)];
+  }
   /** 발표가 원래 누를 수 없게 해 둔 것인지. 고치는 동안 걸어 둔 규칙을 잠깐 끄고 읽는다. */
   const idle = new WeakMap(), passive = (n) => { if (!idle.has(n)) { reach.disabled = true; idle.set(n, getComputedStyle(n).pointerEvents === 'none'); reach.disabled = !editing; } return idle.get(n); };
   let dot = null;
@@ -128,51 +143,59 @@ function htmlEditRuntime(player, channel, parts = []) {
   };
   const hasText = (n) => !!n.textContent.trim() && !['script', 'style', 'svg'].includes(n.localName) && (isSvg(n) ? ['text', 'tspan'].includes(n.localName) : [...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) || [...n.querySelectorAll('*')].every((c) => /^inline|^contents$|^none$/.test(getComputedStyle(c).display) || c.localName === 'br'));
   const rowsOf = (node) => (node.localName === 'text' ? [...node.children].filter((c) => c.localName === 'tspan') : []);
+  const brief = (node) => { const svg = isSvg(node), id = idOf(node); return { id, meta: metaOf(id), tag: node.localName, svg, text: hasText(node), image: ['img', 'image'].includes(node.localName), shape: svg && !['text', 'tspan', 'g', 'image', 'use'].includes(node.localName) }; };
   function info(node = selected) {
     const s = getComputedStyle(node), trail = [];
     for (let p = node.parentElement; p && p !== document.body && trail.length < 6; p = p.parentElement) trail.push({ tag: p.localName, words: p.textContent.replace(/\s+/g, ' ').trim().slice(0, 24) });
     const svg = isSvg(node), background = s.backgroundImage.match(/^url\(/) ? true : false;
-    return { id: idOf(node), meta: metaOf(node.getAttribute(ATTR)), tag: node.localName, svg, words: player.say(node).replace(/\s+/g, ' ').trim().slice(0, 80), trail,
-      text: hasText(node), plain: svg ? (rowsOf(node).length > 1 ? rowsOf(node).map((n) => n.textContent).join('\n') : node.textContent) : null, image: ['img', 'image'].includes(node.localName), background,
-      shape: svg && !['text', 'tspan', 'g', 'image', 'use'].includes(node.localName), drawn: node.localName === 'canvas',
+    return { ...brief(node), words: player.say(node).replace(/\s+/g, ' ').trim().slice(0, 80), trail,
+      plain: svg ? (rowsOf(node).length > 1 ? rowsOf(node).map((n) => n.textContent).join('\n') : node.textContent) : null, background, drawn: node.localName === 'canvas',
       color: hex(svg ? s.fill : s.color), fill: svg ? hex(s.fill) : hex(s.backgroundColor), stroke: svg ? hex(s.stroke) : '',
       fontSize: round(parseFloat(s.fontSize)), fontFamily: s.fontFamily.split(',')[0].replace(/["']/g, '').trim(), fontWeight: Number(s.fontWeight), italic: s.fontStyle !== 'normal', underline: /underline/.test(s.textDecorationLine),
       align: s.textAlign, lineHeight: s.lineHeight === 'normal' ? 0 : round(parseFloat(s.lineHeight) / parseFloat(s.fontSize)), spacing: s.letterSpacing === 'normal' ? 0 : round(parseFloat(s.letterSpacing)),
       opacity: round(Number(s.opacity)), radius: round(parseFloat(s.borderTopLeftRadius) || 0), rotate: s.rotate === 'none' ? 0 : round(parseFloat(s.rotate)) };
   }
-  function select(node, tell = true) {
-    if (typing && typing.node !== node) finish();
-    selected = node?.isConnected ? node : null; lastBox = '';
+  /** 고른 것 안에 또 고른 것이 있으면 바깥 것만 남긴다. 함께 옮길 때 안의 것이 두 번 움직이지 않게 한다. */
+  const outer = (list) => { const all = new Set(list); return [...all].filter((n) => { for (let p = n.parentElement; p; p = p.parentElement) if (all.has(p)) return false; return true; }); };
+  /** 요소나 번호의 목록을 고른다(300개까지). selected 는 그 가운데 마지막 것이다. */
+  function pick(list, tell = true) {
+    const nodes = list.map((v) => (typeof v === 'string' ? player.nodeOf(v) : v)); if (typing && (nodes.length > 1 || typing.node !== nodes[0])) finish();
+    chosen = outer(nodes.filter((n) => n?.isConnected)).slice(-300); selected = chosen.at(-1) ?? null; lastBox = null;
     if (tell) tellPicked();
   }
-  /** 고른 것들. 지금은 하나만 고른다. */
-  const picked = () => (selected ? [selected] : []);
-  /** 요소나 번호의 목록을 받아 고른다. 지금은 마지막 것 하나를 고른다. */
-  function pick(list, tell = true) { const last = list.at(-1) ?? null; select(typeof last === 'string' ? player.nodeOf(last) : last, tell); }
-  /** 이 장에서 고를 수 있는 것들. 화면을 다 덮은 바탕은 뺀다. */
-  function pieces() {
-    const out = new Set();
+  const select = (node, tell = true) => pick(node ? [node] : [], tell);
+  const picked = () => [...chosen];
+  /** Shift 를 누른 채 누르면 고른 것에 넣거나 뺀다. */
+  function toggle(node) { const list = chosen.filter((n) => !floor(n)), on = list.find((n) => n.contains(node)); pick(on ? list.filter((n) => n !== on) : [...list, node]); }
+  /** 이 장에서 고를 수 있는 것들(문서 차례로). 장의 바탕과, 위에 놓인 다른 장에 가려진 것은 뺀다. whole 이면 화면 밖에 있는 것까지 모은다. */
+  function pieces(whole = false) {
+    open();
+    const out = new Set(), x = innerWidth / 2, y = innerHeight / 2, sheet = (n) => { let at = n; for (let p = n; p; p = p.parentElement) if (p.localName === 'svg') at = p; return at; };
+    const top = document.elementsFromPoint(x, y).find((n) => n !== host && wide(n) && painted(n, x, y) && seen(n) && !sheer(n, x, y)), lid = top && sheet(top);
+    const bare = (n) => { const r = n.getBoundingClientRect(), list = document.elementsFromPoint((Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2, (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2), at = list.indexOf(sheet(n)), over = list.indexOf(lid); return at >= 0 && (!lid || lid.contains(n) || over < 0 || at < over); };
     for (const n of document.body.querySelectorAll('*')) {
-      if (out.size >= 300) break; const r = n.getBoundingClientRect();
-      if (r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && !wide(n) && (hasText(n) || painted(n)) && seen(n)) out.add(block(n));
+      if (out.size >= (whole ? 3000 : 300)) break; const r = n.getBoundingClientRect();
+      if (!(isSvg(n) ? r.width || r.height : r.width && r.height) || (!whole && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)) || !(hasText(n) || painted(n)) || !seen(n)) continue;
+      const at = block(n); if (!out.has(at) && !floor(at) && (whole || bare(at))) out.add(at);
     }
     return [...out];
   }
-  function tellPicked() {
-    const one = selected ? info() : null, brief = ({ id, meta, tag, text, svg, image, shape }) => ({ id, meta, tag, text, svg, image, shape });
-    post('selected', { info: one, many: picked().map((n) => brief(n === selected ? one : info(n))) });
-  }
+  const tellPicked = () => post('selected', { info: selected ? info() : null, many: chosen.map(brief) });
 
   // ---------- 고친 것 알리기 ----------
-  const change = (css, more = {}) => { if (!selected) return; const id = idOf(selected); post('change', { id, meta: metaOf(id), css, ...more }); };
   /** 여러 요소의 모양 바꾸기([{ id, css }])와 여러 개 넣기를 한 번에 알린다. 바깥에서 실행 취소 한 번으로 묶인다. */
   const changes = (list, more = {}) => post('changes', { list: list.map((v) => ({ meta: metaOf(v.id), ...v })), ...more });
   const adds = (list, also) => post('adds', { edits: list, also });
-  /** 끄는 동안의 모습. 놓으면 change 로 알려 목록에 남긴다. */
-  function preview(css) {
-    const id = idOf(selected), list = player.state.edits, old = editOf(id);
-    player.apply(old ? list.map((e) => (e === old ? { ...e, css: { ...e.css, ...css } } : e)) : [...list, { id, ...metaOf(id), css }]);
+  /** 끄는 동안의 모습([{ id, css }]). 여럿이어도 한 번만 입힌다. 놓으면 changes 로 알려 목록에 남긴다. */
+  function show(list) {
+    const css = new Map(list.map((v) => [v.id, v.css])), next = player.state.edits.map((e) => { const more = css.get(e.id); if (!more) return e; css.delete(e.id); return { ...e, css: { ...e.css, ...more } }; });
+    player.apply([...next, ...[...css].map(([id, more]) => ({ id, ...metaOf(id), css: more }))]);
   }
+  const preview = (css) => show([{ id: idOf(selected), css }]);
+  /** 바꾼 모습을 여기서 먼저 입히고 바깥에 알린다. 바깥의 답을 기다리지 않아서, 잇달아 눌러도 한 번씩 모두 더해진다. */
+  function land(list, more) { const nodes = list.map((v) => player.nodeOf(v.id)).filter(Boolean); still(nodes); show(list); changes(list, more); nextFrame(() => unstill(nodes)); }
+  // 끌거나 옮기는 동안에는 천천히 바뀌는 모습(transition)을 끈다. 잰 자리가 어긋난다.
+  const still = (nodes) => { for (const n of nodes) n.setAttribute(HOLD, ''); }, unstill = (nodes) => { for (const n of nodes) if (!drag?.all?.some((v) => v.node === n)) n.removeAttribute(HOLD); };
   /** 화면의 점 1px 이 이 요소의 translate 로 얼마인지(to), 거꾸로 translate 1px 이 화면에서 얼마인지(out). 줄이거나 돌린 무대 안에서도 손끝을 따라간다. */
   function basis(node) {
     const old = node.getAttribute('style'), [x, y] = moved(node), rect = () => { const r = node.getBoundingClientRect(); return [r.left, r.top]; };
@@ -196,15 +219,23 @@ function htmlEditRuntime(player, channel, parts = []) {
   const shift = (from, at) => ({ translate: `${round(from[0] + at[0])}px ${round(from[1] + at[1])}px` });
   /** 벡터 글의 한 줄(tspan)은 혼자 움직일 수 없다. 옮기기와 크기는 글 전체에 한다. */
   const mover = (node) => (node.localName === 'tspan' ? node.closest('text') : node);
+  const movers = () => [...new Set(chosen.map(mover))];
+  const around = (rects) => { const left = Math.min(...rects.map((r) => r.left)), top = Math.min(...rects.map((r) => r.top)), right = Math.max(...rects.map((r) => r.right)), bottom = Math.max(...rects.map((r) => r.bottom)); return { left, top, right, bottom, width: right - left, height: bottom - top }; };
+  /** 옮길 요소마다 처음 자리와, 화면의 점을 translate 로 바꾸는 셈. 이 셈은 놓인 칸이 정하므로 같은 칸의 것끼리는 한 번만 잰다. */
+  function hands(nodes) {
+    const all = nodes.map((node) => ({ id: idOf(node), node, css: loose(node) })), seenAt = new Map(), inline = all.filter((v) => v.css.display); still(nodes);
+    if (inline.length) show(inline);
+    for (const v of all) { const at = v.node.parentElement; if (!seenAt.has(at)) seenAt.set(at, basis(v.node)); Object.assign(v, seenAt.get(at), { from: moved(v.node) }); }
+    return all;
+  }
+  /** 요소들을 옮긴다. by 는 요소들의 네모를 받아 저마다 화면에서 옮길 만큼([가로, 세로])을 돌려준다. */
+  function carry(nodes, by, more) { const all = hands(nodes), to = by(all.map((v) => v.node.getBoundingClientRect())); land(all.map((v, i) => ({ id: v.id, css: { ...v.css, ...shift(v.from, v.to(...to[i])) } })), more); }
   function begin(type, e) {
-    const node = mover(selected), css = loose(node); freeze(true);
-    if (node !== selected && type !== 'move') select(node);
-    node.setAttribute(HOLD, '');       // 끄는 동안에는 천천히 바뀌는 모습(transition)을 끈다. 잰 자리가 어긋난다.
-    if (css.display) preview(css);
-    const s = getComputedStyle(node), b = basis(node), at = own(node), box = node.getBoundingClientRect();
-    drag = { type, node, x: e.clientX, y: e.clientY, box, css, to: b.to, out: b.out, own: at, from: moved(node), live: false, size: sizeOf(node), mid: middle(node),
-      w: parseFloat(s.width), h: parseFloat(s.height), scale: Number.parseFloat(s.scale) || 1, rotate: parseFloat(s.rotate) || 0,
-      lines: type === 'move' ? guides(node) : null };
+    freeze(true); if (chosen.length === 1 && mover(selected) !== selected && type !== 'move') select(mover(selected));
+    const all = hands(movers()), node = all[0].node, s = getComputedStyle(node);
+    for (const v of all) { v.mid = middle(v.node); v.scale = getComputedStyle(v.node).scale; }
+    drag = { ...all[0], type, all, x: e.clientX, y: e.clientY, box: around(all.map((v) => v.node.getBoundingClientRect())), own: own(node), live: false, size: sizeOf(node),
+      w: parseFloat(s.width), h: parseFloat(s.height), rotate: parseFloat(s.rotate) || 0 };
   }
   /** 붙들고 있을 곳(a, b: 가운데에서 가로 · 세로로 몇 번째 끝인지)의 화면 자리 */
   const pin = (d, node, a, b) => { const [w, h] = sizeOf(node), at = own(node), [cx, cy] = middle(node), v = d.out(at.x[0] * w / 2 * a + at.y[0] * h / 2 * b, at.x[1] * w / 2 * a + at.y[1] * h / 2 * b); return [cx + v[0], cy + v[1]]; };
@@ -213,29 +244,51 @@ function htmlEditRuntime(player, channel, parts = []) {
     const was = d.pin ||= pin(d, d.node, a, b), base = { ...d.css, ...css, ...shift(d.from, [0, 0]) }; preview(base);
     const now = pin(d, d.node, a, b); return { ...base, ...shift(d.from, d.to(was[0] - now[0], was[1] - now[1])) };
   }
-  function guides(node) {
-    const xs = [innerWidth / 2], ys = [innerHeight / 2];
-    for (const n of [...(node.parentElement?.children || [])].slice(0, 40)) {
-      if (n === node || n === host) continue; const r = n.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight) continue;
+  /** 맞춤선: 놓인 장과 이 장의 다른 것들의 가장자리와 가운데. 옮기는 것과 그 안팎은 뺀다. */
+  function guides(nodes) {
+    const at = room(nodes[0]), xs = [innerWidth / 2], ys = long() ? [] : [innerHeight / 2];
+    for (const r of [at, ...pieces().filter((n) => !nodes.some((v) => v.contains(n) || n.contains(v))).map((n) => n.getBoundingClientRect())]) {
+      if (r.width < 4 || r.height < 4) continue;
       xs.push(r.left, r.left + r.width / 2, r.right); ys.push(r.top, r.top + r.height / 2, r.bottom);
     }
     return { xs, ys };
   }
-  function snap(d, dx, dy, off) {
+  /** 가까운 맞춤선에 붙인다. fixed 는 Shift 로 막은 방향이라 붙이지 않는다. */
+  function snap(d, dx, dy, off, fixed) {
     const near = 6 / k, out = { x: dx, y: dy, gx: null, gy: null };
     if (off) return out;
     for (const [axis, list, a, size, v] of [['x', d.lines.xs, d.box.left, d.box.width, dx], ['y', d.lines.ys, d.box.top, d.box.height, dy]]) {
+      if (axis === fixed) continue;
       let best = near; for (const line of list) for (const part of [0, 0.5, 1]) { const gap = line - (a + v + size * part); if (Math.abs(gap) < best) { best = Math.abs(gap); out[axis] = v + gap; out['g' + axis] = line; } }
     }
     return out;
   }
+  const times = (scale, r) => (scale === 'none' ? '1' : scale).split(/\s+/).map((v) => round(v * r * 100) / 100).join(' ');
+  /** 여럿을 한 모서리로 함께 키운다. 배율을 모두 입힌 뒤 가운데를 재서, 있어야 할 자리로 옮긴다. */
+  function swell(d, dx, dy) {
+    const west = d.type.includes('w') ? -1 : 1, north = d.type.includes('n') ? -1 : 1, { width: w, height: h } = d.box, r = Math.max(0.05, 1 + (dx * west * w + dy * north * h) / (w * w + h * h || 1));
+    const x = west < 0 ? d.box.right : d.box.left, y = north < 0 ? d.box.bottom : d.box.top, sized = d.all.map((v) => ({ id: v.id, css: { ...v.css, scale: times(v.scale, r), ...shift(v.from, [0, 0]) } })); show(sized);
+    const now = d.all.map((v) => middle(v.node));
+    return sized.map((v, i) => { const { mid, from, to } = d.all[i]; return { id: v.id, css: { ...v.css, ...shift(from, to(x + (mid[0] - x) * r - now[i][0], y + (mid[1] - y) * r - now[i][1])) } }; });
+  }
+  /** 빈 곳에서 끌어 네모에 닿는 것을 모두 고른다. 놓을 때까지는 테두리만 보인다. */
+  function sweep(d, e) {
+    const net = ui.querySelector('.net'), left = Math.min(d.x, e.clientX), top = Math.min(d.y, e.clientY), right = Math.max(d.x, e.clientX), bottom = Math.max(d.y, e.clientY);
+    d.rects ||= pieces().map((n) => [n, n.getBoundingClientRect()]); d.found = outer([...d.base, ...d.rects.filter(([, r]) => r.right >= left && r.left <= right && r.bottom >= top && r.top <= bottom).map(([n]) => n)]);
+    Object.assign(net.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` }); net.hidden = false;
+  }
   function moveDrag(e) {
     const d = drag, dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.live && Math.hypot(dx, dy) < 3 / k) return;
-    if (!d.live) { if (selected !== d.node && selected?.localName === 'tspan') select(d.node); d.live = true; }
-    if (d.type !== 'move' && !d.pin) preview({ ...d.css });
-    if (d.type === 'move') { const s = snap(d, e.shiftKey && Math.abs(dy) > Math.abs(dx) ? 0 : dx, e.shiftKey && Math.abs(dx) >= Math.abs(dy) ? 0 : dy, e.altKey); d.next = { ...d.css, ...shift(d.from, d.to(s.x, s.y)) }; line(s.gx, s.gy); } else if (d.type === 'rotate') {
+    if (d.type === 'net') { d.live = true; sweep(d, e); frame(); return; }
+    if (!d.live) { if (chosen.length === 1 && selected !== d.node) select(d.node); d.live = true; }
+    if (d.type === 'move') {
+      d.lines ||= guides(d.all.map((v) => v.node)); const fixed = !e.shiftKey ? '' : Math.abs(dy) > Math.abs(dx) ? 'x' : 'y', s = snap(d, fixed === 'x' ? 0 : dx, fixed === 'y' ? 0 : dy, e.altKey, fixed);
+      d.list = d.all.map((v) => ({ id: v.id, css: { ...v.css, ...shift(v.from, v.to(s.x, s.y)) } })); show(d.list); line(s.gx, s.gy); frame(); return;
+    }
+    if (d.all.length > 1) { d.list = swell(d, dx, dy); show(d.list); frame(); return; }
+    if (!d.pin) preview({ ...d.css });
+    if (d.type === 'rotate') {
       const cx = d.box.left + d.box.width / 2, cy = d.box.top + d.box.height / 2;
       let a = d.rotate + (Math.atan2(e.clientY - cy, e.clientX - cx) - Math.atan2(d.y - cy, d.x - cx)) * 180 / Math.PI; a = Math.round(((a + 540) % 360) - 180);
       for (const stop of [-180, -90, 0, 90, 180]) if (Math.abs(a - stop) < 4) a = stop;
@@ -247,20 +300,22 @@ function htmlEditRuntime(player, channel, parts = []) {
       const flex = /flex/.test(row.display), across = /^row/.test(row.flexDirection), grow = (main) => (flex && main ? { 'flex-grow': '0', 'flex-shrink': '0', 'flex-basis': 'auto' } : {});
       if (d.type.length === 2) {
         const [w, h] = d.size, far = [ox * west * w + oy * north * h, w * w + h * h || 1], r = Math.max(0.05, 1 + far[0] / far[1]);
-        d.next = pinned(d, { scale: String(round(d.scale * r * 100) / 100) }, -west, -north);
+        d.next = pinned(d, { scale: times(d.scale, r) }, -west, -north);
       } else if (d.type === 'e') d.next = pinned(d, { width: `${round(Math.max(8, d.w + ox))}px`, 'max-width': 'none', 'min-width': '0', ...grow(across) }, -1, 0);
       else d.next = pinned(d, { height: `${round(Math.max(4, d.h + oy))}px`, 'max-height': 'none', 'min-height': '0', ...grow(!across) }, 0, -1);
     }
-    preview(d.next); frame();
+    preview(d.next); d.list = [{ id: d.id, css: d.next }]; frame();
   }
   function endDrag() {
-    const d = drag; drag = null; line(null, null); pace(); if (d) nextFrame(() => { if (!drag) d.node.removeAttribute(HOLD); });
-    if (d?.live && d.next) change(d.next, { label: { move: '옮김', rotate: '돌림' }[d.type] || '크기' });
-    else if (d) { if (Object.keys(d.css).length) post('reset'); if (d.pick) select(d.pick); }
+    const d = drag; drag = null; line(null, null); ui.querySelector('.net').hidden = true; pace(); if (!d) return;
+    // 네모로 고르기. 끌지 않고 누르기만 했으면 누른 바탕을 고르고, Shift 를 누르고 있었으면 고른 것을 그대로 둔다.
+    if (d.type === 'net') { lastBox = null; if (d.live) pick(d.found.filter(seen)); else if (!d.add) select(d.pick); return; }
+    nextFrame(() => unstill(d.all.map((v) => v.node)));
+    if (d.live && d.list) changes(d.list); else { if (d.all.some((v) => v.css.display)) post('reset'); if ('pick' in d) select(d.pick); }
   }
 
   /** 오른쪽 칸에 적은 각도로 돌린다. 끌어서 돌릴 때처럼 가운데를 붙든다. */
-  function turn(to) { if (!selected) return; begin('rotate', { clientX: 0, clientY: 0 }); if (drag.node !== selected) select(drag.node); const d = drag; preview({ ...d.css }); d.next = pinned(d, { rotate: `${to}deg` }, 0, 0); d.live = true; endDrag(); }
+  function turn(to) { if (chosen.length !== 1) return; begin('rotate', { clientX: 0, clientY: 0 }); const d = drag; preview({ ...d.css }); d.list = [{ id: d.id, css: pinned(d, { rotate: `${to}deg` }, 0, 0) }]; d.live = true; endDrag(); }
 
   // ---------- 화면에서 글 고치기 ----------
   /** 글을 고치기 전의 조각들. 발표의 스크립트가 쥐고 있을 수 있어 고친 뒤에 제자리로 돌려놓는다. */
@@ -343,8 +398,8 @@ function htmlEditRuntime(player, channel, parts = []) {
       if (i) for (const [name, value] of Object.entries(add)) news[i].style.setProperty(name, isSvg(old) ? value : player.scaled(value, fit)); else for (const [name, value] of Object.entries(add)) if (!(name in css)) css[name] = value;
     });
   }
-  function copy(id) {
-    if (typing) finish(); const node = selected && mover(selected); if (!node) return;
+  /** 복제한 것을 고친 목록에 적을 모양으로 만든다. */
+  function twin(node, id) {
     const from = editOf(node.getAttribute(ATTR)), attrs = {}, inner = node.cloneNode(true); inner.querySelectorAll(`[${OFF}]`).forEach((n) => n.remove());
     for (const a of node.attributes) if (![ATTR, AWAY, HOLD, 'id', 'contenteditable'].includes(a.name)) attrs[a.name] = a.value;
     // 안의 요소에도 번호를 붙여 두어야 복제한 것 안의 글과 모양을 따로 고칠 수 있다. 원래 것에 입힌 모양은 그대로 옮겨 적는다.
@@ -352,12 +407,15 @@ function htmlEditRuntime(player, channel, parts = []) {
     [...inner.querySelectorAll('*')].forEach((n, i) => { for (const [name, value] of Object.entries(deep[i] ? cssOf(deep[i].getAttribute(ATTR)) : {})) n.style.setProperty(name, isSvg(deep[i]) ? value : player.scaled(value, fit), 'important'); for (const a of ['id', AWAY, HOLD]) n.removeAttribute(a); n.setAttribute(ATTR, `${id}-${i + 1}`); });
     const edit = { id, add: { tag: node.localName, attrs, path: player.pathOf(node.parentElement, true) }, ctx: player.chunks(node.parentElement).slice(0, 12), html: inner.innerHTML, css: { ...from?.css }, ...(isSvg(node) ? { svg: true } : {}) }, scene = player.scene();
     if (scene !== null) edit.scene = scene;
-    player.apply([...player.state.edits, edit]);
-    const made = player.nodeOf(id);
-    alike(node, made, edit.css); edit.html = made.innerHTML; player.apply([...player.state.edits.filter((v) => v.id !== id), edit]);
-    const a = node.getBoundingClientRect(), b = made.getBoundingClientRect();
-    if (Math.hypot(a.left - b.left, a.top - b.top) < 12) edit.css.translate = shift(moved(made), basis(made).to(24 / k, 24 / k)).translate;
-    post('add', { edit: JSON.parse(JSON.stringify(edit)) });
+    return edit;
+  }
+  /** 고른 것을 모두 복제한다. 여럿이면 새 번호는 id_0, id_1 … 이다. */
+  function copy(id) {
+    if (typing) finish(); const nodes = movers(); if (!nodes.length) return; if (nodes.length > 100) { post('too-many'); return; }
+    const base = player.state.edits, all = nodes.map((node, i) => ({ node, edit: twin(node, nodes.length > 1 ? `${id}_${i}` : id) })), put = () => player.apply([...base, ...all.map((v) => v.edit)]);
+    put(); for (const v of all) { v.made = player.nodeOf(v.edit.id); alike(v.node, v.made, v.edit.css); v.edit.html = v.made.innerHTML; }
+    put(); for (const v of all) { const a = v.node.getBoundingClientRect(), b = v.made.getBoundingClientRect(); if (Math.hypot(a.left - b.left, a.top - b.top) < 12) v.edit.css.translate = shift(moved(v.made), basis(v.made).to(24 / k, 24 / k)).translate; }
+    adds(JSON.parse(JSON.stringify(all.map((v) => v.edit))));
   }
 
   // ---------- 고른 테두리와 손잡이 ----------
@@ -372,13 +430,15 @@ function htmlEditRuntime(player, channel, parts = []) {
 [data-h=e]::after,[data-h=ne]::after,[data-h=se]::after{left:0!important}[data-h=nw]::after,[data-h=sw]::after{right:0!important}[data-h=s]::after,[data-h=sw]::after,[data-h=se]::after{top:0!important}[data-h=nw]::after,[data-h=ne]::after,[data-h=rotate]::after{bottom:0!important}
 [data-h=nw]{left:0;top:0;cursor:nwse-resize}[data-h=ne]{left:100%;top:0;cursor:nesw-resize}[data-h=sw]{left:0;top:100%;cursor:nesw-resize}[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
 [data-h=e]{left:100%;top:50%;border-radius:calc(4px*var(--u))!important;cursor:ew-resize}[data-h=s]{left:50%;top:100%;border-radius:calc(4px*var(--u))!important;cursor:ns-resize}[data-h=rotate]{left:50%;top:calc(-28px*var(--u));cursor:grab;background:#2f7bff!important}
-.typing i{display:none}.gx,.gy{position:fixed;background:#ff3d81}.gx{top:0;bottom:0;width:calc(1.5px*var(--u))}.gy{left:0;right:0;height:calc(1.5px*var(--u))}[hidden]{display:none!important}</style>
-<div class="hover" hidden></div><div class="box" hidden>${['nw', 'ne', 'sw', 'se', 'e', 's', 'rotate'].map((h) => `<i data-h="${h}"></i>`).join('')}</div><div class="gx" hidden></div><div class="gy" hidden></div>`;
+.typing i,.box.many :is([data-h=e],[data-h=s],[data-h=rotate]){display:none}.box.many{border-style:dashed;border-width:calc(1.5px*var(--u))}
+.marks i{position:fixed;box-sizing:border-box;border:calc(2px*var(--u)) solid #2f7bff}.net{position:fixed;box-sizing:border-box;border:calc(1.5px*var(--u)) solid #2f7bff;background:#2f7bff1f}
+.gx,.gy{position:fixed;background:#ff3d81}.gx{top:0;bottom:0;width:calc(1.5px*var(--u))}.gy{left:0;right:0;height:calc(1.5px*var(--u))}[hidden]{display:none!important}</style>
+<div class="hover" hidden></div><div class="marks"></div><div class="net" hidden></div><div class="box" hidden>${['nw', 'ne', 'sw', 'se', 'e', 's', 'rotate'].map((h) => `<i data-h="${h}"></i>`).join('')}</div><div class="gx" hidden></div><div class="gy" hidden></div>`;
     document.documentElement.append(host); scaleUi();
     ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId); });
   }
   const scaleUi = () => host?.style.setProperty('--u', String(1 / k));
-  const wrap = (node, box) => { const r = node.getBoundingClientRect(); Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
+  const wrap = (node, box, r = node.getBoundingClientRect()) => { Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
   /** 요소가 화면에서 얼마나 돌아가 있는지(도) */
   function turned(node) { const m = [1, 0]; let x = m[0], y = m[1]; for (let n = node; n && n.nodeType === 1; n = n.parentElement) { const s = getComputedStyle(n); if (s.rotate === 'none' && s.transform === 'none') continue; const { x: u, y: v } = own(n); [x, y] = [x * u[0] + y * v[0], x * u[1] + y * v[1]]; } return { angle: Math.atan2(y, x) * 180 / Math.PI, scale: Math.hypot(x, y) }; }
   function outline(node, box) {
@@ -388,28 +448,53 @@ function htmlEditRuntime(player, channel, parts = []) {
     Object.assign(box.style, { left: `${r.left + r.width / 2 - w * zoom / 2}px`, top: `${r.top + r.height / 2 - h * zoom / 2}px`, width: `${w * zoom}px`, height: `${h * zoom}px`, transform: `rotate(${angle}deg)` });
   }
   function line(x, y) { const a = ui.querySelector('.gx'), b = ui.querySelector('.gy'); a.hidden = x === null; b.hidden = y === null; if (x !== null) a.style.left = `${x}px`; if (y !== null) b.style.top = `${y}px`; }
-  /** 발표가 장을 다시 그려 고른 요소가 새것으로 바뀌면 같은 자리의 새 요소를 이어서 고른다. */
-  function refind(id) {
-    const meta = metas.get(id), node = meta?.path && player.locate({ id, ...meta });
-    if (!node) { if (drag) { drag = null; line(null, null); pace(); } select(null); return null; }
-    player.bind(node, { id }); selected = node; lastBox = ''; if (drag) { drag.node = node; node.setAttribute(HOLD, ''); } return node;
+  /** 발표가 장을 다시 그려 고른 요소가 새것으로 바뀌면 같은 자리의 새 요소를 이어서 고른다. 못 찾은 것은 고른 것에서 뺀다. */
+  function follow(tell = true) {
+    if (chosen.every((n) => n.isConnected)) return;
+    const again = (n) => {
+      if (n.isConnected) return n; const id = n.getAttribute(ATTR), at = player.nodeOf(id); if (at?.isConnected) return at;
+      const meta = metas.get(id), found = meta?.path && player.locate({ id, ...meta }); if (found) player.bind(found, { id }); return found || null;
+    };
+    const kept = chosen.map(again).filter(Boolean), moving = drag?.all?.map((v) => again(v.node)); lastBox = null;
+    if (moving?.every(Boolean)) { drag.all.forEach((v, i) => { v.node = moving[i]; }); drag.node = moving[0]; still(moving); } else if (moving) { const old = drag.all.map((v) => v.node); drag = null; line(null, null); pace(); unstill(old); }
+    if (kept.length < chosen.length) pick(kept, tell); else { chosen = kept; selected = kept.at(-1); }
   }
   function frame() {
-    const box = ui.querySelector('.box'); let node = selected;
-    if (node && !node.isConnected) { const again = player.nodeOf(node.getAttribute(ATTR)); if (again?.isConnected) node = selected = again; else node = refind(node.getAttribute(ATTR)); }
-    const r = node?.getBoundingClientRect(), show = editing && !!r && (r.width > 0 || r.height > 0);
-    if (box.hidden === show) box.hidden = !show;
-    const key = show ? `${r.left}|${r.top}|${r.width}|${r.height}` : lastBox;
-    if (key !== lastBox) { lastBox = key; outline(node, box); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(node); }
+    follow();
+    // 하나면 손잡이가 있는 테두리를, 여럿이면 저마다의 테두리와 그것을 모두 감싼 테두리를 그린다. 네모로 고르는 중에는 닿은 것의 테두리만 보인다.
+    const box = ui.querySelector('.box'), net = drag?.type === 'net' && drag.live, nodes = !editing ? [] : net ? drag.found : chosen, rects = nodes.map((n) => n.getBoundingClientRect()), one = !net && nodes.length === 1, on = !net && rects.some((r) => r.width > 0 || r.height > 0);
+    if (box.hidden === on) box.hidden = !on;
+    const key = `${net}|${rects.map((r) => `${r.left}|${r.top}|${r.width}|${r.height}`)}`;
+    if (key !== lastBox) {
+      lastBox = key; ui.querySelector('.marks').replaceChildren(...(one ? [] : nodes.map((n) => { const mark = document.createElement('i'); outline(n, mark); return mark; })));
+      if (on) { const r = around(rects); if (one) outline(nodes[0], box); else { box.style.transform = ''; wrap(null, box, r); } box.classList.toggle('many', !one); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(nodes[0]); }
+    }
     for (const p of made) p.draw?.();
   }
   let page = null;
   const loop = () => {
     // 발표가 화면을 통째로 새로 쓰면(document.open) 창에 걸어 둔 듣기가 모두 떨어진다. 새 문서에 다시 건다.
-    if (page !== document.documentElement && document.head && document.body) { page = document.documentElement; selected = typing = drag = null; player.state.hold = null; metas.clear(); document.head.append(reach); listen(); pace(); player.apply(player.state.edits); announce(); }
+    if (page !== document.documentElement && document.head && document.body) { page = document.documentElement; chosen = []; selected = typing = drag = null; player.state.hold = null; metas.clear(); document.head.append(reach); listen(); pace(); player.apply(player.state.edits); announce(); }
     if (!reach.isConnected) document.head?.append(reach);
     if (!host.isConnected) document.documentElement?.append(host); frame(); nextFrame(loop);
   };
+
+  /** 글쇠의 글자. 한글로 치는 중에는 Ctrl+A 가 'ㅁ' 으로 오므로 글쇠의 자리로 본다. */
+  const letter = (e) => ((e.ctrlKey || e.metaKey) && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key).toLowerCase();
+  /** 글쇠로 하는 일. 바깥 화면에 초점이 있을 때 누른 것도 key 메시지로 여기에 온다. */
+  function strike(name, key, shifted, mod) {
+    if (mod) { if (key === 'a') all(); else if (key === 'd') post('key', { key }); return; }
+    if (!selected) { if (name === 'ArrowRight' || name === 'PageDown') step(1); else if (name === 'ArrowLeft' || name === 'PageUp') step(-1); return; }
+    const n = shifted ? 10 : 1, by = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[name];
+    if (by) { if (chosen.length === 1 && mover(selected) !== selected) select(mover(selected)); carry(movers(), (rects) => rects.map(() => by), { merge: 'nudge' }); } else if (name === 'Delete' || name === 'Backspace') post('key', { key: 'delete' });
+    else if (name === 'Enter') { if (chosen.length === 1) type(selected); } else if (name === 'Escape') select(null);
+  }
+  const all = () => { if (editing) pick(pieces()); };
+  /** 문서 차례로 다음(back 이면 앞) 조각을 고른다. 더 없으면 거짓을 돌려준다. */
+  function tab(back) {
+    const list = pieces(long()), to = !selected ? list.at(back ? -1 : 0) : back ? list.findLast((n) => selected.compareDocumentPosition(n) & 2) : list.find((n) => selected.compareDocumentPosition(n) & 4);
+    if (!to) return false; select(to); if (long()) to.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return true;
+  }
 
   // ---------- 누르기 · 글쇠: 발표의 스크립트보다 먼저 받는다 ----------
   const inside = (e) => typing && typing.node.contains(e.target);
@@ -422,16 +507,18 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (made.some((p) => p.press?.(e))) { stop(e); return; }
     stop(e); if (e.button) return; hold(true);
     window.focus(); post('focus');       // 누르기를 막아 두어서 글쇠가 이 화면으로 오지 않는다. 직접 옮긴다.
-    const node = hit(e.clientX, e.clientY); ui.querySelector('.hover').hidden = true;
+    const x = e.clientX, y = e.clientY, node = hit(x, y), bare = !node || floor(node); ui.querySelector('.hover').hidden = true;
     if (typing) finish();
-    // 바깥 칸을 고른 채 그 안을 끌면 바깥 칸이 움직이고, 끌지 않고 누르기만 하면 안의 것을 고른다.
-    if (selected && node && selected !== node && selected.contains(node)) { begin('move', e); drag.pick = node; return; }
-    // 화면을 다 덮은 바탕은 처음 누를 때 끌려가지 않게 하고, 고른 뒤에 끌면 움직인다.
-    const r = node?.getBoundingClientRect(), ground = !!r && node !== selected && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9;
+    // Ctrl(Cmd)을 누른 채 누르면 그 자리에 겹친 것 가운데 바로 아래 것을 고른다. 거듭 누르면 차례로 내려가고, 맨 아래 다음은 맨 위다.
+    if (e.ctrlKey || e.metaKey) { const list = layers(x, y); select(list[(Math.max(0, list.indexOf(selected)) + 1) % list.length] || node); return; }
+    if (e.shiftKey && !bare) { toggle(node); return; }
+    // 이미 고른 것 위에서 끌면 위에 다른 것이 겹쳐 있어도 고른 것이 움직이고, 끌지 않고 누르기만 하면 맨 위의 것 하나를 고른다. 화면을 덮은 것은 그림이나 글일 때만 끌린다.
+    const under = document.elementsFromPoint(x, y), on = !e.shiftKey && chosen.find((n) => (floor(n) ? n === node && (hasText(n) || ['img', 'image', 'video', 'canvas'].includes(n.localName)) : under.includes(n) || n.contains(node)));
+    if (on) { begin('move', e); if (on !== node || chosen.length > 1) drag.pick = node; return; }
     // 손가락으로 아래로 내려가는 쪽을 밀 때 요소가 끌려오지 않게, 손가락은 고른 뒤에 끌 때만 옮긴다.
-    const swipe = e.pointerType === 'touch' && node !== selected && document.documentElement.scrollHeight > innerHeight * 1.2;
-    if (node !== selected) select(node);
-    if (node && !ground && !swipe) begin('move', e);
+    const swipe = e.pointerType === 'touch' && document.documentElement.scrollHeight > innerHeight * 1.2;
+    if (bare && !swipe) { drag = { type: 'net', x, y, live: false, add: e.shiftKey, base: e.shiftKey ? chosen.filter((n) => !floor(n)) : [], pick: node }; return; }
+    select(node); if (!swipe) begin('move', e);
   }, true);
   addEventListener('pointermove', (e) => {
     if (!editing) return;
@@ -440,25 +527,26 @@ function htmlEditRuntime(player, channel, parts = []) {
     if (ours(e)) return;
     e.stopImmediatePropagation();
     const node = e.pointerType === 'touch' ? null : hit(e.clientX, e.clientY), hover = ui.querySelector('.hover');
-    hover.hidden = !node || node === selected; if (!hover.hidden) wrap(node, hover);
+    hover.hidden = !node || chosen.includes(node); if (!hover.hidden) wrap(node, hover);
   }, true);
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (drag) endDrag(); }, true);
-  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); const node = hit(e.clientX, e.clientY); if (node) { select(node); if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node); } }, true);
+  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (e.shiftKey || e.ctrlKey || e.metaKey) return; const node = hit(e.clientX, e.clientY); if (node) { select(node); if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node); } }, true);
   for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
   addEventListener('wheel', (e) => { if (editing) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
     if (e.__oe) return;
-    const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey, key = letter(e);
     if (!editing) return;
     if (!typing && made.some((p) => p.key?.(e, mod, key))) { stop(e); return; }
     if (typing) { e.stopImmediatePropagation(); if (e.key === 'Escape') { e.preventDefault(); finish(); } else if (mod && key === 's') { e.preventDefault(); finish(); post('save'); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.execCommand('insertLineBreak'); } return; }
-    if (mod && 'zysd'.includes(key)) { stop(e); post('key', { key: key === 'z' && e.shiftKey ? 'y' : key }); return; }
-    if (mod) return;
-    stop(e);
-    if (!selected) { if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1); else if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1); return; }
-    const n = e.shiftKey ? 10 : 1, by = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key];
-    if (by) { if (mover(selected) !== selected) select(mover(selected)); const css = loose(selected), from = moved(selected); change({ ...css, ...shift(from, basis(selected).to(...by)) }, { label: '옮김', merge: 'nudge' }); } else if (e.key === 'Delete' || e.key === 'Backspace') post('key', { key: 'delete' });
-    else if (e.key === 'Enter') type(selected); else if (e.key === 'Escape') select(null);
+    if (mod && 'zys'.includes(key)) { stop(e); post('key', { key: key === 'z' && e.shiftKey ? 'y' : key }); return; }
+    if (e.key === 'Tab' && !mod && !e.altKey) {
+      if (tab(e.shiftKey)) { stop(e); return; }
+      // 더 고를 것이 없으면 막지 않는다. 발표에 있는 단추에 걸리지 않고 곧장 바깥 단추로 나가게 잠깐만 막아 둔다.
+      e.stopImmediatePropagation(); document.body.inert = true; later(() => { document.body.inert = false; }); return;
+    }
+    if (mod && !'ad'.includes(key)) return;
+    stop(e); strike(e.key, key, e.shiftKey, mod);
   }, true);
   for (const name of ['keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut']) addEventListener(name, (e) => {
     if (!editing || e.__oe) return; e.stopImmediatePropagation();
@@ -495,12 +583,11 @@ function htmlEditRuntime(player, channel, parts = []) {
   function heard(e) {
     const m = e.data; if (e.source !== parent || m?.channel !== channel) return;
     if (m.type === 'apply') {
-      player.apply(m.edits); lastBox = '';
-      if (m.select !== undefined) pick(m.select === null ? [] : [m.select].flat(), false);
-      if (selected && !selected.isConnected) select(null);
+      player.apply(m.edits); lastBox = null;
+      if (m.select !== undefined) pick(m.select === null ? [] : [m.select].flat(), false); else follow(false);
       tellPicked();
     }
-    else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = ''; }
+    else if (m.type === 'view') { k = m.k; scaleUi(); lastBox = null; }
     else if (m.type === 'mode') {
       if (typing) finish(); editing = m.editing; player.show(!editing); if (!editing) { select(null); close(); hold(false); }
       pace(); ui.querySelector('.hover').hidden = true; reach.disabled = !editing;
@@ -511,6 +598,8 @@ function htmlEditRuntime(player, channel, parts = []) {
     else if (m.type === 'cancel') finish(true);
     else if (m.type === 'insert') insert(m);
     else if (m.type === 'copy') copy(m.id);
+    else if (m.type === 'all') all();
+    else if (m.type === 'key') { const e = { key: String(m.key), shiftKey: m.shift === true, ctrlKey: m.mod === true, metaKey: false, altKey: false }, key = e.key.toLowerCase(); if (editing && !typing && !made.some((p) => p.key?.(e, e.ctrlKey, key))) strike(e.key, key, e.shiftKey, e.ctrlKey); }
     else if (m.type === 'step') step(m.by, m.to);
     else if (m.type === 'turn') turn(m.to);
     else if (m.type === 'hold') hold(m.on === true);
@@ -539,7 +628,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   /** 나눈 부분들이 쓰는 것 */
   const kit = {
     player, post, k: () => k, fit: () => fit, editing: () => editing, typing: () => !!typing, selected: () => selected, picked, pick, pieces,
-    idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, round, clear, hex, scaled: player.scaled,
+    idOf, metaOf, editOf, cssOf, info, isSvg, seen, painted, wide, hit, home, ground, basis, moved, shift, loose, sizeOf, own, mover, movers, round, clear, hex, hasText, room, carry, land, scaled: player.scaled,
     type, finish, freeze, hold, step, changes, adds,
     later,      // 발표의 시간을 멈춘 동안에도 도는 setTimeout
   };

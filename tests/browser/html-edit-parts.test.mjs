@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {bundleApp} from '../../tools/bundle-app.mjs';
 import {deck, drag, leave, opened, options, save, setup, start, stored} from './html-edit-kit.mjs';
 
-const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds'];
+const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds', 'movers', 'hasText', 'room', 'carry', 'land'];
 const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'button', 'field', 'number', 'color', 'toggle', 'group'];
 const overlay = new Map([
   ['app/html-edit/in-clip.js', `export function htmlEditClip(kit) { window.kit = kit; window.log = [];
@@ -28,7 +28,7 @@ test('나눈 부분과 도구가 약속한 이름을 모두 받고, 하나하나
     Object.assign(out, {size: kit.sizeOf(box), moved: kit.moved(box), to: near(kit.basis(box).to(15, 30)), own: kit.own(box).x, shift: kit.shift([1, 2], [3, 4]), loose: kit.loose(box), mover: kit.mover(box) === box, home: kit.home().id, ground: kit.ground(document.body),
       hit: kit.hit(200, 500)?.id, seen: kit.seen(box), painted: kit.painted(box), wide: kit.wide(box), svg: kit.isSvg(box), hex: kit.hex('red'), clear: kit.clear('transparent'), round: kit.round(1.239), scaled: kit.scaled('10px', 'w'), state: [kit.fit(), kit.editing(), kit.typing(), kit.player.scene(), kit.player.deck().total, kit.player.state.show]});
     kit.pick([]); out.empty = [kit.selected(), kit.picked().length]; return out;
-  }), {picked: ['box'], selected: true, pieces: ['title', 'box', 'p'], info: ['#ee3333', '처음 제목'], id: 'div|', none: [null, {}], size: [200, 100], moved: [0, 0], to: [10, 20], own: [1, 0], shift: {translate: '4px 6px'}, loose: {}, mover: true, home: 'stage', ground: null,
+  }), {picked: ['title', 'box'], selected: true, pieces: ['title', 'box', 'p'], info: ['#ee3333', '처음 제목'], id: 'div|', none: [null, {}], size: [200, 100], moved: [0, 0], to: [10, 20], own: [1, 0], shift: {translate: '4px 6px'}, loose: {}, mover: true, home: 'stage', ground: null,
     hit: 'box', seen: true, painted: true, wide: false, svg: false, hex: '#ff0000', clear: true, round: 1.24, scaled: 'calc(10px*var(--oe-w))', state: ['', true, false, 0, 2, false], empty: [null, 0]});
   assert.ok(Math.abs(await doc.evaluate(() => kit.k()) - (await at('#box')).k) < 0.01);
   // 여러 개를 한 번에 바꾸고 넣는 것은 실행 취소 한 번이다
@@ -36,7 +36,7 @@ test('나눈 부분과 도구가 약속한 이름을 모두 받고, 하나하나
   assert.equal((await ids(page)).length, 2); assert.equal(await doc.locator('#title').evaluate(n => getComputedStyle(n).opacity), '0.5'); assert.ok((await page.evaluate(() => app.edits()))[0].sig, '어느 요소인지 함께 적는다');
   await page.getByRole('button', {name: '실행 취소'}).click(); await soon(page); assert.deepEqual(await ids(page), []);
   await doc.evaluate(() => { const path = kit.player.pathOf(document.querySelector('#stage'), true); kit.adds(['nqa_0', 'nqa_1'].map(id => ({id, add: {tag: 'div', attrs: {}, path}, html: id, scene: 0, css: {position: 'absolute', left: '0px', top: '0px'}}))); }); await soon(page);
-  assert.deepEqual(await ids(page), ['nqa_0', 'nqa_1']); assert.equal(await doc.locator('#stage > [data-oe^="nqa"]').count(), 2); assert.deepEqual(await page.evaluate(() => [app.info().id, app.many().length]), ['nqa_1', 1]);
+  assert.deepEqual(await ids(page), ['nqa_0', 'nqa_1']); assert.equal(await doc.locator('#stage > [data-oe^="nqa"]').count(), 2); assert.deepEqual(await page.evaluate(() => [app.info().id, app.many().length]), ['nqa_1', 2]);
   await page.getByRole('button', {name: '실행 취소'}).click(); await soon(page); assert.deepEqual(await ids(page), []);
   // 바깥: 셈만 하는 put, 고른 것에 하는 style 과 remove, 번호로 치기 시작하기
   assert.deepEqual(await page.evaluate(id => [app.put([], id, {sig: 'div|'}, {color: 'red'}).length, app.put([], 'all-css', null, {}).length, app.edits().length], box), [1, 0, 0]);
