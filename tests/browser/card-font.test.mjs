@@ -48,3 +48,40 @@ test('a slide card keeps its own default font and letter spacing on any host pag
   // PPT 원본 글꼴이 보는 기기에 없으면 장의 기본 글꼴로 떨어진다(브라우저의 아무 글꼴이 아니라).
   for (const m of [editor[2], share[2]]) assert.match(m.family, /Calibri"?, "?Onbatang UI/, m.family);
 });
+
+// 내려받은 그림(PNG · PDF · GIF · 영상)도 화면과 같은 글꼴이어야 한다. 담기지 않으면 기기의 글꼴로 바뀌어 글 너비와 표의 줄 수가 달라진다.
+test('an exported picture draws the default font with the same width as the screen', options, async t => {
+  const server = createServer(async (req, res) => {
+    try {
+      const path = new URL(req.url, 'http://localhost').pathname;
+      if (PAGES[path]) { res.setHeader('Content-Type', 'text/html'); return res.end(PAGES[path]); }
+      const f = resolve(root, '.' + decodeURIComponent(path));
+      if (!f.startsWith(root + sep)) throw Error('path');
+      res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'})[extname(f)] || 'application/octet-stream');
+      res.end(await readFile(f));
+    } catch { res.writeHead(404); res.end(); }
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise(done => server.close(done)));
+  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+  const browser = await chromium.launch(process.env.MINICAN_CHROMIUM ? {executablePath: process.env.MINICAN_CHROMIUM, headless: true} : {channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
+  t.after(() => browser.close());
+  for (const path of Object.keys(PAGES)) {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}${path}`);
+    await page.waitForFunction(() => window.measure);
+    const {ink, screen} = await page.evaluate(async () => {
+      const {designToCanvas} = await import('/src/export.js'), {designView} = await import('/src/render.js');
+      const design = {bg: '#ffffff', items: [{id: 'elong0001', t: 'text', text: '모둠마다 삼 분 동안 짓고 뽑힌 구호를 다 함께 외쳐요', x: 50, y: 50, w: 96, size: 3.4, bold: true, color: '#000000'}]};
+      const {canvas, width, height} = await designToCanvas(design, {width: 1280, aspect: 16 / 9}), data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      let left = width, right = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] < 128) { const x = i / 4 % width; left = Math.min(left, x); right = Math.max(right, x); }
+      const card = designView(design); card.style.setProperty('--fe-ratio', String(16 / 9));
+      const host = document.getElementById('host'); host.replaceChildren(card); await document.fonts.ready;
+      const range = document.createRange(); range.selectNodeContents(card.querySelector('.fi-text'));
+      return {ink: right - left, screen: range.getBoundingClientRect().width};
+    });
+    await page.close();
+    assert.ok(Math.abs(ink - screen) < screen * 0.02, `${path}: ${Math.round(ink)}px in the picture, ${Math.round(screen)}px on screen`);
+  }
+});

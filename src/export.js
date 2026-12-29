@@ -44,6 +44,22 @@ function fontData(url) {
   }
   return fontJobs.get(url);
 }
+// 장 글의 기본 글꼴(본고딕). 파일은 화면의 스타일(app/brand.css · app/player.css)이 알리므로 거기 적힌 @font-face 를 찾아 담는다.
+// 담지 않으면 그림 속 글만 기기의 글꼴로 바뀌어 너비가 달라지고, 표의 칸이 두 줄이 되어 아래 줄이 장 밖으로 밀린다.
+const BASE_FONT = 'Onbatang UI';
+async function baseFontRule() {
+  for (const sheet of document.styleSheets) {
+    let rules = [];
+    try { rules = sheet.cssRules; } catch { /* 다른 곳에서 온 스타일은 읽지 못한다 */ }
+    for (const rule of rules) {
+      if (!(rule instanceof CSSFontFaceRule) || rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim() !== BASE_FONT) continue;
+      const src = /url\(\s*["']?([^"')]+)/.exec(rule.style.getPropertyValue('src'))?.[1];
+      const data = src && await fontData(new URL(src, sheet.href || document.baseURI).href);
+      if (data) return `@font-face { font-family: "${BASE_FONT}"; src: url("${data}"); font-weight: 100 900; }`;
+    }
+  }
+  return '';
+}
 // 디자인이 쓰는 글꼴의 @font-face 들(파일이 있는 글꼴만). 못 받은 글꼴은 기본 글꼴로 나오고, 그 이름을 missing 에 적는다.
 async function fontRules(design) {
   const used = new Set(design.items.flatMap((it) => (it.t === 'text' || it.t === 'table' ? [it.font] : it.t === 'link' && it.label && it.labelFont ? [it.labelFont] : [])));
@@ -72,13 +88,13 @@ async function inlineImages(card) {
 
 // 요소(node)를 너비 W · 높이 H 의 그림으로 읽어 canvas 에 그린다. fontCss: 그 안에서 쓸 @font-face 들.
 async function paintNode(node, W, H, fontCss) {
-  const css = await moduleCss();
+  const css = await moduleCss(), base = node.textContent.trim() ? await baseFontRule() : '';
   const family = getComputedStyle(document.body).fontFamily || 'sans-serif';
   const xhtml = xmlSafe(new XMLSerializer().serializeToString(node));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`
     + `<foreignObject x="0" y="0" width="${W}" height="${H}">`
     + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;margin:0;font-family:${escapeXml(family).replace(/"/g, '&quot;')};">`
-    + `<style>${escapeXml(xmlSafe(`${fontCss}\n${css}`))}</style>${xhtml}</div></foreignObject></svg>`;
+    + `<style>${escapeXml(xmlSafe(`${base}\n${fontCss}\n${css}`))}</style>${xhtml}</div></foreignObject></svg>`;
   const img = new Image();
   img.decoding = 'sync';
   const loaded = new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('그림으로 바꾸지 못했어요')); });

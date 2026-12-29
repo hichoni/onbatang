@@ -174,6 +174,7 @@ function nativeTable(item, box, id, size, heights, warn) {
   const level = (r, c) => (r === 0 ? cellOf(0, c).bt ?? 1 : r === R ? cellOf(R - 1, c).bb ?? 1 : owners[(r - 1) * C + c] === owners[r * C + c] ? 0 : cellOf(r, c).bt ?? 1);
   const edge = (tag, k) => { const w = Math.round(k * item.line * cq); return w > 0 ? `<a:${tag} w="${w}" cap="flat" cmpd="sng" algn="ctr">${solid(item.lc)}<a:prstDash val="solid"/></a:${tag}>` : `<a:${tag} w="0"><a:noFill/></a:${tag}>`; };
   const pad = Math.round(item.size * cq);
+  // 옆 여백은 글이 붙는 쪽만 화면과 같게 둔다. PowerPoint 의 맑은 고딕은 화면의 본고딕보다 넓어서, 양쪽을 다 두면 한 줄이던 칸이 두 줄이 되고 표가 아래로 길어진다.
   const tc = (r, c) => {
     const at = r * C + c, own = owners[at], r0 = Math.floor(own / C), c0 = own % C, cell = item.cells[own], look = cellLook(item, r0, c0, cell), first = own === at;
     const sz = Math.round(item.size * look.z * size.width / 12700);
@@ -183,7 +184,7 @@ function nativeTable(item, box, id, size, heights, warn) {
     const para = `<a:pPr algn="${{l: 'l', c: 'ctr', r: 'r'}[look.align]}"><a:lnSpc><a:spcPts val="${Math.round(sz * TABLE_LEADING)}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr>`;
     const span = first ? `${cell.cs > 1 ? ` gridSpan="${cell.cs}"` : ''}${cell.rs > 1 ? ` rowSpan="${cell.rs}"` : ''}` : `${r0 !== r && cell.cs > 1 && c0 === c ? ` gridSpan="${cell.cs}"` : ''}${c0 !== c && cell.rs > 1 && r0 === r ? ` rowSpan="${cell.rs}"` : ''}${c0 !== c ? ' hMerge="1"' : ''}${r0 !== r ? ' vMerge="1"' : ''}`;
     return `<a:tc${span}><a:txBody><a:bodyPr/><a:lstStyle/>${lines.map(parts => `<a:p>${para}${parts.join('')}${parts.length ? '' : props('endParaRPr')}</a:p>`).join('')}</a:txBody>`
-      + `<a:tcPr marL="${Math.round(pad * .5)}" marR="${Math.round(pad * .5)}" marT="${Math.round(pad * .3)}" marB="${Math.round(pad * .3)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[look.valign]}">${edge('lnL', upright(r, c))}${edge('lnR', upright(r, c + 1))}${edge('lnT', level(r, c))}${edge('lnB', level(r + 1, c))}${look.bgc ? solid(look.bgc) : '<a:noFill/>'}</a:tcPr></a:tc>`;
+      + `<a:tcPr marL="${Math.round(pad * (look.align === 'l' ? .5 : .1))}" marR="${Math.round(pad * (look.align === 'r' ? .5 : .1))}" marT="${Math.round(pad * .3)}" marB="${Math.round(pad * .3)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[look.valign]}">${edge('lnL', upright(r, c))}${edge('lnR', upright(r, c + 1))}${edge('lnT', level(r, c))}${edge('lnB', level(r + 1, c))}${look.bgc ? solid(look.bgc) : '<a:noFill/>'}</a:tcPr></a:tc>`;
   };
   const rows = tall.map((h, r) => `<a:tr h="${h}">${widths.map((_, c) => tc(r, c)).join('')}</a:tr>`).join('');
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${xml(item.id || `표 ${id}`)}" descr="${xml(item.alt || tableSummary(item))}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
@@ -229,7 +230,8 @@ async function imageElement(url, signal) {
   if (!image.naturalWidth || !image.naturalHeight) fail('IMAGE_UNAVAILABLE', '사진 크기를 읽지 못했어요.');
   return image;
 }
-async function photo(item, signal) {
+// PPTX 에 넣는 사진은 PNG 나 JPG 여야 해서 WebP 는 PNG 로 바꾼다. 장을 그림으로 그릴 때(raster)는 WebP 그대로 쓴다: PNG 로 바꾸면 열 배 넘게 커져 사진 한 장의 한도(300만 글자)를 넘는다.
+async function photo(item, signal, {raster = false} = {}) {
   const response = await fetch(item.url, {signal, method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer'});
   if (!response.ok) fail('IMAGE_UNAVAILABLE', '사진 파일을 읽지 못했어요.');
   const blob = await response.blob(); abort(signal);
@@ -237,7 +239,7 @@ async function photo(item, signal) {
   const url = URL.createObjectURL(blob);
   try {
     const image = await imageElement(url, signal);
-    if (['image/png', 'image/jpeg'].includes(blob.type)) return {blob, width: image.naturalWidth, height: image.naturalHeight};
+    if (['image/png', 'image/jpeg', ...(raster ? ['image/webp'] : [])].includes(blob.type)) return {blob, width: image.naturalWidth, height: image.naturalHeight};
     const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
     if (canvas.width * canvas.height > 16777216) fail('IMAGE_SIZE_LIMIT', '사진 해상도가 너무 커요.');
     canvas.getContext('2d').drawImage(image, 0, 0);
@@ -249,7 +251,7 @@ async function prepareRaster(design, signal, aspect) {
   for (const item of prepared.items) {
     if (item.t === 'yt') fail('UNSUPPORTED_VIDEO', '연결한 동영상은 PPTX로 내보낼 수 없어요. 그림으로 바꾼 뒤 다시 저장해 주세요.');
     if (item.t !== 'image') continue;
-    const {blob} = await photo(item, signal);
+    const {blob} = await photo(item, signal, {raster: true});
     item.url = await new Promise((resolve, reject) => {
       const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
     });

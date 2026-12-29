@@ -161,3 +161,19 @@ test('a picture template downloads as a PowerPoint file and a PNG with its pictu
   }
   assert.deepEqual(errors, []);
 });
+
+test('a deck with large pictures downloads as picture slides', options, async t => {
+  // 흙의 층과 발굴 구덩이 그림은 PNG 로 바꾸면 사진 한 장의 한도(300만 글자)를 넘는다
+  const {page, errors} = await setup(t);
+  await page.locator('.cv-seg-btn[data-starts=theme]').click();
+  await start(page, 'deck-history-cover');
+  await page.locator('.cv-down-btn').click();
+  await page.locator('[data-type=pptx]').click();
+  await page.locator('[data-pptx=image]').click();
+  await page.locator('[data-scope=all]').click();
+  await page.locator('[data-download-save]').click();
+  const box = page.locator('.cv-pptx-export');
+  await page.waitForFunction(() => /만들지 못했어요|내려받았어요/.test(document.querySelector('.cv-pptx-export')?.innerText || ''), null, {timeout: 60000});
+  assert.match(await box.innerText(), /8장을 PPTX로 내려받았어요/);
+  assert.deepEqual(errors, []);
+});
