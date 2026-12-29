@@ -110,9 +110,9 @@ export function deckTool(app) {
     return [group('발표자 메모', el('p', { class: 'muted', text: titleOf(all[at]) }), el('textarea', { rows: 4, maxlength: 4000, value: mine()[at] ?? note, 'aria-label': `발표자 메모: ${titleOf(all[at])}`, placeholder: '이 장에서 할 말을 적어 두세요. 온바탕으로 발표할 때 발표자 화면에 보여요.', onInput: (e) => write(e.target.value) }))];
   }
 
-  /** 숨긴 장은 파일에서 빠지지 않는다. 저장하거나 내려받을 때 한 번 알린다. */
-  const remind = (done) => () => { if (warned || !hide().length) return; warned = true; toast(`${done} 숨긴 장도 파일 안에는 남아 있어요.`, 5000); };
-  app.onSaved(remind('저장했어요.')); app.onDown(remind('내려받았어요.')); app.onChange(paint);
+  /** 숨긴 장은 파일에서 빠지지 않는다. 한 번 알리되, 저장이 어떻게 되었는지 먼저 읽을 수 있게 조금 뒤에 띄운다. */
+  const remind = (what) => () => { if (warned || !hide().length) return; warned = true; setTimeout(() => toast(`방금 ${what} 파일 안에는 숨긴 장도 그대로 남아 있어요.`, 5000), 3000); };
+  app.onSaved(remind('저장한')); app.onDown(remind('내려받은')); app.onChange(paint);
   return {
     step, overview: memo,
     page() { if (/^(reveal|sections)$/.test(slides.kind)) return `${slides.at + 1} / ${slides.list.length}`; if (!play() || !editing()) return undefined; const at = open().indexOf(slides.at); return at < 0 ? '숨긴 장' : `${at + 1} / ${open().length}`; },
