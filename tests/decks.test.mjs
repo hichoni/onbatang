@@ -46,6 +46,16 @@ test('벌마다 고칠 수 있는 차트나 표가 있고, 그림이 다섯 장 
   }
 });
 
+test('쓰임을 적으면 틀 찾기에 걸리고, 그 종류의 맨 앞에 놓인다', () => {
+  // 틀 줄과 크게 보기 창이 견주는 글(src/editor.js, src/template-picker.js)
+  const words = (l) => [l.name, l.group, l.kind, ...(l.tags || [])].join(' ').toLocaleLowerCase();
+  const found = (query) => new Set(ALL.filter((l) => l.cover && query.split(' ').every((w) => words(l).includes(w))).map((l) => l.deck));
+  for (const [query, id] of [['역사', 'history'], ['유적', 'history'], ['바다', 'sea'], ['환경', 'sea'], ['도형', 'solid'], ['수학', 'solid'], ['급식', 'meal'], ['영양', 'meal'],
+    ['졸업', 'farewell'], ['졸업식', 'farewell'], ['공개수업', 'share'], ['공개 수업', 'share'], ['협의회', 'share'], ['운동회', 'field'], ['체육대회', 'field'], ['학부모', 'parents'], ['총회', 'parents']]) assert.deepEqual([...found(query)], [id], query);
+  assert.ok(ALL.every((l) => l.tags.length >= 5 && l.tags.every(Boolean)));
+  for (const [kind, decks] of [['주제 테마', THEME_DECKS], ['행사·연수', OCCASION_DECKS]]) assert.deepEqual(SHARED_LAYOUTS.filter((l) => l.kind === kind).slice(0, 32).map((l) => l.id), decks.map((l) => l.id));
+});
+
 test('틀의 글은 평소 쓰는 말로 적는다: 띄어 쓴 가운뎃점, 긴 줄표, 화면에 없는 글자가 없다', () => {
   for (const l of ALL) for (const { aspect, id } of shapes) for (const it of l.items(aspect)) {
     const words = [it.text, ...(it.cells || []).map((c) => c?.text), ...(it.labels || []), it.title].filter(Boolean).join('\n');

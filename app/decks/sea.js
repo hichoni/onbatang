@@ -105,7 +105,7 @@ function last(a) {
   return s.items;
 }
 
-export const SEA = deck('sea', '얕은 바다', '주제 테마', '바다 생물이나 환경 수업을 발표할 때', [
+export const SEA = deck('sea', '얕은 바다', '주제 테마', '바다 생물이나 환경 수업을 발표할 때', '과학 환경 생태 해양 생물 해파리 산호 바다거북 플라스틱 쓰레기', [
   ['cover', '표지', '#0A5C86', cover],
   ['light', '햇빛이 닿는 바다', '#BFE6EC', light],
   ['coral', '큰 한마디', '#07446E', coral],

@@ -1228,7 +1228,8 @@ export function layoutItems(id) {
 /**
  * 틀을 바꿀 때 이미 쓴 제목을 새 틀의 제목 자리로 옮긴다(틀을 고르느라 쓴 제목을 다시 쓰지 않게).
  * - 쓴 제목: 지금 장에서 안내 글이 아닌 글 가운데 가장 큰 글. 길거나(40자 넘게) 여러 줄(3줄 넘게)이면 제목이 아니라고 보고 옮기지 않는다.
- * - 제목 자리: 새 틀의 글 가운데 가장 큰 글(숫자 한 글자나 "?" 같은 꾸밈 글은 뺀다). 글꼴 · 색 · 자리는 새 틀의 것이다.
+ * - 제목 자리: 새 틀의 글 가운데 가장 큰 글(숫자 한 글자나 "?" 같은 꾸밈 글, "190일" 같은 큰 숫자, 날짜는 뺀다). 글꼴 · 색 · 자리는 새 틀의 것이다.
+ *   긴 설명(40자 넘게)뿐이거나 큰 숫자에 작은 설명만 딸린 쪽에는 제목 자리가 없다.
  * - 새 틀의 제목이 두 줄로 나뉜 두 조각이면(주제 표지: 첫 줄 · 색을 넣은 둘째 줄) 쓴 제목은 첫 조각에 넣고 둘째 조각은 뺀다.
  *   가장 큰 글이 멀리 떨어져 여럿이면(전 · 후를 견주는 장) 어느 것이 제목인지 알 수 없어 옮기지 않는다.
  * 쓴 글의 크기가 같으면 위에 있는 글이 제목이다. 돌려주는 것: { items, title }(옮긴 것이 없으면 title 은 '').
@@ -1240,7 +1241,10 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   const none = { items: to, title: '' };
   const known = new Set(placeholders.map((text) => String(text).trim()));
   const written = texts(from).filter((it) => words(it).length >= 2 && !known.has(words(it)));
-  const places = texts(to).filter((it) => words(it).length > 3);
+  // 큰 숫자("190일", "5.19")와 날짜는 아무리 커도 제목 자리가 아니다. 남는 글이 없고 짧은 낱말이 하나뿐이면("운동회") 그것이 제목이다
+  const figure = (it) => /^\d[\d.,:]*[^\s\d]{0,3}(?:\s원)?$|^\d{4}년\s|^\d{1,2}월\s\d{1,2}일/.test(words(it)), short = (it) => /^[\uac00-\ud7a3]{2,3}$/.test(words(it));
+  let places = texts(to).filter((it) => words(it).length > 3 && !figure(it));
+  if (!places.length) { places = texts(to).filter(short); if (places.length > 1) return none; }
   if (!written.length || !places.length) return none;
   const title = words(biggest(written)[0]);
   if (title.length > 40 || title.split('\n').length > 3) return none;
@@ -1249,10 +1253,16 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   const stacked = (list) => list.every((it, i) => { const gap = i ? (it.y - list[i - 1].y) / aspect / it.size : 1; return !/\n/.test(words(it)) && gap >= .5 && gap <= 1.6; });
   let pieces = biggest(places);
   // 두세 글자짜리 첫 줄("수업 / 나눔의 날")도 같은 크기로 이어지면 제목의 조각이다
-  const wider = texts(to).filter((it) => it.size === pieces[0].size && /^[\uac00-\ud7a3]{2,3}$/.test(words(it)) || pieces.includes(it)).sort((a, b) => a.y - b.y);
+  const wider = texts(to).filter((it) => it.size === pieces[0].size && short(it) || pieces.includes(it)).sort((a, b) => a.y - b.y);
   if (wider.length > pieces.length && stacked(wider)) pieces = wider;
   if (pieces.length > 1 && !stacked(pieces)) return none;
+  // 조각마다 옆에 다른 큰 글이 나란하면("번개" 처럼 달리고) 줄마다 따로인 글이지 나뉜 제목이 아니다
+  const beside = (it) => texts(to).some((o) => !pieces.includes(o) && o.size >= it.size / 2 && Math.abs(o.y - it.y) / aspect < it.size * .4);
+  if (pieces.length > 1 && pieces.every(beside)) return none;
   const [slot, ...rest] = pieces;
+  if (words(slot).length > 40) return none;
+  // 큰 숫자가 주인공이고 나머지는 본문만 한 작은 설명인 쪽
+  if (slot.size < 4.5 && texts(to).some((it) => words(it).length > 3 && figure(it) && it.size > slot.size)) return none;
   // 한 글자씩 내려 쓴 세로 제목 자리에는 가로로 쓴 제목이 들어가지 않는다
   if (/^\S(?:\s*\n\s*\S){2,}$/.test(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다

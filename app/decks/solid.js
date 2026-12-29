@@ -174,7 +174,7 @@ function cubes(a) {
   return s.items;
 }
 
-export const SOLID = deck('solid', '쌓고 펼치고', '주제 테마', '도형과 숫자를 크게 보여 주는 수학 수업을 할 때', [
+export const SOLID = deck('solid', '쌓고 펼치고', '주제 테마', '도형과 숫자를 크게 보여 주는 수학 수업을 할 때', '수학 입체도형 전개도 겉넓이 부피 단면 쌓기나무', [
   ['cover', '표지', GRAY, cover],
   ['plan', '네 번의 수업', GRAY, plan],
   ['net', '큰 한마디', RED, net],

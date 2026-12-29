@@ -150,7 +150,7 @@ function questions(a) {
   const s = sheet(a), H = s.H, alt = '청록 매트에 붙인 큰 연두색 쪽지 하나와 작은 쪽지 둘';
   const lime = (p, size, small) => {
     const x = p.x(0.075), low = p.y(0.9);
-    if (H < 60) s.text(ASK[0], x, p.y(0.1), 60, small, { bold: true, color: INK, lh: 1.4 });
+    if (H < 60) s.text(ASK[0], x, p.y(0.1), 60, 3.8, { bold: true, color: INK, lh: 1.4 });
     s.text(ASK[1], x - size * 0.06, low - small * 1.15 * 1.45 * 2 - size * 1.16, size * 1.9, size, { bold: true, color: INK, lh: 1.1, fit: false });
     s.text(ASK[2], x, low - small * 1.15 * 1.45 * 2, p.k * 0.45, small * 1.15, { bold: true, color: INK, lh: 1.45 });
   };
@@ -166,7 +166,7 @@ function questions(a) {
   }
   const one = a > 0.9, top = s.pick(0, one ? 68 : a > 0.75 ? 86 : 95, 95), small = s.pick(0, 3.4, 4.6), p = win(s, 'share-notes', [0, 0, 100, top], [0, Math.max(0, 1 - (top * 1.7778 * 0.59) / 100), 0.59], { alt });
   s.rect(-1, top, 102, H - top + 1, PAPER);
-  s.text(ASK[0], p.x(0.075), Math.max(p.y(0.1), s.pick(0, 5, 11)), 70, small, { bold: true, color: INK, lh: 1.4 });
+  s.text(ASK[0], p.x(0.075), Math.max(p.y(0.1), s.pick(0, 5, 11)), 86, small + 1.8, { bold: true, color: INK, lh: 1.4 });
   const x = p.x(0.075), low = p.y(0.89), size = 30;
   s.text(ASK[1], x - size * 0.06, low - small * 2.9 - size * 1.16, 86, size, { bold: true, color: INK, lh: 1.1, fit: false });
   s.text(ASK[2], x, low - small * 2.9, 76, small, { bold: true, color: INK, lh: 1.45 });
@@ -252,7 +252,7 @@ function closing(a) {
   return s.items;
 }
 
-export const SHARE = deck('share', '수업 나눔 날', '행사·연수', '공개 수업을 함께 보고 협의회를 이끌 때', [
+export const SHARE = deck('share', '수업 나눔 날', '행사·연수', '공개 수업을 함께 보고 협의회를 이끌 때', '공개수업 수업공개 수업나눔 수업협의회 연구수업 동료장학 참관 교사 연수', [
   ['cover', '표지', DEEP, cover],
   ['flow', '자로 잰 시간표', PAPER, flow],
   ['scenes', '수업 장면 셋', PAPER, scenes],

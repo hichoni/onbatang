@@ -190,7 +190,7 @@ function closing(a) {
   return s.items;
 }
 
-export const FAREWELL = deck('farewell', '마지막 종례', '행사·연수', '초등 졸업식과 학급 졸업 발표를 준비할 때', [
+export const FAREWELL = deck('farewell', '마지막 종례', '행사·연수', '초등 졸업식과 학급 졸업 발표를 준비할 때', '졸업식 6학년 학급 추억 편지 축하', [
   ['cover', '표지', LILAC, cover],
   ['years', '여섯 해 돌아보기', PEACH, years],
   ['numbers', '숫자로 본 우리 반', VIOLET, numbers],

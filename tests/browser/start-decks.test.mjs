@@ -50,6 +50,27 @@ test('a theme opens as a whole presentation, not only its cover', options, async
   assert.deepEqual(errors, []);
 });
 
+test('the picture decks for school events come first, open whole with their pictures, and are found by what they are for', options, async t => {
+  const {page, errors} = await setup(t, {width: 1366, height: 860});
+  await tab(page, 'occasion');
+  assert.deepEqual((await page.locator('.cv-start b').allTextContents()).slice(0, 5), ['마지막 종례 8장', '수업 나눔 날 8장', '운동장 한 바퀴 8장', '첫 모임 8장', '행사 표지']);
+  await page.locator('.cv-start[data-layout="deck-field-cover"]').click();
+  await page.locator('.cv-canvas .fe-stage').waitFor();
+  assert.match(await page.locator('body').innerText(), /1\s*\/\s*8/);
+  // 그림은 자료 안에 담긴다
+  await page.waitForFunction(() => { const list = [...document.querySelectorAll('.cv-canvas .fe-stage img')]; return list.length && list.every(img => img.src.startsWith('data:image/webp') && img.naturalWidth); });
+  await openTool(page, 'layout');
+  await page.locator('[data-template-picker]').click();
+  const picker = page.locator('dialog.fe-template-picker'), found = [];
+  await picker.waitFor();
+  for (const word of ['졸업', '공개수업', '운동회', '학부모', '역사', '바다', '도형', '급식']) {
+    await picker.locator('.fe-template-search').fill(word);
+    found.push(await picker.locator('.fe-picker-tile[data-layout^="deck-"] small').allTextContents());
+  }
+  assert.deepEqual(found, [['마지막 종례'], ['수업 나눔 날'], ['운동장 한 바퀴'], ['첫 모임'], ['토기와 기와'], ['얕은 바다'], ['쌓고 펼치고'], ['한 끼의 여행']]);
+  assert.deepEqual(errors, []);
+});
+
 test('on a phone, where the page list is folded, the number of pages is told', options, async t => {
   const {page, errors} = await setup(t, {width: 390, height: 844});
   await page.locator('.cv-start[data-layout="studio-poster-cover"]').click();
@@ -93,7 +114,8 @@ test('posters and banners have their own tab with blank sheets, open in their ow
 test('an ordinary page turned into a banner really becomes one, comes back with undo, and a page with no banner template still offers templates', options, async t => {
   const {page, errors} = await setup(t, {width: 1366, height: 860});
   await tab(page, 'occasion');
-  await page.locator('.cv-start').first().click();
+  // 한 장짜리 자료로 본다. 여러 장이면 모양을 바꾼 뒤 실행 취소로 돌아오지 않는다고 창에서 미리 알린다
+  await page.locator('.cv-start[data-layout="occasion-event-opening"]').click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
   const shape = async () => { const b = await page.locator('.cv-canvas .fe-card').first().boundingBox(); return b.width / b.height; };
   const until = async want => { for (let i = 0; i < 50; i++) { if (Math.abs(await shape() / want - 1) < 0.02) return; await page.waitForTimeout(100); } assert.fail(`${await shape()} is not ${want}`); };

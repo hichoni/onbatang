@@ -139,8 +139,8 @@ test('틀: 기본 틀, 주제 테마, 행사와 연수, 단순한 짜임. 모든
   }
 });
 
-test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴). 기본 틀 · 학교 문서 · 포스터는 정해 둔 글꼴을 쓴다', () => {
-  const titleFonts = () => SHARED_LAYOUTS.filter((l) => !l.studio && !l.paper && !l.poster).flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
+test('큰 제목 글꼴은 들여 쓰는 곳이 정한다(정하지 않으면 기본 글꼴). 기본 틀 · 그림이 있는 벌 · 학교 문서 · 포스터는 정해 둔 글꼴을 쓴다', () => {
+  const titleFonts = () => SHARED_LAYOUTS.filter((l) => !l.studio && !l.deck && !l.paper && !l.poster).flatMap((l) => l.items(1)).filter((it) => it.t === 'text' && it.font).map((it) => it.font);
   setTitleFont('');
   assert.equal(TITLE_FONT, '');
   assert.ok(titleFonts().every((f) => f === ''));
@@ -186,7 +186,7 @@ test('편집기 자체에는 인증·서버 API가 없고 GBE-AI Lab 연결 주�
     // SVG · XHTML 이름표(namespace)는 주소가 아니다(요청을 보내지 않는다).
     assert.doesNotMatch(allowed.replaceAll('http://www.w3.org/2000/svg', '').replaceAll('http://www.w3.org/1999/xhtml', ''), /https?:\/\//, `${f}: 바깥 주소`);
     assert.doesNotMatch(src, /firebase|firestore|tinkerlab|틴커랩|signInWithPassword|access_token|service_role/i, f);
-    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:(?:pptx-import|studio|theme-pages|docs-more|posters|plates)\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
+    for (const [, from] of src.matchAll(/from '([^']+)'/g)) assert.match(from, /^\.\/(?:(?:pptx-import|studio|theme-pages|docs-more|posters|plates|decks)\/)?[\w-]+\.js$|^\.\.\/src\/[\w-]+\.js$|^\.\/vendor\/story-zip\.js$/, `${f}: ${from}`);
   }
   assert.doesNotMatch(readFileSync(APP + 'app.css', 'utf8'), /cv-team|cv-roster|cv-me\b|cv-adopt/);
 });

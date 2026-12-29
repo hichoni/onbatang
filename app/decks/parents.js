@@ -201,7 +201,7 @@ function closing(a) {
   return s.items;
 }
 
-export const PARENTS = deck('parents', '첫 모임', '행사·연수', '3월 학부모 설명회에서 학교를 소개할 때', [
+export const PARENTS = deck('parents', '첫 모임', '행사·연수', '3월 학부모 설명회에서 학교를 소개할 때', '학부모 설명회 학부모총회 교육과정 담임 상담 새학기 신입생 3월', [
   ['cover', '표지', MILK, cover],
   ['hello', '인사와 바라는 아이', SKY, hello],
   ['day', '신발장 하루 일과', MILK, day],

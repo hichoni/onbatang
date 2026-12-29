@@ -153,7 +153,7 @@ function close(a) {
   return s.items;
 }
 
-export const FIELD = deck('field', '운동장 한 바퀴', '행사·연수', '운동회나 체육대회를 크게 알리고 진행할 때', [
+export const FIELD = deck('field', '운동장 한 바퀴', '행사·연수', '운동회나 체육대회를 크게 알리고 진행할 때', '운동회 체육대회 체육 청군 백군 이어달리기 줄다리기 응원 안전', [
   ['cover', '표지', SKY, cover],
   ['day', '하루 순서', TRACK, day],
   ['games', '종목 소개', GRASS, games],

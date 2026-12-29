@@ -178,7 +178,7 @@ function thanks(a) {
   return s.items;
 }
 
-export const MEAL = deck('meal', '한 끼의 여행', '주제 테마', '급식과 영양 수업, 식생활 캠페인을 할 때', [
+export const MEAL = deck('meal', '한 끼의 여행', '주제 테마', '급식과 영양 수업, 식생활 캠페인을 할 때', '급식 영양 식생활 식단 식품군 음식 채소 잔반 건강 실과', [
   ['cover', '표지', PUMPKIN, cover],
   ['noon', '식판과 식품군', CHILI, noon],
   ['soil', '큰 한마디', SOIL, under],

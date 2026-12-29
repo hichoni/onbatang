@@ -174,7 +174,7 @@ function empty(a) {
   return s.items;
 }
 
-export const HISTORY = deck('history', '토기와 기와', '주제 테마', '역사 수업이나 유적지 답사를 발표할 때', [
+export const HISTORY = deck('history', '토기와 기와', '주제 테마', '역사 수업이나 유적지 답사를 발표할 때', '역사 사회 삼국 신라 경주 유물 유적지 문화유산 박물관 답사 현장체험학습', [
   ['cover', '표지', WALL, cover],
   ['left', '여는 글', BONE, left],
   ['dig', '큰 한마디', LOAM, dig],
