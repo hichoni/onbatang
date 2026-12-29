@@ -1,6 +1,8 @@
 // 올린 HTML 을 고칠 수 있게 표시하고, 고친 내용을 원본에 적어 새 HTML 을 만든다. 원본의 스크립트와 짜임은 그대로 둔다.
 import { installEdits } from './player.js';
 import { HTML_TEXT_FONTS } from '../html-text-fonts.js';
+import { htmlEditWords } from './in-words.js';
+import { fontAs } from './words.js';
 
 const DATA = 'onba-html-edits-data', SHEET = 'onba-html-edits', PLAYER = 'onba-html-edits-player', ATTR = 'data-oe';
 const SKIP = new Set(['script', 'style', 'link', 'meta', 'title', 'base', 'template', 'noscript']);
@@ -73,6 +75,9 @@ export function openSource(input) {
   try { edits = JSON.parse(doc.getElementById(DATA)?.textContent || '[]'); } catch { edits = []; }
   edits = tidyAll(edits);
   for (const id of [DATA, SHEET, PLAYER]) doc.getElementById(id)?.remove();
+  // 글꼴 바꾸기로 넣은 것도 떼어 내고 저장할 때 목록을 보고 다시 넣는다. 글꼴을 아직 불러오지 못했을 때 쓰게 자료는 들고 있는다.
+  const worn = new Map(), swapsOf = (list) => Object.entries(list.find((e) => e.id === 'all-fonts')?.fonts || {});
+  for (const n of doc.querySelectorAll('[data-onba-html-font-as]')) { worn.set(n.dataset.onbaHtmlFontAs, n.textContent); n.remove(); }
   // 전에 고쳐 저장한 파일이면 고치기 전 모습으로 되돌려 놓고, 고친 것은 목록으로만 다룬다. 그래야 하나씩 되돌릴 수 있다.
   for (const e of [...edits].reverse()) { const node = nodeAt(doc, e.id); if (!node) continue; if (e.add) node.remove(); else if (typeof e.orig === 'string') node.innerHTML = e.orig; }
   const all = [...doc.body.querySelectorAll('*')].filter((n) => !SKIP.has(n.localName));
@@ -114,6 +119,10 @@ export function openSource(input) {
 
       // 고른 글꼴을 파일에 함께 넣는다. 글꼴이 없는 컴퓨터에서도 같은 글씨로 보인다.
       for (const [id, css] of fonts) if (list.some((e) => (e.css?.['font-family'] || '').includes(`"${id}"`)) && !out.querySelector(`style[data-onba-html-font="${CSS.escape(id)}"]`)) { const face = out.createElement('style'); face.dataset.onbaHtmlFont = id; face.textContent = css; out.head.append(face); }
+      // 바꾼 글꼴은 원본이 쓰는 이름으로 넣고, 원본이 굵기마다 정해 둔 글꼴까지 덮는 스크립트(in-words.js)를 함께 둔다.
+      const swaps = swapsOf(list).map(([name, id]) => { const css = fonts.get(HTML_TEXT_FONTS.find((f) => f.id === id).family); return [name, css ? fontAs(css, name) : swapsOf(edits).some(([n, i]) => n === name && i === id) && worn.get(name)]; }).filter(([, css]) => css);
+      for (const [name, css] of swaps) { const face = out.createElement('style'); face.dataset.onbaHtmlFontAs = name; face.textContent = css; out.head.append(face); }
+      if (swaps.length) { const cover = out.createElement('script'); cover.dataset.onbaHtmlFontAs = ''; cover.textContent = `(${htmlEditWords.toString()})();`; out.head.append(cover); }
 
       // 고친 목록과, 열 때마다 그것을 입히는 스크립트
       const data = out.createElement('script'); data.id = DATA; data.type = 'application/json'; data.textContent = json(light);
