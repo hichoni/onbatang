@@ -101,6 +101,37 @@ test('저장소가 막히거나 모자라도 고치고 저장할 수 있고, 계
   assert.deepEqual(out, {hidden: 'red', once: [1, 'c'], full: [TROUBLE, 'c'], saved: null, more: 'green', other: false, kept: 'green'}); assert.deepEqual(errors, []);
 });
 
+test('큰 그림을 넣자마자 창이 닫혀도, 그림을 재는 사이에 닫혀도 임시로 남는다', options, async t => {
+  const {page, context, errors} = await setup(t), url = page.url(), big = Buffer.concat([Buffer.from((await noise(page)).split(',')[1], 'base64'), Buffer.alloc(4 << 20, 7)]);
+  await page.locator('.cv-hx-bar input[type=file]').first().setInputFiles({name: '큰 그림.png', mimeType: 'image/png', buffer: big}); await page.waitForFunction(() => [...document.querySelectorAll('.cv-hx-bar button')].some(b => b.textContent === '실행 취소' && !b.disabled)); await page.waitForTimeout(300); await page.goto('about:blank'); await page.close();
+  const next = await context.newPage(); await next.goto(url); await next.waitForFunction(() => window.ready); await until(() => sizes(next), [1, 1, 1]);
+  const out = await next.evaluate(async () => {
+    const {openDraft, followDraft, clearDrafts} = await import('/app/html-edit/drafts.js'), wait = ms => new Promise(r => setTimeout(r, ms)), out = []; await clearDrafts();
+    let edits = [], change; const room = {edits: () => edits, onChange: fn => { change = fn; }, onSaved() {}, say() {}, spare() {}, first: edits}, draft = await openDraft('<p>글</p>', '글.html'), real = crypto.subtle.digest.bind(crypto.subtle); followDraft(draft, room);
+    const src = 'data:,' + 'a'.repeat(300000), hide = () => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'}); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState; }, seen = async () => { const d = await draft.read(); return d && [d.edits[0].src === src, d.edits.length]; };
+    crypto.subtle.digest = async (...a) => { await wait(1500); return real(...a); };
+    edits = [{id: '1', css: {}, src}]; change(edits); await wait(200); hide(); await wait(200); out.push(await seen());      // 그림의 지문을 재는 데 오래 걸리는 기기
+    await wait(1500); edits = [...edits, {id: '2', css: {color: 'red'}}]; change(edits); await wait(900); out.push(await seen()); return out;
+  });
+  assert.deepEqual(out, [[true, 1], [true, 2]]); assert.deepEqual(await sizes(next), [1, 1, 1], '이어서 적어도 그림은 한 번만 담는다'); assert.deepEqual(errors, []);
+});
+
+test('로그아웃한 채 고치던 것을 로그인한 저장소로 옮기고, 옮기지 못한 것은 그대로 둔다', options, async t => {
+  const {page, errors} = await start(t);
+  const out = await page.evaluate(async () => {
+    const {openDraft, listDrafts, moveDrafts} = await import('/app/html-edit/drafts.js'), {setStorageName, storageName} = await import('/app/store.js'), src = 'data:,' + 'a'.repeat(200001), out = {}, wait = () => new Promise(r => setTimeout(r, 15));
+    const write = async (space, name, ...colors) => { setStorageName(space); await (await openDraft(`<p>${name}</p>`, name)).write([{id: '1', css: {}, src}, ...colors.map((color, i) => ({id: String(i + 2), css: {color}}))]); await wait(); }, list = async space => { setStorageName(space); return (await listDrafts()).map(d => `${d.name} ${d.count}`); };
+    await write('mine', '둘 다 새것은 여기.html', 'red', 'blue'); await write('guest', '하나.html'); await write('guest', '둘 다 새것은 여기.html'); await write('mine', '둘 다 새것은 여기.html', 'red', 'blue'); await write('mine', '둘 다 새것은 저기.html'); await write('guest', '둘 다 새것은 저기.html', 'red'); await write('guest', '둘.html', 'green');
+    setStorageName('mine'); out.count = await moveDrafts('guest', 'mine'); out.name = storageName(); out.mine = await list('mine'); const one = await (await openDraft('<p>둘.html</p>', '둘.html')).read(); out.same = [one.edits[0].src === src, one.edits[1].css.color, await (await listDrafts())[0].html()]; out.guest = await list('guest');
+    out.none = [await moveDrafts('guest', 'mine'), await moveDrafts('nobody', 'mine'), await moveDrafts('mine', 'mine'), (await indexedDB.databases()).some(d => d.name === 'nobody-html-edit')];
+    // 자리가 모자라면 옮긴 것만 지운다
+    await write('guest', '셋.html'); await write('guest', '넷.html'); const put = IDBObjectStore.prototype.put; let jobs = 0; IDBObjectStore.prototype.put = function (...a) { if (this.name === 'jobs' && ++jobs > 1) { this.transaction.abort(); return null; } return put.apply(this, a); };
+    out.full = await moveDrafts('guest', 'mine').then(() => '', e => e.name); IDBObjectStore.prototype.put = put; out.left = [await list('guest'), (await list('mine')).slice(0, 1)]; return out;
+  });
+  assert.deepEqual(out, {count: 4, name: 'mine', mine: ['둘.html 2', '둘 다 새것은 저기.html 2', '둘 다 새것은 여기.html 3', '하나.html 1'], same: [true, 'green', '<p>둘.html</p>'], guest: [], none: [0, 0, 0, false], full: 'AbortError', left: [['넷.html 1'], ['셋.html 1']]});
+  assert.deepEqual(await Promise.all(['mine-html-edit', 'guest-html-edit'].map(async n => { const s = await shelf(page, n); return [s.files.length, s.pictures.length, s.jobs.length]; })), [[5, 1, 5], [1, 1, 1]], '찌꺼기를 남기지 않는다'); assert.deepEqual(errors, []);
+});
+
 test('10MB 가 넘는 발표를 적는 동안에도 화면이 멈추지 않는다', options, async t => {
   const {page, errors} = await start(t);
   const took = await page.evaluate(async () => {
