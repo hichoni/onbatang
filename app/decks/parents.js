@@ -128,8 +128,9 @@ function talk(a) {
     layer(s, 'parents-cups', { y: (H - ph) / 2 + 0.8, ph, deco: 'cut', alt });
     s.text(title, L1 - 0.2, 3.6, 66, 7.8, { ...T, color: WHITE });
     s.text(GRADE, L1, 23.4, 44, 2.9, { color: WHITE, lh: 1.48 });
-    s.text(asked, L3 - 0.3, H - 20.9, 20, 2.9, { bold: true, color: LAMP, lh: 1.32 });
+    // 차트의 빈 왼쪽 위에 놓는 글이다. 차트보다 나중에 놓아야 눌렀을 때 글이 골라진다
     s.chart(L3 - 4, H - 28, 49, 26, TALKS);
+    s.text(asked, L3 - 0.3, H - 20.9, 17, 2.9, { bold: true, color: LAMP, lh: 1.32 });
     return s.items;
   }
   const one = a > 0.9, small = s.pick(0, one ? 3.2 : 3.7, 4.6), big = s.pick(0, one ? 9 : 10.4, 11.4), top = s.pick(0, 6, 16), w = s.pick(0, one ? 112 : 122, 134), cy = s.pick(0, one ? 26 : a > 0.75 ? 34 : 42, 56);
@@ -137,8 +138,8 @@ function talk(a) {
   s.text(title, L1 - 0.3, top, 90, big, { ...T, color: WHITE });
   s.text(GRADE, L1, top + big * 2.4 + s.pick(0, 2, 5), 72, small, { color: WHITE, lh: 1.5 });
   const ch = s.pick(0, one ? 32 : 38, 48), cx = s.pick(0, one ? 41 : 34, 22);
-  s.text(asked, cx + 2.6, H - ch * 0.72 - s.pick(0, 4, 13), 40, small, { bold: true, color: LAMP, lh: 1.35 });
   s.chart(cx, H - ch - s.pick(0, 3, 12), 97 - cx, ch, TALKS);
+  s.text(asked, cx + 2.6, H - ch * 0.72 - s.pick(0, 4, 13), s.pick(0, 22, 30), small, { bold: true, color: LAMP, lh: 1.35 });
   return s.items;
 }
 

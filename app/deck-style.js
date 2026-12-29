@@ -115,7 +115,9 @@ function spotsOf(it, aspect) {
   const b = inkBox(it, aspect), turn = (dx, dy) => { const r = (it.rot || 0) * Math.PI / 180, cx = b.x - it.x + dx, cy = (b.y - it.y + dy) / aspect; return [it.x + cx * Math.cos(r) - cy * Math.sin(r), it.y + (cx * Math.sin(r) + cy * Math.cos(r)) * aspect]; };
   const out = [0, -0.14, 0.14, -0.28, 0.28, -0.42, 0.42].map((k) => turn(k * b.w, 0));
   if (b.lines > 1) out.push(turn(0, -0.36 * b.h), turn(0, 0.36 * b.h));
-  return out;
+  // 어림한 네모가 장 밖으로 나가면 그 자리에는 그림도 글도 없다. 장 안의 자리만 본다.
+  const seen = out.filter(([x, y]) => x >= 0 && x <= 100 && y >= 0 && y <= 100);
+  return seen.length ? seen : out;
 }
 
 // ---------- 쓰인 색 모으기 ----------
@@ -409,7 +411,7 @@ export function seriesColors({ main, accent } = {}, n = 1, { on = WHITE } = {}) 
     return out;
   };
   let out = [];
-  for (const least of dark ? [3.6, 2.8, 2, 1.4] : [1.25]) { out = make(least); if (new Set(out).size === out.length && out.every((c, i) => !i || apart(c, out[i - 1]) >= 0.1)) break; }
+  for (const least of dark ? [3.6, 2.8, 2, 1.4] : [1.25]) { out = make(least); if (new Set(out).size === out.length && out.every((c, i) => contrast(c, base) >= least && (!i || apart(c, out[i - 1]) >= 0.1))) break; }
   return out;
 }
 
@@ -579,7 +581,8 @@ function dress(slide, bg, { to, kit, pick, aspect, settled }) {
     } else if (it.t === 'chart') {
       const [a, b] = pairs([[it.x, it.y]], 1)[0], color = read(old.color || CHART_TEXT, it.color || CHART_TEXT, [[a, b]], 4.5);
       if (color !== (it.color || CHART_TEXT)) it = { ...it, color };
-      if (kit) { const colors = seriesColors(kit, drawnColors(it).length, { on: b || WHITE }); if (colors.join() !== drawnColors(it).join() || (it.colors && it.colors.length !== colors.length)) it = { ...it, colors }; }
+      // 사진 위의 차트는 밑의 색을 모른다. 차트의 글이 밝으면 짙은 사진으로 보고 막대도 밝은 색에서 고른다.
+      if (kit) { const colors = seriesColors(kit, drawnColors(it).length, { on: b || (lch(color).L > 0.75 ? INK : WHITE) }); if (colors.join() !== drawnColors(it).join() || (it.colors && it.colors.length !== colors.length)) it = { ...it, colors }; }
     } else if (it.t === 'link') {
       const color = colorOf(it), at = it.label && it.pts ? linkLabelAt(it, aspect) : null, spot = at && it.labelStyle === 'none' ? pairs([at], 1)[0] : [WHITE, WHITE];
       if (it.label) { const made = read(colorOf(old), color, [spot], needOf(linkLabelSize(it), true)); if (made !== color) it = { ...it, color: made }; }

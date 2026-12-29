@@ -208,6 +208,28 @@ test('seriesColors: neighbours differ, even for a grey school colour, and all sh
   }
 });
 
+test('차트가 대표색 바탕에 놓여도 막대가 바탕에 묻히지 않는다', () => {
+  const sea = { main: '#17759c', accent: '#f06b57' };
+  for (const kit of [sea, ...Object.values(KITS)]) for (const on of [kit.main, kit.accent]) for (const n of [1, 2]) {
+    for (const c of seriesColors(kit, n, { on })) assert.ok(contrast(c, on) >= 1.25, `${on} 위의 ${c}`);
+  }
+});
+
+test('짙은 사진 위의 차트는 막대도 밝은 색을 받는다', () => {
+  const chart = { t: 'chart', kind: 'bar', labels: ['월', '화'], series: [{ name: '양', values: [3, 5] }], x: 30, y: 60, w: 50, h: 30, color: '#faefd6', colors: ['#ffcb4a'] };
+  const deck = [slide('#143f27', [{ t: 'image', url: PNG, x: 50, y: 50, w: 100, h: 100 }, chart])];
+  for (const colors of Object.values(KITS)) for (const c of restyleDeck(deck, { colors }).slides[0].items[1].colors || []) assert.ok(contrast(c, '#143f27') >= 2, `${colors.main}: ${c}`);
+});
+
+test('사진 위의 큰 제목은 어림한 네모가 장 밖으로 나가도 밝은 색을 지킨다', () => {
+  // '얕은 바다'는 한 줄로 앉지만 어림으로는 두 줄이라, 살필 자리 하나가 그림 밖 바탕색을 보았다
+  const deck = deckOf(SHARED_LAYOUTS.find((l) => l.id === 'deck-sea-cover')).map((l) => slide(l.bg, layoutItems(l.id)));
+  for (const colors of [NAVY, KITS.green, KITS.burgundy]) {
+    const { color } = restyleDeck(deck, { colors }).slides[0].items.find((it) => it.text === '얕은 바다');
+    assert.ok(light(color) > 0.8, color);
+  }
+});
+
 test('restyleDeck with a map changes exactly those colours, background names included', () => {
   const deck = [slide('navy', [text('흰 글', { color: '#ffffff' }), box('#ffd43b', { x: 90, y: 90, w: 5, h: 5 })]), slide('paper', [text('글')])];
   const { slides, changed, fixed } = restyleDeck(deck, { map: new Map([['#26318f', '#005f56']]) });

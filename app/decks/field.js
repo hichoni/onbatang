@@ -44,8 +44,8 @@ function day(a) {
   s.text('하루 순서', m, (top - hs * 1.1) / 2 + s.pick(0.2, 0.4, 4), 80, hs, big(WHITE, 1.1));
   DAY.forEach(([time, what, who], i) => {
     const y = top + row * i, t = s.pick(4.7 * k ** 0.6, Math.min(7, row * 0.5), 10), n = s.pick(4.5 * k ** 0.5, Math.min(5.8, row * 0.42), 7), c = s.pick(3.1, Math.min(3.4, row * 0.27), 4.2);
-    s.text(time, m, y + (row - t * 1.1) / 2 + t * 0.06, s.pick(18, 26, 36), t, big(WHITE, 1.1));
-    if (wide) { s.text(what, 20, y + (row - n * 1.1) / 2 + n * 0.06, 40, n, big(WHITE, 1.1)); s.text(who, 20 + 33 * k ** 0.5, y + (row - c * 1.3) / 2 + 0.1, 20, c, { color: WHITE, bold: true }); }
+    s.text(time, m, y + (row - t * 1.1) / 2 + t * 0.06, s.pick(14.6, 21.6, 29.6), t, big(WHITE, 1.1));
+    if (wide) { s.text(what, 20, y + (row - n * 1.1) / 2 + n * 0.06, 33 * k ** 0.5 - 0.6, n, big(WHITE, 1.1)); s.text(who, 20 + 33 * k ** 0.5, y + (row - c * 1.3) / 2 + 0.1, 20, c, { color: WHITE, bold: true }); }
     else { const x = s.pick(0, 28, 37), y0 = y + (row - n * 1.12 - c * 1.3) / 2, e = s.text(what, x, y0, 62, n, big(WHITE, 1.12)); s.text(who, x, e, 40, c, { color: WHITE, bold: true }); }
   });
   return s.items;
@@ -60,7 +60,7 @@ function games(a) {
   const e = s.text('줄다리기', m, s.pick(3, 6, 12), 92, s.pick(13.6, 20, 25), big(WHITE, 1.05));
   s.text('세 판 가운데 두 판을\n먼저 이기면 승리', m + 0.3, e + 0.4, 60, s.pick(3.6, 4.2, 5), { color: WHITE, bold: true, lh: 1.4 });
   const n = s.pick(4.8, 5.8, 7), c = s.pick(3.4, 3.8, 4.6), row = s.pick(6, 7.2, 9.6), low = H - s.pick(3, H < 115 ? 3.8 : 5, 12) - row * 3, x = s.pick(50.6, 38, 22), x2 = s.pick(72.8, 65, 55);
-  GAMES.forEach(([name, how], i) => { const y = low + row * i; s.text(name, x, y + (row - n * 1.15) / 2 + n * 0.06, 34, n, big(WHITE, 1.15)); s.text(how, x2, y + (row - c * 1.3) / 2, 99 - x2, c, { color: WHITE, bold: true }); });
+  GAMES.forEach(([name, how], i) => { const y = low + row * i; s.text(name, x, y + (row - n * 1.15) / 2 + n * 0.06, x2 - x - 0.4, n, big(WHITE, 1.15)); s.text(how, x2, y + (row - c * 1.3) / 2, 99 - x2, c, { color: WHITE, bold: true }); });
   return s.items;
 }
 
@@ -97,7 +97,7 @@ function crowd(a) {
   // 발표 화면에서는 오른쪽 아래에서 솟고, 긴 장에서는 뒤집혀 오른쪽 위에서 내려온다
   const w = s.pick(50, H < 115 ? 44 : 50, 54), h = w * 12 / 11, base = s.pick(H, H < 115 ? 50 : H * 0.5, H * 0.46);
   s.cutout('field-sticks', 100 - w, wide ? H - h + 0.4 : -0.4, w, { alt: ALT.sticks, ...(wide ? {} : { fy: true }) });
-  const e = s.text('312명', m, s.pick(2, 4, 13), 70, s.pick(18, H < 115 ? 23 : 25, 27), big(WHITE, 1));
+  const e = s.text('312명', m, s.pick(2, 4, 13), s.pick(39.6, 70), s.pick(18, H < 115 ? 23 : 25, 27), big(WHITE, 1));
   // 발표 화면에서는 글을 숫자 옆에 두어 차트가 멀리서도 읽힐 만큼 커진다
   const tx = s.pick(45, m + 0.4), tw = s.pick(28, 62), size = s.pick(3.3, H < 115 ? 3.8 : 4.5, 5), look = { color: WHITE, bold: true, lh: s.pick(1.32, 1.4) };
   const t = s.text('지난해 운동장에\n응원하러 온 가족', tx, s.pick(2.7, e + 0.2), tw, size, look);
@@ -112,9 +112,9 @@ function safety(a) {
   // 그림의 바닥색이 바탕색과 같다. 긴 장에서는 그림을 가운데 띠로 놓고 글은 위아래 바탕에 놓는다
   const py = s.pick(0, H < 115 ? 18 : H < 130 ? 26 : 32, 44), ph = s.pick(H, H < 115 ? 56 : H < 130 ? 62 : 68, 78);
   s.photo('field-whistle', 0, py, 100, ph, { at: [s.pick(H > 62 ? 0.45 : 0.5, 0.56), 0.5], alt: ALT.whistle });
-  const e = s.text('삐익!', m - 0.6, s.pick(1.8, 4, 11), 70, s.pick(21, H < 115 ? 24 : 30, 30), big(INK, 0.98));
+  const e = s.text('삐익!', m - 0.6, s.pick(1.8, 4, 11), s.pick(48, 66), s.pick(21, H < 115 ? 24 : 30, 30), big(INK, 0.98));
   const size = s.pick(3.4, H < 115 ? 3.9 : 4.5, 4.8), rules = '신발 끈을 한 번 더 묶어요\n밧줄을 손에 감지 않아요\n목이 마르기 전에 물을 마셔요', low = H - s.pick(3.4, 5, 12) - size * 1.5 * 3, n = s.pick(5.8, 7, 9.4);
-  s.text(wide ? '길게 울리면\n모두 멈춰요' : s.pick('', '길게 울리면 모두 멈춰요', '길게 울리면\n모두 멈춰요'), m, s.pick(e + 0.4, low - n * 1.1 - 1.2, low - n * 2.2 - 2), 92, n, big(INK, 1.1));
+  s.text(wide ? '길게 울리면\n모두 멈춰요' : s.pick('', '길게 울리면 모두 멈춰요', '길게 울리면\n모두 멈춰요'), m, s.pick(e + 0.4, low - n * 1.1 - 1.2, low - n * 2.2 - 2), s.pick(34, 72, 54), n, big(INK, 1.1));
   s.text(rules, m + 0.2, low, s.pick(60, 60, 84), size, { color: INK, bold: true, lh: 1.5 });
   return s.items;
 }
@@ -144,7 +144,7 @@ function close(a) {
   const sq = H < 115, w = s.pick(Math.min(54, H * 0.846), sq ? 64 : 74, 76), h = w * 13 / 11, x = s.pick(100 - w * 0.96, sq ? 42 : 36, 28), y = H - h + s.pick(0.4, 0.4, 0.4);
   s.cutout('field-gourd', x, y, w, { alt: ALT.gourd });
   const size = w * 0.158, word = '수고했어요'; s.text([...word].join('\n'), x + w / 2 - w * 0.12, y + h * 0.97 - size * 1.06 * 5, w * 0.24, size, big(INK, 1.06, { align: 'c' }));
-  const e = s.text('함께\n치우고 가요', m, s.pick(3.6, 5, 12), 92, s.pick(10.6, sq ? 11 : 15, 18), big(WHITE, 1.06));
+  const e = s.text('함께\n치우고 가요', m, s.pick(3.6, 5, 12), s.pick(48, sq ? 50 : 68, 82), s.pick(10.6, sq ? 11 : 15, 18), big(WHITE, 1.06));
   const n = s.pick(3.5, 3.9, 4.8), row = n * 1.6, top = s.pick(e + 2.4, e + 4, e + 3.4);
   if (wide) TIDY.forEach(([who, what], i) => { s.text(who, m, top + row * i, 16, n, { color: WHITE, bold: true }); s.text(what, m + 15.5, top + row * i, 34, n, { color: WHITE, bold: true }); });
   else s.text(TIDY.map((t) => t.join(s.pick('', '\n', '  '))).join(s.pick('', '\n\n', '\n')), m, top, s.pick(0, 38, 80), n, { color: WHITE, bold: true, lh: 1.4 });

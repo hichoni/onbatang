@@ -43,15 +43,16 @@ function noon(a) {
   const name = s.pick(3.1, 3.6, 4.4), small = s.pick(2.6, one ? 2.7 : 3, 3.6), lead = '11월 17일\n수요일 점심';
   put(s, 'noon', x0, y0, w);
   if (wide) { s.text('한 끼에\n다섯\n식품군', L1 - 0.4, 3.6, 25, 8.2, big(CREAM, 1.1)); } else s.text(one ? '한 끼에\n다섯 식품군' : '한 끼에\n다섯\n식품군', L1 - 0.4, s.pick(0, one ? 2.4 : 4, 12), 90, s.pick(0, one ? 11.4 : a > 0.75 ? 13 : 15, 19.4), big(CREAM, 1.06));
-  // 이름은 칸의 오른쪽 끝에 맞춘다
-  FOODS.forEach(([dish, group, x, low]) => {
+  // 이름은 칸의 오른쪽 끝에 맞춘다. 글상자는 앞 칸의 이름까지만 넓힌다(넘치면 옆 이름을 눌렀을 때 이것이 골라진다)
+  FOODS.forEach(([dish, group, x, low], i) => {
     const y = low ? py(2.45) + 1 : py(-2.45) - (name + small) * 1.32 - 0.8, more = (color) => ({ color, align: 'r' });
-    s.text(dish, px(x) - 34, y, 34, name, { ...more(YOLK), bold: true }); s.text(group, px(x) - 34, y + name * 1.32, 34, small, more(CREAM));
+    const before = FOODS[i - 1], room = before && before[3] === low ? px(x) - px(before[2]) - 0.6 : wide ? 27 : 34;
+    s.text(dish, px(x) - room, y, room, name, { ...more(YOLK), bold: true }); s.text(group, px(x) - room, y + name * 1.32, room, small, more(CREAM));
   });
   // 우유는 갑 아래에(가로), 다른 모양에서는 왼쪽 여백에
-  const mx = wide ? px(-4.12) - 24 : L1, my = wide ? py(1.75) : py(2.45) + 1, al = wide ? 'r' : 'l';
-  s.text('우유', mx, my, 24, name, { color: YOLK, bold: true, align: al }); s.text('우유·유제품류', mx, my + name * 1.32, 24, small, { color: CREAM, align: al });
-  if (wide) s.text(lead, L1, H - 4.4 - 2.8 * 2.84, 20, 2.8, { color: CREAM, lh: 1.42 });
+  const mw = wide ? 17.4 : 24, mx = wide ? px(-4.12) - mw : L1, my = wide ? py(1.75) : py(2.45) + 1, al = wide ? 'r' : 'l';
+  s.text('우유', mx, my, mw, name, { color: YOLK, bold: true, align: al }); s.text('우유·유제품류', mx, my + name * 1.32, mw, small, { color: CREAM, align: al });
+  if (wide) s.text(lead, L1, H - 4.4 - 2.8 * 2.84, 16, 2.8, { color: CREAM, lh: 1.42 });
   return s.items;
 }
 
@@ -101,7 +102,8 @@ function way(a) {
   const s = sheet(a), { H } = s, title = '밭에서 식판까지 사흘';
   if (s.mode === 'wide') {
     const high = H > 60, y = high ? 17.4 : 11.1;
-    fill(s, 'road', 0, H - 55.45, 100, 56.25);
+    // 발표 화면에서는 장을 가득 덮는다. 위 끝이 비면 바탕색을 바꿨을 때 가는 줄이 비친다
+    if (high) fill(s, 'road', 0, H - 55.45, 100, 56.25); else s.photo('meal-road', -0.9, -0.3, 101.8, 57.26, { alt: ALT.road });
     s.text(title, L1 - 0.3, high ? 4 : 1.2, 92, high ? 9.4 : 8.6, big(LEAF, 1.1));
     WAY.forEach(([time, what], i) => { const x = [L1, L2, L3, L4][i]; s.text(time, x - 0.2, y, 24, high ? 5 : 4.4, big(TOMATO, 1.1)); s.text(what, x, y + (high ? 6.2 : 5), 23.4, high ? 3 : 2.9, { color: INK, lh: 1.36 }); });
     return s.items;
