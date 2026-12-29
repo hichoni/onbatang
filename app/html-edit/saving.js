@@ -1,5 +1,6 @@
 // 저장과 내려받기: 치던 글을 마저 받은 뒤 새 HTML 을 만들어 온바탕에 담거나 파일로 내려받는다. 어디까지 저장했는지는 여기서만 안다.
 import { el } from '../ui.js';
+import { htmlTooBig } from '../store.js';
 import { HTML_FILE_MAX_BYTES } from '../../src/html-file.js';
 
 const FAILED = '저장하지 못했어요';
@@ -16,12 +17,12 @@ export function htmlEditSaving(app) {
   async function result(limit = false) {
     await app.before();
     if (!await settle()) throw Error('치던 글을 마무리하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
-    const at = app.edits(), made = source.build(at, fonts);
+    const at = app.edits(), made = source.build(at, fonts, app.long());
     if (limit && new Blob([made]).size > HTML_FILE_MAX_BYTES) throw Error(`고친 HTML이 ${HTML_FILE_MAX_BYTES / 1024 / 1024}MB를 넘어 여기에는 저장할 수 없어요. HTML 내려받기로 저장해 주세요.`);
     return { made, at };
   }
   /** 우리가 적은 안내만 그대로 보인다. 브라우저의 영어 오류 글은 보이지 않는다. */
-  const reason = (error) => (error?.name === 'QuotaExceededError' ? '이 기기에 자리가 모자라요. HTML로 내려받아 두세요.' : /[\uac00-\ud7a3]/.test(error?.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
+  const reason = (error) => (htmlTooBig(error) ? '고친 HTML이 너무 커서 이 기기에 저장할 수 없어요. 한글이 든 HTML은 60MB쯤까지 담겨요. HTML 내려받기로 저장해 주세요.' : error?.name === 'QuotaExceededError' ? '이 기기에 자리가 모자라요. HTML로 내려받아 두세요.' : /[\uac00-\ud7a3]/.test(error?.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 저장해 주세요.');
   async function run(job) {
     if (busy || closed()) return false; busy = true;
     try { repaint(); return await job(); } catch (error) { console.warn(error); toast(reason(error), 5000); return false; } finally { busy = false; if (!closed()) repaint(); }

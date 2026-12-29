@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {alone, drag, opened, options, pick, png, save, setup, start} from './html-edit-kit.mjs';
+import {alone, base, drag, engines, opened, openLong, options, pick, png, save, setup, start, visit} from './html-edit-kit.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFElEQVR42mP8z8Dwn4EIwDiqkL4KAc0eB/0kx8sXAAAAAElFTkSuQmCC';
 // 장마다 글자와 칸의 모양을 따로 정해 둔 발표. 첫 장의 것을 둘째 장에 그대로 옮기면 모습이 달라진다.
@@ -63,6 +63,28 @@ test('길게 내려가는 쪽에서는 보고 있는 곳에 붙고, 가려지지
   assert.deepEqual(await doc.evaluate(() => { const n = document.querySelector('[data-oe^="n"]'), r = n.getBoundingClientRect(); return [Math.round(r.top), document.elementsFromPoint(r.left + 60, r.top + r.height / 4).includes(n), document.elementsFromPoint(r.left + 60, r.top + r.height * 0.75).includes(n)]; }), [114, true, true]);
   const phone = await context.newPage(); await phone.setViewportSize({width: 390, height: 800}); await phone.setContent(await save(page)); await wait(phone, 300);
   assert.deepEqual(await phone.evaluate(() => { const r = document.querySelector('[data-oe^="n"]').getBoundingClientRect(); return [document.documentElement.scrollWidth, r.left >= 0, r.right <= 390]; }), [390, true, true]); await phone.close(); assert.deepEqual(errors, []);
+});
+
+test('길게 내려가는 쪽에 붙인 표와 넓은 칸은 엣지와 WebKit 모두 좁은 화면에서 너비 안에 든다', options, async t => {
+  const {page, errors} = await start(t), {doc, at} = await openLong(page, base(`<style>#one table{width:100%}table{border-collapse:collapse;font-size:24px}td{border:1px solid #999;padding:8px}section{min-height:1300px}</style><main style="max-width:1100px;margin:0 auto"><section id="one"><table id="tb"><tr><td>월</td><td>화</td><td>수</td></tr><tr><td>국어</td><td>수학</td><td>과학</td></tr></table><div id="box" style="background:#eef">넓은 칸</div></section><section id="two"><h2>다음</h2></section></main>`));
+  const cell = await at('#tb td'); await page.mouse.click(cell.x + 12, cell.y + cell.h / 2); await wait(page, 80); for (let i = 0; i < 4 && await page.locator('.cv-hx-panel').getAttribute('data-for') !== await doc.evaluate(() => document.querySelector('#tb').dataset.oe); i++) { await page.getByRole('button', {name: '바깥 칸 고르기'}).click(); await wait(page, 80); }
+  const paste = async () => { await page.keyboard.press('Control+c'); await doc.evaluate(() => scrollTo(0, 1320)); await wait(page, 150); await page.keyboard.press('Control+v'); await wait(page, 300); await doc.evaluate(() => scrollTo(0, 0)); await wait(page, 150); };
+  await paste(); const wide = await at('#box'); await page.mouse.click(wide.x + wide.w - 8, wide.y + wide.h / 2); await wait(page, 80); await paste(); const html = await save(page);
+  for (const [name, browser] of await engines(t)) for (const width of [390, 768]) {
+    const s = await visit(t, browser, html, 'page', {viewport: {width, height: 800}}); assert.deepEqual(await s.frame.evaluate(() => [document.documentElement.scrollWidth, [...document.querySelectorAll('[data-oe^="n"]:not([data-oe*="-"])')].map(n => { const r = n.getBoundingClientRect(); return [n.localName, r.width > 200, r.left >= 0 && r.right <= innerWidth]; })]), [width, [['table', true, true], ['div', true, true]]], `${name} ${width}`); await s.close();
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('큰 사진이 든 칸이 있어도, 옮길 때마다 사진을 다시 보내거나 다시 읽지 않는다', options, async t => {
+  const {page, errors} = await start(t), photo = Buffer.concat([await png(page, '#3aa0a8'), Buffer.alloc(1200000, 7)]).toString('base64');
+  await page.locator('[data-html-edit-input]').setInputFiles({name: '큰 사진.html', mimeType: 'text/html', buffer: Buffer.from(two.replace('<p id="line">', `<img alt="" width="60" src="data:image/png;base64,${photo}">$&`))}); const {doc, at} = await opened(page), r = await at('#card');
+  await page.mouse.click(r.x + r.w - 8, r.y + r.h - 8); await wait(page, 80); await page.keyboard.press('Control+c'); await go(page, '다음 장'); await page.keyboard.press('Control+v'); await wait(page, 500); assert.deepEqual((await fresh(doc)).map(v => v.at), [[200, 400]]);
+  await doc.evaluate(() => { window.sent = window.read = 0; const seen = new WeakSet(), spy = (p, name, fn) => { const d = Object.getOwnPropertyDescriptor(p, name); Object.defineProperty(p, name, {...d, get() { const v = d.get.call(this); fn(this, v); return v; }}); }; spy(Element.prototype, 'innerHTML', (_, v) => { window.read += v.length; }); spy(MessageEvent.prototype, 'data', (e, v) => { if (v?.type === 'apply' && !seen.has(e)) { seen.add(e); window.sent += JSON.stringify(v.edits).length; } }); });
+  const [was] = await fresh(doc); for (let i = 0; i < 4; i++) { await page.keyboard.press('ArrowDown'); await wait(page, 60); } assert.equal((await fresh(doc))[0].at[1], was.at[1] + 4); const [sent, read] = await doc.evaluate(() => [window.sent, window.read]); assert.ok(sent > 0 && sent < 400000 && read < 400000, `보낸 글 ${sent}, 읽은 글 ${read}`);
+  // 지웠다가 되살려도, 발표가 틀을 새로 열어도 사진이 그대로다
+  const drawn = f => f.evaluate(() => document.querySelector('[data-oe^="n"] img')?.naturalWidth); await page.keyboard.press('Delete'); await wait(page); assert.equal(await drawn(doc), undefined); await page.getByRole('button', {name: '실행 취소'}).click(); await wait(page, 300); assert.equal(await drawn(doc), 90);
+  await doc.evaluate(() => location.reload()).catch(() => {}); await wait(page, 3000); const next = page.frames().find(f => f !== page.mainFrame()); await next.waitForFunction(() => document.querySelector('[data-oe^="n"] img')?.naturalWidth === 90); assert.deepEqual(errors, []);
 });
 
 test('벡터 조각은 벡터가 없는 장에도 같은 자리와 크기로 붙고, 저장본에서도 보인다', options, async t => {

@@ -26,9 +26,9 @@ export function htmlEditPicture(kit) {
     const css = { width: `${kit.round(w)}px`, height: `${kit.round(h)}px`, 'max-width': 'none', 'min-width': '0', 'max-height': 'none', 'min-height': '0', 'object-fit': chosen(node) || 'cover' };
     if (/flex/.test(getComputedStyle(node.parentElement).display)) Object.assign(css, { 'flex-grow': '0', 'flex-shrink': '0', 'flex-basis': 'auto' });
     if (kit.player.deck() || document.documentElement.scrollHeight <= innerHeight * 1.2 || w > innerWidth) return css;
-    // 아래로 긴 쪽은 좁은 화면으로도 본다. 바깥 칸을 넘지 않는 그림은 칸이 좁아지면 너비와 높이가 함께 줄게 한다.
-    const soft = { ...css, height: `min(${css.height},${kit.round(h / w * 100)}vw)`, 'max-width': '100%', ...(css['flex-shrink'] ? { 'flex-shrink': '1' } : {}) };
-    return same(trial(node, soft), [w, h], 1) ? soft : css;
+    // 아래로 긴 쪽은 좁은 화면으로도 본다. 바깥 칸을 넘지 않는 그림은 칸이 좁아지면 너비와 높이가 함께 줄게 한다. 글과 나란히 놓여 처음부터 눌리는 그림은 줄지 않게 하되 칸은 넘지 않게 한다.
+    const soft = { ...css, height: `min(${css.height},${kit.round(h / w * 100)}vw)`, 'max-width': '100%' };
+    return [...(css['flex-shrink'] ? [{ ...soft, 'flex-shrink': '1' }] : []), soft].find((v) => same(trial(node, v), [w, h], 1)) || css;
   };
   /** 오른쪽 칸에서 바꾼 것. 너비와 높이는 화면에 보이는 크기로 온다. */
   function change({ fit, width, height }) {

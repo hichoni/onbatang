@@ -47,13 +47,27 @@ export async function start(t, viewport = {width: 1440, height: 860}, {path: ope
   return {page, context, errors};
 }
 /** 고치는 화면이 열리기를 기다려 그 안을 다루는 것들을 돌려준다. */
+/** 틀 안을 누른다. 브라우저가 틀에 줄 눌림을 바깥 화면의 iframe 에 주어 버릴 때가 있다(틀이 막 붙었거나 바깥 화면이 다시 그려질 때). 그러면 다시 누른다. */
+export async function sure(page, click) {
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => { if (window.missed === undefined) addEventListener('pointerdown', e => { if (e.target.localName === 'iframe') window.missed = true; }, true); window.missed = false; });
+    await click(); await page.waitForTimeout(60); if (!await page.evaluate(() => window.missed)) return;
+  }
+}
 export async function opened(page) {
   await page.locator('.cv-hx').waitFor();
   await page.locator('.cv-hx-wait').waitFor({state: 'hidden'});
-  const doc = page.frames().find(f => f !== page.mainFrame());
+  const doc = page.frames().find(f => f !== page.mainFrame()); await doc.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));      // 처음 한 번 그려진 뒤에 누른다
   const at = async (selector, frame = doc) => { const b = await page.locator('.cv-hx-frame').boundingBox(), k = b.width / await frame.evaluate(() => innerWidth), r = await frame.evaluate(s => { const v = document.querySelector(s).getBoundingClientRect(); return {x: v.left, y: v.top, w: v.width, h: v.height}; }, selector); return {x: b.x + r.x * k, y: b.y + r.y * k, w: r.w * k, h: r.h * k, k}; };
-  const press = async selector => { const r = await at(selector); await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); await page.waitForTimeout(60); };
+  const press = async selector => { const r = await at(selector); await sure(page, () => page.mouse.click(r.x + r.w / 2, r.y + r.h / 2)); };
   return {doc, at, press};
+}
+/** 길게 내려가는 쪽을 연다. 다 그려지기 전에 높이를 재어 장 발표로 열릴 때가 있다(index.js 의 probe). 그러면 다시 연다. */
+export async function openLong(page, source) {
+  for (let i = 0; ; i++) {
+    await page.locator('[data-html-edit-input]').setInputFiles({name: '긴 쪽.html', mimeType: 'text/html', buffer: Buffer.from(source)}); const made = await opened(page); await page.waitForTimeout(150);
+    if (i > 4 || await page.locator('.cv-hx-frame').evaluate(n => n.style.width) === '1280px') return made; await leave(page);
+  }
 }
 export async function setup(t, source = deck, viewport, more) {
   const {page, context, errors} = await start(t, viewport, more);
@@ -61,8 +75,29 @@ export async function setup(t, source = deck, viewport, more) {
   return {page, context, errors, ...await opened(page)};
 }
 export const alone = async (context, html) => { const page = await context.newPage(); await page.setViewportSize({width: 1920, height: 1080}); await page.setContent(html); await page.waitForTimeout(150); return page; };
+/** 저장본을 열어 볼 브라우저 둘(엣지와 WebKit). WebKit 이 없는 컴퓨터에서는 까닭을 남기고 하나로만 본다. */
+export async function engines(t) {
+  const {chromium, webkit} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href), out = [['엣지', await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true})]];
+  try { out.push(['웹킷', await webkit.launch()]); } catch (error) { t.diagnostic(`WebKit 을 열지 못해 엣지로만 보았습니다: ${String(error).split('\n')[0]}`); }
+  for (const [, browser] of out) t.after(() => browser.close());
+  return out;
+}
+/**
+ * 저장본을 사람이 여는 것처럼 연다. alone 은 글을 써 넣는 것이라(document.write) 발표의 스크립트가 도는 차례가 실제와 다르다.
+ * how: 'page' 는 주소로 열고 조금씩 나누어 받는다. 'frame' 은 온바탕의 발표처럼 격리된 틀에 담는다. more: 새 문맥에 줄 것(화면 크기, javaScriptEnabled)
+ */
+export async function visit(t, browser, html, how = 'page', more = {}) {
+  const body = Buffer.from(html), server = createServer(async (req, res) => {
+    if (req.url !== '/deck.html') { res.writeHead(req.url === '/' ? 200 : 404, {'Content-Type': 'text/html'}); return res.end('<!doctype html><body style="margin:0"><iframe sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>'); }
+    res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}); const step = Math.max(20000, Math.ceil(body.length / 12)); for (let i = 0; i < body.length; i += step) { res.write(body.subarray(i, i + step)); await new Promise(done => setTimeout(done, 25)); } res.end();
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done)); t.after(() => { server.closeAllConnections(); server.close(); });
+  const context = await browser.newContext({viewport: {width: 1920, height: 1080}, ...more}), page = await context.newPage(), errors = []; page.on('pageerror', e => errors.push(String(e)));
+  const url = `http://127.0.0.1:${server.address().port}/`; if (how === 'page') await page.goto(url + 'deck.html'); else { await page.goto(url); await page.evaluate(html => new Promise(done => { const f = document.querySelector('iframe'); f.onload = done; f.srcdoc = html; }), html); }
+  await page.waitForTimeout(300); return {page, frame: how === 'page' ? page.mainFrame() : page.frames().at(-1), errors, close: () => context.close()};
+}
 export const stored = page => page.evaluate(async () => (await window.records()).map(r => r.slides[0].web.html));
-export const retype = async (page, at, selector, text, spot = 0.5) => { const r = await at(selector); await page.mouse.dblclick(r.x + r.w * spot, r.y + r.h / 2); await page.keyboard.type(text); await page.keyboard.press('Escape'); await page.waitForTimeout(80); };
+export const retype = async (page, at, selector, text, spot = 0.5) => { const r = await at(selector); await sure(page, () => page.mouse.dblclick(r.x + r.w * spot, r.y + r.h / 2)); await page.keyboard.type(text); await page.keyboard.press('Escape'); await page.waitForTimeout(80); };
 export const save = async page => { await page.getByRole('button', {name: '저장', exact: true}).click(); await page.waitForTimeout(400); return (await stored(page))[0]; };
 export const drag = async (page, from, by) => { await page.mouse.move(from[0], from[1]); await page.mouse.down(); await page.mouse.move(from[0] + by[0] / 2, from[1] + by[1] / 2, {steps: 3}); await page.mouse.move(from[0] + by[0], from[1] + by[1], {steps: 3}); await page.mouse.up(); await page.waitForTimeout(120); };
 export const words = (frame, selector) => frame.locator(selector).evaluate(n => n.innerText);

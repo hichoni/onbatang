@@ -1,7 +1,7 @@
 // HTML 고치기의 그림 맞추기(브라우저): 옆 손잡이로 자르기, 채우기와 다 보이기와 늘이기, 보일 곳, 틀의 크기, 그림 바꾸기.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alone, base, drag, leave, opened, options, save, start} from './html-edit-kit.mjs';
+import {alone, base, drag, engines, leave, opened, openLong, options, save, start, visit} from './html-edit-kit.mjs';
 
 const soon = (page, ms = 150) => page.waitForTimeout(ms), close = (a, b, gap = 1, note = '') => assert.ok(Math.abs(a - b) <= gap, `${note} ${a} / ${b}`);
 /** 긴 쪽을 셋으로 나눠 빨강, 초록, 파랑을 칠하고 한가운데에 검은 정사각형을 둔 그림. 눌렸는지와 어느 쪽이 보이는지를 화면의 점으로 알 수 있다. */
@@ -85,4 +85,12 @@ test('아래로 긴 쪽의 그림은 틀을 맞추고 바꾼 뒤에도 좁은 �
   const one = await alone(context, await save(page)); await one.setViewportSize({width: 1280, height: 720}); await soon(one, 200); for (const s of ['#a', '#b']) (await size(one, s)).forEach((v, i) => close(v, first[i], 1, s)); (await size(one, NEW)).forEach((v, i) => close(v, [w, h][i], 1));
   await one.setViewportSize({width: 390, height: 800}); await soon(one, 200); assert.ok(await one.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '옆으로 밀리지 않는다');
   for (const [s, rate] of [['#a', 1.5], ['#b', 1.5], [NEW, 900 / 320]]) { await one.locator(s).evaluate(n => { document.querySelectorAll('img').forEach(v => { v.style.visibility = v === n ? '' : 'hidden'; }); n.scrollIntoView({block: 'center'}); }); const r = await where(one, s); assert.ok(r.x >= 0 && r.x + r.w <= 390 && r.w > 300, `${s} ${JSON.stringify(r)}`); close(r.w / r.h, rate, rate * 0.13, s); close((await look(one, r)).mark, 1, 0.13, s); } assert.deepEqual(errors, []);
+});
+
+test('글 옆에 놓인 사진의 높이를 바꿔도 휴대폰 너비에서 옆으로 넘치지 않는다', options, async t => {
+  const {page, errors} = await start(t), wide = await card(page, 900, 600);
+  const {press} = await openLong(page, base(`<style>main{max-width:1000px;margin:0 auto;padding:20px;box-sizing:border-box;font-size:24px}#row{display:flex;gap:24px;align-items:center}#a{width:360px;border-radius:12px}@media(max-width:600px){#row{flex-direction:column}}</style><main><div id="row"><img id="a" src="${wide}"><div>사진 옆에 적은 글이에요. 줄이 바뀔 만큼 길게 적어 두어서 사진의 자리가 좁아질 수 있어요. 사진은 정해 둔 너비를 지켜야 해요. 그래서 글이 여러 줄이 돼요.</div></div><p style="height:2400px">글</p></main>`));
+  await press('#a'); await field(page, '높이').fill('140'); await page.keyboard.press('Enter'); await soon(page); const html = await save(page);
+  for (const [name, browser] of await engines(t)) for (const width of [390, 1280]) { const s = await visit(t, browser, html, 'page', {viewport: {width, height: 800}}); assert.equal(await s.frame.evaluate(() => document.documentElement.scrollWidth), width, `${name} ${width}`); const [w, h] = await size(s.frame, '#a'); if (width > 600) { close(w, 360, 1, name); close(h, 140, 1, name); } else assert.ok(w > 300 && w <= 350, `${name} ${w}`); await s.close(); }
+  assert.deepEqual(errors, []);
 });
