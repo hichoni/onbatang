@@ -161,3 +161,36 @@ test('a picture template downloads as a PowerPoint file and a PNG with its pictu
   }
   assert.deepEqual(errors, []);
 });
+
+test('a deck with large pictures downloads as picture slides', options, async t => {
+  // 흙의 층과 발굴 구덩이 그림은 PNG 로 바꾸면 사진 한 장의 한도(300만 글자)를 넘는다
+  const {page, errors} = await setup(t);
+  await page.locator('.cv-seg-btn[data-starts=theme]').click();
+  await start(page, 'deck-history-cover');
+  await page.locator('.cv-down-btn').click();
+  await page.locator('[data-type=pptx]').click();
+  await page.locator('[data-pptx=image]').click();
+  await page.locator('[data-scope=all]').click();
+  await page.locator('[data-download-save]').click();
+  const box = page.locator('.cv-pptx-export');
+  await page.waitForFunction(() => /만들지 못했어요|내려받았어요/.test(document.querySelector('.cv-pptx-export')?.innerText || ''), null, {timeout: 60000});
+  assert.match(await box.innerText(), /8장을 PPTX로 내려받았어요/);
+  assert.deepEqual(errors, []);
+});
+
+test('the design panel fetches only the template pictures in view', options, async t => {
+  const {page, errors} = await setup(t), got = new Set();
+  page.on('request', r => { const m = /\/plates\/([\w-]+)\.webp/.exec(r.url()); if (m) got.add(m[1]); });
+  await start(page, 'studio-duo-cover');
+  await openTool(page, 'layout');
+  await page.locator('.fe-layout[data-layout^="studio-"]').first().waitFor();
+  await page.waitForTimeout(1500);
+  const all = await page.locator('.fe-layout img').evaluateAll(list => new Set(list.map(i => i.src)).size);
+  assert.ok(all > 100, `그림 ${all}장`);
+  assert.ok(got.size < all / 2, `${all}장 가운데 ${got.size}장을 받았다`);
+  // 내려가면 그 자리의 그림이 나온다
+  const far = page.locator('.fe-layout[data-layout="deck-field-cover"]');
+  await far.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => { const list = [...document.querySelectorAll('.fe-layout[data-layout="deck-field-cover"] img')]; return list.length && list.every(i => i.complete && i.naturalWidth); });
+  assert.deepEqual(errors, []);
+});

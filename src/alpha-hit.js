@@ -24,6 +24,12 @@ function alphaOf(img) {
   return map;
 }
 
+/** 그림에서 투명한 곳의 비율(0~1). 꽉 찬 사진이거나 읽을 수 없는 그림이면 0. */
+export function clearShare(img) {
+  const map = img && alphaOf(img);
+  return map ? map.alpha.filter((a) => a < CLEAR).length / map.alpha.length : 0;
+}
+
 /**
  * 상자 안의 한 점이 그림의 어디인가(0~1)와 그림 전체가 놓인 크기. at 은 상자 가운데에서 잰 거리.
  * 자른 그림(crop)은 그 칸이 상자에 꼭 맞고, 아니면 가득 채운다(cover: 넘치는 쪽이 양쪽으로 똑같이 잘려 있다).

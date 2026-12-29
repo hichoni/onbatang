@@ -1,6 +1,7 @@
 // 글꼴을 바꾼 글의 크기 맞추기: 새 글꼴이 넓어 줄이 늘어난 글은 예전 줄 수로 돌아올 때까지 조금씩 줄인다.
 // 줄이 몇 줄인지는 브라우저가 실제로 그려 봐야 안다. 화면 밖에 글만 모아 그려서 높이를 잰다.
-import { cleanItem, fontFamilyOf } from '../src/index.js';
+// 저절로 맞추는 큰 글은 여기서 빼고 text-fit.js 에 맡긴다.
+import { autoSized, cleanItem, fontFamilyOf } from '../src/index.js';
 
 const LEAST = 0.8;             // 이보다 더 줄이지 않는다(글이 너무 작아지면 줄이 하나 느는 편이 낫다)
 const STEP = 0.95, CHUNK = 24, WIDTH = 1000;
@@ -45,7 +46,7 @@ export function fitFonts(before, after, view) {
     if (slide === before[s] || slide.items.length !== before[s]?.items.length) return;
     slide.items.forEach((it, i) => {
       const old = before[s].items[i];
-      if (it.t === 'text' && old?.t === 'text' && it.text && (it.font !== old.font || it.typeface !== old.typeface)) rows.push({ s, i, it, old, size: it.size });
+      if (it.t === 'text' && old?.t === 'text' && it.text && !autoSized(it) && (it.font !== old.font || it.typeface !== old.typeface)) rows.push({ s, i, it, old, size: it.size });
     });
   });
   if (!rows.length) return after;

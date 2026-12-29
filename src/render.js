@@ -25,7 +25,7 @@ const YT_PLAY = '<svg viewBox="0 0 68 48" aria-hidden="true" focusable="false"><
  * 요소 하나. 자리와 크기는 카드에 대한 비율이라 카드 크기를 따라간다.
  * item 은 model.js 의 cleanItem 을 거친 모양이어야 한다(여기서는 값을 그대로 믿고 그린다).
  */
-export function itemView(item) {
+export function itemView(item, { lazy = false } = {}) {
   let node;
   if (item.t === 'text') {
     node = el('div', {
@@ -80,7 +80,7 @@ export function itemView(item) {
     node = el('div', { class: 'fi fi-web', dataset: { web: item.url } },
       el('span', { class: 'fi-web-cover', 'aria-hidden': 'true' }, el('span', { class: 'fi-web-globe', html: GLOBE }), el('b', { text: webHost(item.url) }), el('span', { text: '발표할 때 사이트가 열려요' })));
   } else {
-    const img = el('img', { class: item.crop ? 'fi-crop-source' : `fi fi-image mk-${item.mask}`, src: item.url, alt: item.alt || '', draggable: 'false', onError: () => node.classList.add('broken') });
+    const img = el('img', { class: item.crop ? 'fi-crop-source' : `fi fi-image mk-${item.mask}`, loading: lazy ? 'lazy' : null, src: item.url, alt: item.alt || '', draggable: 'false', onError: () => node.classList.add('broken') });
     node = item.crop ? el('div', {class:`fi fi-image fi-cropped mk-${item.mask}`}, img) : img;
   }
   placeItem(node, item);
@@ -164,6 +164,8 @@ export function placeItem(node, item) {
     node.style.justifyContent=item.h?({top:'flex-start',middle:'center',bottom:'flex-end'}[item.valign]||'flex-start'):'';
     node.style.lineHeight=item.lh?String(item.lh):'';node.style.whiteSpace=item.nowrap?'pre':'';
     node.style.fontWeight=slideWeight(item)?(item.bold?'700':'400'):'';
+    // 틀의 큰 글은 낱말 가운데에서 줄을 바꾸지 않는다(한 낱말이 한 줄보다 길 때만 나눈다)
+    node.style.wordBreak=item.room?'keep-all':'';node.style.overflowWrap=item.room?'anywhere':'';
   }
   else if (item.t === 'emoji') node.style.fontSize = `${item.w}cqw`;
   else {
@@ -219,8 +221,9 @@ export function paintCard(node, bg) {
  * 영상 장면(design.video)이 있으면 바탕에 그 첫 모습을 깐다(scene.js 의 sceneView. 그림은 조금 뒤에 채워진다). sceneEdge: 그 그림의 긴 쪽(px).
  * 움직이는 바탕(design.live)은 멈춘 모습의 그림을 맨 아래에 깐다(live.js. 발표 · 공유 링크는 liveBackdrops 로 움직인다). 크기는 sceneEdge 를 따른다.
  * sceneNote: 거짓이면 영상 파일이 없을 때의 이름표를 넣지 않는다(내보낼 때).
+ * lazy: 참이면 그림을 화면에 보일 때 받는다(틀이 줄지어 있는 창). 사파리는 주소보다 먼저 적어 두어야 따른다.
  */
-export function designView(design, { empty = '', sceneEdge = 640, sceneNote = true, prepared = false } = {}) {
+export function designView(design, { empty = '', sceneEdge = 640, sceneNote = true, prepared = false, lazy = false } = {}) {
   const d = prepared ? design : projectCamera(cleanDesign(design, { keepSpaces: true }));
   // 글자 효과: 장의 효과는 data-look, 장이나 글상자 어디에든 효과가 있으면 data-looks(발표 · 공유 링크가 그 카드의 글을 움직인다).
   const look = slideLook(d), looks = d.items.map((it) => itemLook(it, look));
@@ -230,7 +233,7 @@ export function designView(design, { empty = '', sceneEdge = 640, sceneNote = tr
     d.live ? liveView(d.live, { edge: sceneEdge, aspect: settings().aspect, seed: liveSeed(d.id) }) : null,
     d.video ? sceneView(d.video, { edge: sceneEdge, note: sceneNote }) : null,
     d.web ? webCard(d.web) : null,
-    ...withLook(d.items.map(itemView), looks),
+    ...withLook(d.items.map((it) => itemView(it, { lazy })), looks),
     !d.items.length && !d.video && !d.web && !d.live && empty ? el('div', { class: 'fe-empty', text: empty }) : null), d.bg);
 }
 // 글자 효과: 멈춘 모습(LIVE_STILL 초)의 빛 · 그늘을 글마다 입혀 둔다(움직임은 빼고. 글상자마다 고른 것이 먼저). 발표 · 공유 링크는 liveBackdrops 가 이어 움직인다.

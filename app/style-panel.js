@@ -4,6 +4,7 @@ import { el, openModal, closeModal } from './ui.js';
 import { deckColors, deckFonts, restyleDeck } from './deck-style.js';
 import { fitFonts, loadFonts } from './deck-fit.js';
 import { growTables } from '../src/table-fit.js';
+import { fitRooms } from '../src/text-fit.js';
 import { cleanItems } from '../src/model.js';
 import { prepareLogo, logoColors, placeLogo, removeLogo, hasLogo } from './school-logo.js';
 import { listKits, saveKit, removeKit, MAX_KITS } from './my-shelf.js';
@@ -33,7 +34,7 @@ function ownColors(slides) {
  * - slides(): 지금 장 목록 · at: 지금 장의 번호 · aspect: 장의 가로 ÷ 세로 · fonts: 고를 수 있는 글꼴 [{ id, name }]
  * - view(slide): 장 하나를 그리는 함수
  * - note: 맨 위에 덧붙일 안내(여러 파트 자료)
- * - onApply(make, info): 입히기. make(slides) 는 새 장 목록을 돌려준다(Promise). 넣었으면 true 를 돌려준다. info: { one }
+ * - onApply(make, info): 입히기. make(slides) 는 새 장 목록을 돌려준다(Promise). 넣었으면 true, 넣지 못한 까닭이 있으면 그 글을 돌려준다. info: { one }
  */
 export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onApply, onClose }) {
   const base = slides();
@@ -51,11 +52,11 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
   };
   const chosen = () => !!(state.colors || state.map.size || state.titleFont || state.bodyFont || (state.logoOn && state.logo) || state.drop);
   // 고른 것을 차례로 입힌다: 색과 글꼴 → 글 크기 맞추기 → 로고. 글 크기는 로고가 끼기 전에 맞춰야 앞뒤 조각의 차례가 같다.
-  let missed = 0, last = null;
+  let missed = 0, moved = 0, last = null;
   async function make(list) {
     const next = await dress(list);
-    missed = 0;
-    if (state.logoOn && state.logo) { const made = placeLogo(next, state.logo, { ...state.place, aspect }); missed = made.skipped; return made.slides; }
+    missed = moved = 0;
+    if (state.logoOn && state.logo) { const made = placeLogo(next, state.logo, { ...state.place, aspect }); missed = made.skipped; moved = made.moved; return made.slides; }
     return state.drop ? removeLogo(next).slides : next;
   }
   // 색과 글꼴을 입힌 것은 기억해 둔다: 로고만 옮길 때 글을 다시 재지 않는다
@@ -68,11 +69,11 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
     if (state.titleFont || state.bodyFont) {
       await loadFonts([state.titleFont, state.bodyFont, ...list.flatMap((s) => (s.items || []).map((it) => it.font))].filter(Boolean));
       next = fitFonts(list, next, view);
-      // 표도 새 글꼴에 맞춰 줄의 높이를 늘린다(그대로 두면 글이 표 밖으로 나온다)
+      // 틀의 큰 글은 원래 자리에 들어가게 맞추고, 표는 줄의 높이를 늘린다(그대로 두면 글이 표 밖으로 나온다)
       next = next.map((slide, s) => {
         if (slide === list[s] || !slide.items) return slide;
         const was = new Map(list[s].items.map((it, i) => [slide.items[i], it.font]));
-        const items = growTables(slide.items, aspect, (it) => it.font !== was.get(it));
+        const mine = (it) => it.font !== was.get(it), items = fitRooms(growTables(slide.items, aspect, mine), aspect, mine);
         return items === slide.items ? slide : { ...slide, items: cleanItems(items, { keepSpaces: true, strict: !!slide.id }) };
       });
     }
@@ -126,7 +127,7 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
       draw();
       if (colors) paintUsed();
       const n = shown.reduce((k, s, i) => k + (s === base[i] ? 0 : 1), 0);
-      status.textContent = !chosen() ? '색, 글꼴, 로고를 골라 보세요. 고르는 대로 여기에 보여요.' : `${n ? `${base.length}장 가운데 ${n}장이 바뀌어요.` : '바뀌는 곳이 없어요.'}${missed ? ` ${missed}장은 자리가 없거나 웹사이트나 활동 장이라 로고를 넣지 않아요.` : ''}`;
+      status.textContent = !chosen() ? '색, 글꼴, 로고를 골라 보세요. 고르는 대로 여기에 보여요.' : `${n ? `${base.length}장 가운데 ${n}장이 바뀌어요.` : '바뀌는 곳이 없어요.'}${missed ? ` ${missed}장은 자리가 없거나 웹사이트나 활동 장이라 로고를 넣지 않아요.` : ''}${moved ? ` ${moved}장은 글을 피해 로고를 다른 구석에 놓아요.` : ''}`;
       old.disabled = !n;
     } catch (error) { console.warn(error); if (mine === turn) status.textContent = '미리 보기를 만들지 못했어요. 다시 골라 주세요.'; }
   }
@@ -302,9 +303,9 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
     } catch (error) { console.warn(error); }
     busy = false;
     if (closed) return;
-    if (ok && !gone) { closeModal(); return; }
+    if (ok === true && !gone) { closeModal(); return; }
     apply.disabled = one.disabled = false;
-    status.textContent = gone ? '그 장이 지워졌어요. 창을 닫고 다시 해 주세요.' : '입히지 못했어요. 창을 닫고 다시 해 주세요.';
+    status.textContent = gone ? '그 장이 지워졌어요. 창을 닫고 다시 해 주세요.' : typeof ok === 'string' ? ok : '입히지 못했어요. 창을 닫고 다시 해 주세요.';
   }
   const apply = el('button', { class: 'btn btn-primary', type: 'button', disabled: true, dataset: { styleApply: 'all' }, onClick: () => go(false) }, base.length > 1 ? '모든 장에 입히기' : '입히기');
   const one = el('button', { class: 'btn', type: 'button', disabled: true, hidden: base.length < 2, dataset: { styleApply: 'one' }, onClick: () => go(true) });

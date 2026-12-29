@@ -12,7 +12,7 @@ import {cleanStory,copyStoryBindings} from '../src/story.js';
 
 /** 고를 수 있는 화면 비율(aspect 는 가로 ÷ 세로). */
 import { cleanEffect, effectable } from '../src/effect-assets.js';
-import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, LOGO_ALT } from '../src/document.js';
+import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanRoom, LOGO_ALT } from '../src/document.js';
 import { relink } from '../src/links.js';
 import { cleanActivity } from '../src/activity.js';
 import {cleanCrop} from '../src/crop.js';
@@ -196,7 +196,7 @@ const cleanSlide = (d, index, documentId) => {
     const math=item.t==='math'?cleanMath(item):null;
     // 표: 줄 · 칸 · 칸마다의 글과 꾸밈은 table.js 가 정리한다(배열은 위의 ITEM_FIELDS 로 옮겨지지 않는다).
     const table=item.t==='table'?cleanTable(item):null;
-    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...(chart||{}), ...(math||{}), ...(table||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
+    return { ...out, ...(crop?{crop}:{}), ...(runs.length?{runs}:{}), ...cleanRoom(item), ...(chart||{}), ...(math||{}), ...(table||{}), ...(item.layout==='slide'?{layout:'slide'}:{}), ...metadata({ ...item, id: item.id ?? legacyId('e', `${documentId}:${pageId}:${i}`) }, { identity: true }) };
   }) };
 };
 const MAX_DECK_PARTS = 100;
@@ -533,9 +533,14 @@ export function cleanBrand(raw) {
   return { name, logo };
 }
 
-/** 자료의 무게(바이트). 장마다 똑같이 들어간 학교 로고는 한 번만 센다(로고 때문에 활동이나 결과를 못 넣는 일이 없게). */
+/** 자료의 무게(바이트). 장마다 똑같이 들어간 학교 로고는 내 사진 칸의 것까지 한 번만 센다(로고 때문에 활동이나 결과를 못 넣는 일이 없게). */
 export function recordWeight(record) {
   const seen = new Set();
-  const text = JSON.stringify(record, function (key, v) { if (key !== 'url' || this.alt !== LOGO_ALT) return v; if (seen.has(v)) return ''; seen.add(v); return v; });
+  const text = JSON.stringify(record, function (key, v) { if (Array.isArray(this) ? !seen.has(v) : key !== 'url' || this.alt !== LOGO_ALT) return v; if (seen.has(v)) return ''; seen.add(v); return v; });
   return new TextEncoder().encode(text).length;
 }
+/**
+ * 여러 파트로 된 자료의 파트 하나를 저장할 수 있는가. 저장소는 한 파트를 1,048,576바이트까지만 받고, 같은 로고도 장마다 다시 센다.
+ * 저장할 때의 모양(내 사진 칸까지)으로 잰다. 판 번호가 늘어날 자리로 조금 남겨 둔다.
+ */
+export const partFits = (record, extra = 0) => new TextEncoder().encode(JSON.stringify(migrateRecord(record))).length + extra <= 1040000;
