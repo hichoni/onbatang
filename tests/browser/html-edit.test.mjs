@@ -353,3 +353,11 @@ test('표와 목록의 빈 칸에 글을 쓰고, 카드의 빈 곳을 두 번 �
   const html = await save(page), shown = await alone(context, html); assert.deepEqual([await words(shown, '#blank'), await words(shown, '#full'), await words(shown, '#lines')], ['수학', '국어', '준비물을 챙겨요']); await shown.close();
   await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); const next = await opened(page); assert.equal(await words(next.doc, '#blank'), '수학'); await retype(page, next.at, '#blank', '과학'); assert.equal(await words(next.doc, '#blank'), '과학'); assert.deepEqual(errors, []);
 });
+
+test('단추(button)와 접는 제목의 글을 칠 때 띄어쓰기가 들어가고, 접힌 것이 닫히거나 단추가 눌리지 않는다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, base('<style>.btn{margin:60px;padding:20px 50px;font-size:40px}summary{padding:20px}</style><button class="btn" id="get" type="button">자료 받기</button><details open id="ask"><summary id="sum">자주 묻는 것</summary><p>답이에요</p></details><script>window.hits=0;document.getElementById("get").addEventListener("click",()=>window.hits++)</script>')), now = f => f.evaluate(() => [document.getElementById('get').textContent, document.getElementById('sum').textContent, document.getElementById('ask').open, window.hits]);
+  await retype(page, at, '#get', '자료 내려 받기'); await retype(page, at, '#sum', '많이 묻는 것 둘', 0.1); assert.deepEqual(await now(doc), ['자료 내려 받기', '많이 묻는 것 둘', true, 0]);
+  // 치는 동안 글 안을 눌러 커서를 옮겨도 접히지 않는다
+  const r = await at('#sum'); await page.mouse.dblclick(r.x + r.w * 0.1, r.y + r.h / 2); await page.waitForTimeout(500); await page.mouse.click(r.x + r.w * 0.05, r.y + r.h / 2); await page.keyboard.press('End'); await page.keyboard.type(' 더'); await page.keyboard.press('Escape'); await page.waitForTimeout(80); assert.deepEqual(await now(doc), ['자료 내려 받기', '많이 묻는 것 둘 더', true, 0]);
+  assert.deepEqual(await now(await alone(context, await save(page))), ['자료 내려 받기', '많이 묻는 것 둘 더', true, 0]); assert.deepEqual(errors, []);
+});

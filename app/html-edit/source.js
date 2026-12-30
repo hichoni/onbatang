@@ -74,6 +74,13 @@ function safeHtml(html, doc, kept, tag = '', svg = false) {
 const vector = (n) => n.namespaceURI === NS && n.localName !== 'foreignObject';
 /** 글이 든 요소의 이름. 문단 안에 있는 것이면 'p' (문단 안에는 칸이 들 수 없다) */
 const flow = (n) => (!vector(n) && n.closest('p,foreignObject')?.localName === 'p' ? 'p' : n.localName);
+/** 넣은 것(node)을 그 칸(home)에 적어도 다시 읽을 때 둘레가 그대로인지. 문단 안의 칸은 문단을 둘로 나누고, 표 밖에 붙인 표 칸과 줄은 껍데기가 사라져 글만 남는다. */
+function lasting(home, node) {
+  const thin = node.cloneNode(true), tags = []; for (const n of [thin, ...thin.querySelectorAll('[src],[href]')]) for (const a of ['src', 'href']) n.removeAttribute(a);      // 큰 그림까지 읽지 않는다
+  for (let n = home; n && n.localName !== 'body'; n = n.parentElement) tags.unshift(n.localName);
+  const read = (inside) => new DOMParser().parseFromString(`${home.ownerDocument.compatMode === 'CSS1Compat' ? '<!doctype html>' : ''}${tags.map((v) => `<${v}>`).join('')}${inside}${tags.map((v) => `</${v}>`).reverse().join('')}`, 'text/html');
+  const all = read(thin.outerHTML), it = nodeAt(all, node.getAttribute(ATTR)); it?.remove(); return !!it && all.body.innerHTML === read('').body.innerHTML;
+}
 const nodeAt = (doc, id) => doc.querySelector(`[${ATTR}="${CSS.escape(id)}"]`);
 const inkOf = (node) => { const box = node.cloneNode(true); box.querySelectorAll('script,style,template,noscript').forEach((n) => n.remove()); return box.textContent.replace(/\s+/g, '').slice(0, 60); };
 /** 원본에 적힌 글이 고칠 때 보던 글과 같은지. 다르면 스크립트가 글을 채우는 요소라 원본에 적지 않고 목록으로만 입힌다. */
@@ -162,8 +169,7 @@ export function openSource(input) {
         const svg = vector(home), node = svg || e.add.tag === 'svg' ? out.createElementNS(NS, e.add.tag) : out.createElement(e.add.tag);
         for (const [name, value] of Object.entries(e.add.attrs || {})) if (!risky(name, value)) node.setAttribute(name, value);
         node.setAttribute(ATTR, e.id); if (e.html !== undefined) node.innerHTML = safeHtml(e.html, doc, kept, e.add.tag, vector(node)); if (e.src !== undefined) node.setAttribute(svg ? 'href' : 'src', e.src);
-        // 문단 안에 적은 칸은 다시 읽을 때 문단을 둘로 나눈다. 그것은 목록에만 두고 열 때 넣는다(player.js).
-        if (flow(home) !== 'p' || new DOMParser().parseFromString(`<p>${node.outerHTML}`, 'text/html').body.children.length < 2) home.append(node);
+        if (lasting(home, node)) home.append(node);      // 아니면 목록에만 두고 열 때 넣는다(player.js)
         continue;
       }
       const node = nodeAt(out, e.id); if (!node) continue;

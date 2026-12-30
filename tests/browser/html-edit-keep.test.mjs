@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {alone, base, deck, engines, leave, nothing, opened, openLong, options, png, retype, save, setup, start, stored, sure, visit, words} from './html-edit-kit.mjs';
+import {alone, base, deck, drag, engines, leave, nothing, opened, openLong, options, png, retype, save, setup, start, stored, sure, visit, words} from './html-edit-kit.mjs';
 
 const state = page => page.locator('.cv-hx-state').innerText();
 const reopen = async (page, html) => { await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(html)}); return opened(page); };
@@ -98,6 +98,21 @@ let step=0;addEventListener('keydown',()=>{step++;cards.forEach((n,i)=>n.classLi
     const late = await visit(t, browser, html.replace('<main', '<img src="/late" hidden><main'), 'page'); assert.equal((await look(late.frame)).word, '넣은 글', name); await late.close();
   }
   assert.deepEqual(errors, []);
+});
+
+test('표의 칸과 줄을 다른 장에 붙여 저장해도 글만 따로 남지 않고, 큰 표가 있는 장에 넣은 글은 엣지와 WebKit 에서 제자리다', {...options, timeout: 180000}, async t => {
+  const source = base('<style>.s{position:absolute;inset:0;width:1920px;height:1080px;padding:60px;box-sizing:border-box;display:none;background:#fff}.s.on{display:block}table{width:1800px;height:800px;border-collapse:collapse;font-size:40px}td{padding:20px;border:1px solid #999}</style><section class="s on" id="a"><h2>모둠 표</h2><table><tbody id="rows"><tr id="row"><td id="cell">1모둠</td><td><b>자료</b> 찾기</td></tr><tr><td>2모둠</td><td>정리하기</td></tr></tbody></table></section><section class="s" id="b"><h2>둘째 장</h2></section><script>let at=0;const all=[...document.querySelectorAll(".s")];window.onbatangPresentation={getState:()=>({index:at,total:2,title:"",notes:"",cues:[]}),go:i=>{at=Math.max(0,Math.min(1,i));all.forEach((n,k)=>n.classList.toggle("on",k===at));dispatchEvent(new Event("onbatang:change"))}}</script>');
+  const {page, doc, at, press, context, errors} = await setup(t, source), wait = (ms = 200) => page.waitForTimeout(ms), go = async name => { await button(page, name).click(); await wait(); }; await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  for (const [up, y] of [[0, -200], [1, 0]]) { await press('#cell'); if (up) await go('바깥 칸 고르기'); await page.keyboard.press('Control+c'); await wait(); await go('다음 장'); await page.locator('.cv-hx-frame').focus(); await page.keyboard.press('Control+v'); await wait(); if (y) { const r = await at('#b [data-oe^="n"]'); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [900 * r.k, 400 * r.k]); } await nothing(page); await go('이전 장'); }
+  // 표가 화면의 반을 넘어도 넣은 글은 표가 아니라 장에 들어간다
+  await go('글 넣기'); await page.keyboard.press('Control+a'); await page.keyboard.type('표 위의 글'); await page.keyboard.press('Escape'); await wait(); const r = await at('#a > [data-oe^="n"]'); await drag(page, [r.x + r.w / 2, r.y + r.h / 2], [0, 200 * r.k]);
+  const look = f => f.evaluate(() => [0, 1].map(i => { onbatangPresentation.go(i); const s = document.querySelector('.s.on'); return {글: [...s.childNodes].filter(n => n.nodeType === 3).map(n => n.data.trim()).join(''), 것: [...s.querySelectorAll('[data-oe^="n"]:not([data-oe*="-"])')].map(n => { const r = n.getBoundingClientRect(); return {이름: `${n.localName} ${n.textContent.trim()}`, 자리: [r.left, r.top, r.width, r.height].map(Math.round)}; })}; }));
+  const near = (now, want, why) => { assert.deepEqual(now.map(v => [v.글, v.것.map(n => n.이름)]), want.map(v => [v.글, v.것.map(n => n.이름)]), why); now.forEach((v, i) => v.것.forEach((n, k) => assert.ok(n.자리.every((x, j) => Math.abs(x - want[i].것[k].자리[j]) <= 12), `${why} ${n.이름}: ${n.자리} / ${want[i].것[k].자리}`))); };
+  await nothing(page); const want = await look(doc); assert.deepEqual(want.map(v => [v.글, v.것.map(n => n.이름)]), [['', ['div 표 위의 글']], ['', ['td 1모둠', 'tr 1모둠자료 찾기']]]); const html = await save(page);
+  for (const [name, browser] of await engines(t)) for (const how of ['page', 'frame']) { const s = await visit(t, browser, html, how); near(await look(s.frame), want, `${name} ${how}`); assert.deepEqual(s.errors, []); await s.close(); }
+  // 다시 열어 저장하기를 되풀이해도 글이 쌓이지 않고, 모두 되돌리면 처음 글만 남는다
+  const next = await reopen(page, html); near(await look(next.doc), want, '다시 연 화면'); for (let n = await page.locator('.cv-hx-list li').count(); n; n--) { await page.locator('.cv-hx-list li').first().getByRole('button', {name: '되돌리기'}).click(); await wait(80); }
+  const flat = f => page.evaluate(h => new DOMParser().parseFromString(h, 'text/html').documentElement.outerHTML, f); assert.equal(await flat(await save(page)), await flat(source)); assert.deepEqual(errors, []);
 });
 
 test('벡터 무대의 그림을 복제해 저장해도 다음 장이 그대로고, 원본의 짜임이 달라지는 저장은 멈춘다', options, async t => {

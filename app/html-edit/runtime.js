@@ -473,12 +473,12 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
 
   // ---------- 새로 넣기 ----------
-  /** 지금 보이는 장(화면을 거의 채운 가장 안쪽 칸). 여기에 넣어야 다른 장에 함께 나오지 않는다. 긴 쪽을 내려와 고른 것이 안 보이면 지금 보이는 칸을 찾는다. */
+  /** 지금 보이는 장(화면을 거의 채운 가장 안쪽 칸). 여기에 넣어야 다른 장에 함께 나오지 않는다. 표의 안은 WebKit 이 자리의 기준으로 삼지 않아 건너뛴다. 긴 쪽을 내려와 고른 것이 안 보이면 지금 보이는 칸을 찾는다. */
   function home() {
     const r = selected?.getBoundingClientRect(), near = r && r.bottom >= 0 && r.top <= innerHeight;
     let n = (near && !isSvg(selected) ? selected : document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find((v) => v !== host && seen(v))) || document.body;
     for (; n && n !== document.body; n = n.parentElement) {
-      if (n.closest('svg') || MEDIA.has(n.localName) || n.hasAttribute(SHAPE)) continue; const r = n.getBoundingClientRect();
+      if (n.closest('svg,table') || MEDIA.has(n.localName) || n.hasAttribute(SHAPE)) continue; const r = n.getBoundingClientRect();
       if (r.width >= innerWidth * 0.5 && r.height >= innerHeight * 0.5) return n;
     }
     return document.body;
@@ -727,7 +727,7 @@ function htmlEditRuntime(player, channel, parts = []) {
   }, true);
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (drag) endDrag(); }, true);
   addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (e.shiftKey || e.ctrlKey || e.metaKey) return; const node = hit(e.clientX, e.clientY); if (node) { select(node); if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node, [e.clientX, e.clientY]); } }, true);
-  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
+  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); if (name === 'click') e.preventDefault(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
   addEventListener('wheel', (e) => { if (editing) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
     if (e.__oe) return;
@@ -752,6 +752,8 @@ function htmlEditRuntime(player, channel, parts = []) {
   for (const name of ['keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut']) addEventListener(name, (e) => {
     if (!editing || e.__oe) return; e.stopImmediatePropagation();
     if (!typing && made.some((p) => p.clip?.(e))) e.preventDefault();
+    // 단추(button)와 접는 제목(summary)은 띄어쓰기를 누르기로 받아 글에 적지 않는다. 직접 적는다.
+    if (name === 'keypress' && typing && e.key === ' ' && typing.node.closest('button,summary')) { e.preventDefault(); document.execCommand('insertText', false, ' '); }
     if (name === 'paste' && typing) { e.preventDefault(); (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').split('\n').forEach((text, i) => { if (i) document.execCommand('insertLineBreak'); if (text) document.execCommand('insertText', false, text); }); }
   }, true);
   addEventListener('selectionchange', recall, true);
