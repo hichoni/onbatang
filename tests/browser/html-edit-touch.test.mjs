@@ -18,7 +18,7 @@ test('태블릿에서 예시를 열어 두 번 눌러 고치고, 끌어 옮기�
   await twice(...await mid('#cover .where')); assert.equal(await typing(page), 1); await page.keyboard.press('Control+a'); await page.keyboard.type('새솔초 3학년'); await tap(...await mid('#cover .when')); await wait(page); assert.equal(await words(doc, '#cover .where'), '새솔초 3학년'); assert.equal(await typing(page), 0);
   // 고르지 않은 것도 바로 끌린다
   const from = await at('#cover .where'), p = await mid('#cover .where'); await slide(page, context, ...line(p, [p[0] + 60, p[1] + 40])); const to = await at('#cover .where'); assert.ok(Math.abs(to.x - from.x - 60) < 9 && Math.abs(to.y - from.y - 40) < 9, `${to.x - from.x} ${to.y - from.y}`);
-  await slide(page, context, ...line([to.x + to.w + 5, to.y + to.h + 5], [to.x + to.w + 45, to.y + to.h + 25])); assert.ok((await at('#cover .where')).w > to.w + 15);
+  await slide(page, context, ...line([to.x + to.w + 10, to.y + to.h + 10], [to.x + to.w + 50, to.y + to.h + 30])); assert.ok((await at('#cover .where')).w > to.w + 15);
   await push(button(page, '도형 넣기')); await push(page.locator('.cv-hx-shapes [data-shape="rect"]')); await twice(...await mid('[data-onba-shape="rect"]')); assert.equal(await typing(page), 1); await page.keyboard.type('같이 걸어요'); await tap(...await mid('#cover .when')); await wait(page);
   await push(button(page, '저장'), 700); const html = (await stored(page))[0]; for (const v of ['새솔초 3학년', '같이 걸어요']) assert.ok(html.includes(v), v); assert.deepEqual(errors, []);
 });
