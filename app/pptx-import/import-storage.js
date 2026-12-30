@@ -29,6 +29,7 @@ function importDetails(original,report) {
   };
   checkRows('fontUsage',row=>isId(row.elementId)&&inPage(row.pageNumber)&&text(row.originalName)
     &&(row.appliedTypeface===undefined||text(row.appliedTypeface))
+    &&(row.appliedFontId===undefined||text(row.appliedFontId,64))
     &&(row.originalNames===undefined||Array.isArray(row.originalNames)&&row.originalNames.length<=64&&row.originalNames.every(name=>text(name))));
   checkRows('fontChanges',row=>isId(row.elementId)&&inPage(row.pageNumber)&&text(row.from)&&text(row.to,64));
   if(original.importModes!==undefined){

@@ -21,6 +21,7 @@ export { LIVES, LIVE_GROUPS, LIVE_STILL, cleanLive, designLive, paintLive, liveS
 export { openReel, videoInfo } from './reel.js';
 export { SOUND_RATE, soundTrack, mixSound, hasSound, decodeSound, encodeSound, soundKinds, canDecodeSound } from './sound.js';
 export { registerFonts, fontReady } from './fonts.js';
+export { fontBox, openFontWindow, fontMatches } from './font-window.js';
 export { shrinkImage, readPixels, canvasToPng, ACCEPT_IMAGES } from './images.js';
 export { removeBackground, borderColor, TOLERANCE, refineCutout, colorAlpha, plainBorder } from './cutout.js';
 export { STICKERS, searchStickers } from './stickers.js';

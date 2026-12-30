@@ -1,5 +1,6 @@
 import {el, openModal, closeModal, toast} from './ui.js';
 import {webFrame} from '../src/render.js';
+import {fontBox} from '../src/font-window.js';
 import {HTML_FILE_MAX_BYTES} from '../src/html-file.js';
 import {guardedHtml} from './slide-drop.js';
 import {inlineTextScript} from './html-inline-edit.js';
@@ -337,7 +338,7 @@ export function editHtmlText(source, apply, onClose) {
     el('header', {class: 'cv-html-edit-bar'}, el('div', {}, el('h2', {text: '화면에서 글 수정'}), status),
       el('div', {class: 'row'}, el('button', {type: 'button', class: 'btn btn-ghost', onClick: closeModal}, '취소'), save)),
     el('div', {class: 'cv-html-text-format', role: 'group', 'aria-label': '글자 모양'},
-      selectedLabel, el('label', {}, '글꼴', family), el('label', {}, '굵기', weight), italic, underline, strike, el('label', {}, '크기', size, el('span', {text: 'px'})), el('label', {}, '색깔', color),
+      selectedLabel, el('label', {}, '글꼴', fontBox(family, HTML_TEXT_FONTS)), el('label', {}, '굵기', weight), italic, underline, strike, el('label', {}, '크기', size, el('span', {text: 'px'})), el('label', {}, '색깔', color),
       el('div', {class: 'cv-html-highlight-control', role: 'group', 'aria-label': '글자 배경'}, applyHighlight, highlight, clearHighlight), weightNote),
     el('div', {class: 'cv-html-paragraph-format', role: 'group', 'aria-label': '문단 모양'}, paragraphNote,
       el('label', {}, '정렬', align), el('label', {}, '줄간격', spacing)), frame),

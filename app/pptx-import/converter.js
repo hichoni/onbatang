@@ -3,6 +3,7 @@ import {DOMParser} from '@xmldom/xmldom';
 import {crc32} from '../zip.js';
 import {cleanSize,DOCUMENT_LIMITS,SLIDE_LIMITS,legacyId,cleanNotes,slideNotes,cleanAlt,cleanTopic} from '../../src/document.js';
 import {importConvertedDocument} from '../import-document.js';
+import {ONBATANG_FONTS} from '../fonts.js';
 import {bulletChar,autoNumber} from './bullets.js';
 import {ommlTex,ommlText,textArg,M_NS} from '../../src/omml-tex.js';
 
@@ -14,6 +15,10 @@ export class PptxConversionError extends Error {
   constructor(code,message,details={}){super(message||code);this.name='PptxConversionError';this.code=code;this.details=details;}
 }
 const fail=(code,message,details)=>{throw new PptxConversionError(code,message,details);};
+// PPT 에 적힌 글꼴 이름이 온바탕에 들어 있는 글꼴이면 그 글꼴로 연다.
+const fontName=name=>String(name||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+const OWN_FONTS=new Map(ONBATANG_FONTS.flatMap(f=>[f.name,f.exportFamily,...(f.names||[])].map(name=>[fontName(name),f.id])));
+const ownFont=name=>OWN_FONTS.get(fontName(name))||'';
 const children=node=>Array.from(node?.childNodes||[]).filter(n=>n.nodeType===1);
 const direct=(node,name,ns=NS.a)=>children(node).find(n=>n.localName===name&&n.namespaceURI===ns);
 const P14='http://schemas.microsoft.com/office/powerpoint/2010/main';
@@ -382,7 +387,7 @@ function tableItems(object,tbl,{meta,size,matrix,warn,fonts}){
     if(rich.mixed)warn('RICH_TEXT_FLATTENED','문단 안의 다른 글자 크기 · 글꼴은 첫 글자에 맞췄어요. 굵게 · 기울임 · 밑줄 · 색은 그대로 옮겼어요.');
     const textFill=direct(first,'solidFill');
     items.push({...meta(`cell-text:${r}:${c}`),t:'text',x:pct(cx,size.width),y:pct(cy,size.height),w:pct(innerW,size.width),h:pct(innerH,size.height),rot:0,
-      size:fontSize,font:'gothic',color:color(textFill,'#222222',warn),bold:yes(attr(first,'b')),italic:yes(attr(first,'i')),under:attr(first,'u')==='sng',
+      size:fontSize,font:ownFont(attr(direct(first,'ea'),'typeface')||attr(direct(first,'latin'),'typeface'))||'gothic',color:color(textFill,'#222222',warn),bold:yes(attr(first,'b')),italic:yes(attr(first,'i')),under:attr(first,'u')==='sng',
       align:{l:'l',ctr:'c',r:'r'}[attr(paragraph,'algn')]||'l',valign:({ctr:'middle',b:'bottom'})[attr(props,'anchor')]||'top',lh:1.2,nowrap:false,hangingPunct:false,text:value,...(rich.runs.length?{runs:rich.runs}:{})});
   }
   warn('TABLE_AS_SHAPES','표를 칸마다 네모와 글상자로 옮겼어요. 줄과 칸을 더하며 고치려면 꾸미기에서 새 표를 넣어 주세요.');
@@ -722,12 +727,12 @@ async function pageData(context,path,pageNumber){
             ||attr(children(group).find(n=>n.localName==='font'&&attr(n,'script')==='Hang'),'typeface')||attr(direct(group,'latin'),'typeface')||face;
         };
         const rawFace=attr(direct(first,'ea'),'typeface')||attr(direct(first,'latin'),'typeface');
-        const face=resolveFace(rawFace||`+${attr(direct(direct(object,'style',NS.p),'fontRef'),'idx')==='major'?'mj':'mn'}-ea`),typeface=allowedFonts.find(font=>font.toLowerCase()===face.toLowerCase());
+        const face=resolveFace(rawFace||`+${attr(direct(direct(object,'style',NS.p),'fontRef'),'idx')==='major'?'mj':'mn'}-ea`),typeface=allowedFonts.find(font=>font.toLowerCase()===face.toLowerCase()),own=typeface?'':ownFont(face);
         const originalNames=[...new Set([...all(body,'ea'),...all(body,'latin'),...all(body,'cs')].map(n=>resolveFace(attr(n,'typeface'))).filter(Boolean))];
         if(originalNames.length>64)warn('FONT_INVENTORY_LIMIT','이 글상자의 글꼴 종류가 많아 일부 이름만 점검해요. 원본의 사용 조건을 확인해 주세요.');
-        fontUsage.push({elementId:meta('text').id,pageNumber,originalName:face,originalNames:originalNames.slice(0,64),...(typeface?{appliedTypeface:typeface}:{})});
+        fontUsage.push({elementId:meta('text').id,pageNumber,originalName:face,originalNames:originalNames.slice(0,64),...(typeface?{appliedTypeface:typeface}:own?{appliedFontId:own}:{})});
         if(typeface)warn('SYSTEM_FONT_REQUIRED','원본 글꼴 이름을 보존했어요. 기기에 글꼴이 없으면 대체 글꼴로 표시됩니다.');
-        else warn('FONT_SUBSTITUTION','원본 글꼴을 포함하지 않아 온바탕 기본 글꼴로 표시해요.');
+        else if(!own)warn('FONT_SUBSTITUTION','원본 글꼴을 포함하지 않아 온바탕 기본 글꼴로 표시해요.');
         warn('TEXT_LAYOUT_APPROXIMATE','문단 간격·줄바꿈·글상자 여백은 원본과 다를 수 있어요.');
         const placeholder=all(object,'ph',NS.p)[0],placeholderType=attr(placeholder,'type');
         const masterStyle=direct(masterTextStyles,['title','ctrTitle'].includes(placeholderType)?'titleStyle':placeholderType==='body'?'bodyStyle':'otherStyle',NS.p);
@@ -742,7 +747,7 @@ async function pageData(context,path,pageNumber){
         const frame=textFrame(bodyPr,paragraph,g,size,points,warn,hangingPunct);
         const align={l:'l',ctr:'c',r:'r'}[attr(paragraph,'algn')]||'l';
         const textFill=direct(first,'solidFill')||direct(direct(paragraph,'defRPr'),'solidFill')||direct(direct(object,'style',NS.p),'fontRef');
-        const style={t:'text',rot:g.rot,size:fontSize,font:'gothic',...(typeface?{typeface}:{}),color:color(textFill,'#222222',warn),bold:['1','true'].includes(attr(first,'b')),italic:['1','true'].includes(attr(first,'i')),under:attr(first,'u')==='sng',align};
+        const style={t:'text',rot:g.rot,size:fontSize,font:own||'gothic',...(typeface?{typeface}:{}),color:color(textFill,'#222222',warn),bold:['1','true'].includes(attr(first,'b')),italic:['1','true'].includes(attr(first,'i')),under:attr(first,'u')==='sng',align};
         // Keep the original text box and its geometry. Paragraph splitting cannot
         // infer automatic wrapping and can introduce overlaps even when no text is lost.
         // 부분 서식: 조각마다 다른 굵게 · 기울임 · 밑줄 · 색은 구간으로 옮긴다(글자 크기 · 글꼴은 첫 글자에 맞춘다).

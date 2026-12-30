@@ -10,7 +10,7 @@ const known=new Map(SHAPE_ASSETS.map(s=>[s.id,s]));
 const motion={an:ENTERS,lp:IDLES,em:EMPHASES,ex:EXITS,tr:TRANSITIONS};
 export function nativeComposeCatalog(fonts=[]){return {
  shapes:SHAPE_ASSETS.map(({id,name})=>[id,name]),
- fonts:[['gothic','기본'],...fonts.filter(f=>f.id!=='gothic').map(f=>[f.id,f.name])].slice(0,80),
+ fonts:[['gothic','기본'],...fonts.filter(f=>f.id!=='gothic'&&!f.hidden).map(f=>[f.id,f.name])].slice(0,80),
  motion:Object.fromEntries(Object.entries(motion).map(([k,rows])=>[k,rows.map(({id,name})=>[id,name])]))
 };}
 export function cleanComposeRequest(input){

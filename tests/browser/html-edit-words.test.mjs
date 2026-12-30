@@ -159,3 +159,17 @@ test('아주 빨리 친 글도 화면에 바로 나오고, 잘리면 알리고, 
   const r = await at(title); await page.mouse.click(r.x + r.w * 0.12, r.y + r.h / 2); await area.click(); await page.keyboard.press('Control+a'); await page.keyboard.type(long); await wait(page, 100); assert.equal(await text(), long); await settle(page); assert.equal(await card(page).isVisible(), true);
   await page.keyboard.press('Tab'); await wait(page, 200); assert.equal(await area.inputValue(), long); assert.equal(await text(), long); assert.deepEqual(errors, []);
 });
+
+test('글꼴 창이 떠 있을 때의 글쇠와 붙여넣기는 발표에 닿지 않고, 글꼴 칸에서 Enter 와 F4 로 창을 연다', options, async t => {
+  const {page, doc, press, errors} = await setup(t), win = page.locator('.fe-fontwin'), pick = page.locator('.cv-hx-panel .fe-fontbox select').first(), face = () => doc.evaluate(() => getComputedStyle(document.getElementById('title')).fontFamily);
+  const many = () => doc.evaluate(() => document.body.querySelectorAll('*').length), shown = () => doc.evaluate(() => getComputedStyle(document.getElementById('title')).display);
+  await press('#title'); await pick.waitFor(); await page.locator('.cv-hx-panel .fe-fontopen').first().click(); await win.waitFor(); await wait(page, 100);
+  const pieces = await many(), row = () => page.evaluate(() => document.activeElement.dataset.font), first = await row();
+  await page.keyboard.press('Delete'); assert.equal(await shown(), 'block', '고른 글이 지워지지 않는다');
+  await page.keyboard.press('ArrowDown'); assert.notEqual(await row(), first, '화살표로 줄을 옮긴다');
+  await page.evaluate(() => document.activeElement.dispatchEvent(Object.assign(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: Object.assign(new DataTransfer())})))); await wait(page, 100); assert.equal(await many(), pieces);
+  const find = page.getByRole('searchbox', {name: '글꼴 찾기'}); await find.fill('주아'); await page.keyboard.press('Escape'); await win.waitFor({state: 'detached'}); assert.equal(await shown(), 'block');
+  for (const key of ['Enter', 'F4']) { await pick.focus(); await page.keyboard.press(key); await win.waitFor(); await page.keyboard.press('Escape'); await win.waitFor({state: 'detached'}); }
+  await pick.focus(); await page.keyboard.press('Enter'); await win.waitFor(); await find.fill('주아'); await page.keyboard.press('Enter'); await win.waitFor({state: 'detached'}); await wait(page); assert.match(await face(), /jua|주아/i);
+  assert.deepEqual(errors, []);
+});

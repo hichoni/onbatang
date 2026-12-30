@@ -1,4 +1,5 @@
 import {designView} from '../../src/render.js';
+import {fontBox} from '../../src/font-window.js';
 import {onbatangLoading} from '../loading.js';
 import {savingCover} from './saving-cover.js';
 
@@ -468,7 +469,7 @@ export function mountImportWorkspace({root, services, onClose, onOpenDocument, o
         if (effective.size > 1) select.append(element('option', '쪽마다 다른 설정 · 그대로 유지', {value: '__unchanged__'}));
         select.value = mappings.has(font.name) ? mappings.get(font.name) || '' : effective.size > 1 ? '__unchanged__' : [...effective][0] || '';
         select.addEventListener('change', () => { if (select.value === '__unchanged__') mappings.delete(font.name); else mappings.set(font.name, select.value || null); updateLicense(); refreshPreview(); });
-        updateLicense(); selectCell.append(select, license); range.textContent = `${font.pageNumbers?.filter(number => pages.includes(number)).length || pages.length}쪽`; row.append(original, selectCell, range); tbody.append(row);
+        updateLicense(); selectCell.append(fontBox(select, services.fonts.candidates || []), license); range.textContent = `${font.pageNumbers?.filter(number => pages.includes(number)).length || pages.length}쪽`; row.append(original, selectCell, range); tbody.append(row);
       }
       if (!fonts.length) { const row = element('tr'); row.append(element('td', '이 범위에 확인할 글꼴이 없어요.', {colspan: '3'})); tbody.append(row); }
       apply.textContent = `${pages.length}쪽에 적용`; refreshPreview();

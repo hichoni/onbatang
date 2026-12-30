@@ -34,6 +34,7 @@ import { icon } from './icons.js';
 import { parseYouTube, ytStart, ytTime, ytWatch, ytEmbed } from './youtube.js';
 import { ACCEPT_IMAGES, PHOTO_EDGE, readPixels, canvasToPng, shrinkImage } from './images.js';
 import { fontReady } from './fonts.js';
+import { afterFontWindow, fontBox, fontWindowOpen } from './font-window.js';
 import { TOLERANCE, colorAlpha, prepareAlpha, finishCutout, resizeMask, plainBorder } from './cutout.js';
 import { anchorResizedItem, resizeItemFromHandle, frameOf, setFrame, keepsRatio, handleAxes } from './resize.js';
 import { guideField, guideMarks, snapMove, snapReach, snapResize, visualBox, unionBox, shiftBox } from './guides.js';
@@ -3498,10 +3499,17 @@ export function createEditor({
       }),
       choices.some((f) => f.id === it.font) ? null : el('option', { value: it.font, text: '(지금은 고를 수 없는 글꼴)' }));
     font.value = it.typeface ? '' : it.font;
-    return font;
+    return fontBox(font, choices);
   }
+  // 적다 만 숫자 칸에서 바로 막대의 다른 것을 누르면, 칸을 떠나며 값이 들어가 막대가 새로 그려지고 누르던 단추가 사라진다. 뗀 뒤에 그린다.
+  let barHeld = false, barOwed = false;
+  const holdBar = (e) => { const n = numberField(); barHeld = !!n && n !== e.target && toolbar.contains(e.target) && n.value !== n.dataset.shown; };
+  const letBar = (e) => { if (!barHeld && !barOwed) return; if (e.type === 'click') barHeld = false; setTimeout(() => { barHeld = false; if (barOwed) renderBar(); }, e.type === 'pointerup' && e.pointerType !== 'mouse' ? 400 : 0); };      // 손가락과 펜은 뗀 다음에야 칸을 떠나고 click 이 온다
   function renderBar() {
     if (!card) { bar.replaceChildren(); popBox.hidden = true; return; }
+    if (barHeld) { barOwed = true; return; }
+    if (fontWindowOpen()) { afterFontWindow(renderBar); return; }
+    barOwed = false;
     // 글자판으로 글꼴 목록이나 막대를 움직이던 중이면, 다시 그린 뒤에도 그 칸에 머물게 한다.
     const at = document.activeElement;
     const back = toolbar.contains(at) ? (at.classList.contains('fe-font') ? '.fe-font' : at.classList.contains('fe-size-exact') ? '.fe-size-exact' : at.type === 'range' ? '.fe-pop input[type=range]' : null) : null;
@@ -3887,7 +3895,7 @@ export function createEditor({
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const d = e.key === 'ArrowUp' ? 1 : -1; dressMany('size', (v) => stepSize(v, d), { record: !e.repeat }); }
         else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY') && exact.value === shown) { e.preventDefault(); if (e.code === 'KeyY' || e.shiftKey) redo(); else undo(); }
       });
-      out.push(pickFont, el('span', { class: 'fe-size', role: 'group', 'aria-label': '글자 크기' },
+      out.push(fontBox(pickFont, choices), el('span', { class: 'fe-size', role: 'group', 'aria-label': '글자 크기' },
         tb(icon('minus'), () => dressMany('size', (v) => stepSize(v, -1)), { name: '글자 모두 작게', cls: 'icon smaller' }), exact,
         tb(icon('plus'), () => dressMany('size', (v) => stepSize(v, 1)), { name: '글자 모두 크게', cls: 'icon bigger' })));
     }
@@ -4156,8 +4164,8 @@ export function createEditor({
             return el('button', { class: `fe-chip${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on), dataset: { labelStyle: look || 'pill' }, onClick: () => change({ labelStyle: look }) }, name);
           })),
           el('label', { class: 'fe-row fe-label-font' }, el('span', { class: 'fe-side-lbl', text: '글꼴' }),
-            el('select', { class: 'fe-label-font-select', 'aria-label': '선 위 글의 글꼴', onChange: (e) => change({ labelFont: e.target.value === DEFAULT_FONT ? undefined : e.target.value }) },
-              ...fonts().map((f) => { const o = el('option', { value: f.id, text: f.name }); if ((it.labelFont || DEFAULT_FONT) === f.id) o.selected = true; return o; }))),
+            fontBox(el('select', { class: 'fe-label-font-select', 'aria-label': '선 위 글의 글꼴', onChange: (e) => change({ labelFont: e.target.value === DEFAULT_FONT ? undefined : e.target.value }) },
+              ...fonts().map((f) => { const o = el('option', { value: f.id, text: f.name }); if ((it.labelFont || DEFAULT_FONT) === f.id) o.selected = true; return o; })), fonts)),
         ] : []),
         el('p', { class: 'fe-note', text: `선 색으로 붙어요(${LINK_LABEL_MAX}자까지). 고른 선의 글을 끌면 선을 따라 자리가 옮겨 가요. 선을 두 번 눌러도 이 칸이 열려요.` }),
       ];
@@ -4313,6 +4321,7 @@ export function createEditor({
   const onCropLift=e=>{if(cropTap!==e.pointerId)return;cropTap=null;if(e.type==='pointerup')applyCrop();};
   document.addEventListener('pointerdown',onCropOutside,true);
   document.addEventListener('pointerup',onCropLift,true);document.addEventListener('pointercancel',onCropLift,true);
+  document.addEventListener('pointerdown', holdBar, true); for (const type of ['click', 'pointerup', 'pointercancel']) document.addEventListener(type, letBar, true);
 
   function cutBody() {
     if (cut.state === 'loading') return [el('p', { class: 'fe-note', text: '사진을 읽는 중이에요…' })];
@@ -5932,6 +5941,7 @@ export function createEditor({
       dismissCrop();
       document.removeEventListener('pointerdown',onCropOutside,true);
       document.removeEventListener('pointerup',onCropLift,true);document.removeEventListener('pointercancel',onCropLift,true);
+      document.removeEventListener('pointerdown', holdBar, true); for (const type of ['click', 'pointerup', 'pointercancel']) document.removeEventListener(type, letBar, true);
       sampling?.controller.abort();sampling=null;
       tables.destroy();
       closeMenu();

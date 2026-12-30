@@ -50,7 +50,7 @@ for(const [label,profile] of [['desktop',{viewport:{width:1440,height:1000}}],['
   test(`${label}: occasion templates → search/category → edit → save/reopen; motion story stays separate`,options,async t=>{
     const{page,origin,errors,screenshot}=await setup(t,profile);
     await page.locator('[data-starts="occasion"]').click();
-    assert.equal(await page.locator('.cv-start').count(),34,'four picture decks and thirty single pages');
+    assert.equal(await page.locator('.cv-start').count(),40,'ten picture decks and thirty single pages');
     await screenshot('occasion-home');
     const cover=page.locator('.cv-start[data-layout="occasion-event-opening"]');
     await cover.click();

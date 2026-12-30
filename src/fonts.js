@@ -7,8 +7,9 @@ const declared = new Set();
 /**
  * @font-face 에 넣을 굵기 칸. noFakeBold 인 글꼴(이미 아주 굵고 파일이 한 굵기뿐)은 이 파일이 모든 굵기(100~900)를 맡는다고 알려,
  * 글에 '굵게'(font-weight 900)가 켜져도 브라우저가 가짜 굵게로 획을 덧그리지 않게 한다(덧그리면 '를' · '틀'의 속이 메워진다).
+ * variable 인 글꼴은 한 파일에 여러 굵기가 들어 있어, 굵게를 켜면 진짜 굵은 획이 나온다.
  */
-export const fontFaceWeight = (f) => (f && f.noFakeBold === true ? ' font-weight: 100 900;' : '');
+export const fontFaceWeight = (f) => (f && (f.noFakeBold === true || f.variable === true) ? ' font-weight: 100 900;' : '');
 
 /**
  * 글꼴 파일을 브라우저에 알린다. fonts: configure({ fonts }) 에 준 것 가운데 url 이 있는 것들.

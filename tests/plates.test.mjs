@@ -12,7 +12,7 @@ import { fillPhotos, underLayout, cleanItem, configure } from '../src/model.js';
 const dir = new URL('../app/plates/', import.meta.url);
 test('그림 파일과 크기 목록이 하나도 빠짐없이 맞고, 쓰지 않는 그림이 없다', async () => {
   const names = (await readdir(dir)).filter((n) => !n.endsWith('.js')).sort();
-  assert.deepEqual(names, Object.keys(PLATE_SIZES).sort().map((id) => `${id}.webp`));
+  assert.deepEqual(names, Object.keys(PLATE_SIZES).map((id) => `${id}.webp`).sort());
   const used = new Set([...STUDIO_LAYOUTS, ...THEME_DECKS, ...OCCASION_DECKS].flatMap((l) => RATIOS.flatMap((r) => l.items(r.aspect))).filter((it) => it.t === 'image').map((it) => /([\w-]+)\.webp$/.exec(it.url)[1]));
   assert.deepEqual(Object.keys(PLATE_SIZES).filter((id) => !used.has(id)), []);
   const sizes = {};

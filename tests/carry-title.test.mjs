@@ -77,17 +77,28 @@ test('the editor moves the title when a template replaces a decorated page, and 
   assert.match(editor, /carryTitle\(items\(\), layoutItems\(armed\)\)\.title \? '쓴 제목과 ' : ''/);
 });
 
+test('four big lines of the same size are a list, not a title split in pieces', () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => text(`물음 하나 ${i + 1}`, { y: 14 + i * 14, size: 11 }));
+  assert.equal(carryTitle([text('가을 소풍 안내', { size: 9 })], rows(4)).title, '');
+  const joined = carryTitle([text('가을 소풍 안내', { size: 9 })], rows(3));
+  assert.equal(joined.title, '가을 소풍 안내');
+  assert.equal(joined.items.length, 1);
+});
+
 test('every template the app ships, in every page shape: the title lands in one place, a title split in two pieces becomes one, and a before/after page is left alone', async () => {
   const { configure } = await import('../src/model.js');
   const { SHARED_LAYOUTS } = await import('../app/layouts.js');
   const mine = [text('가을 소풍 안내', { size: 11 })];
   // 큰 숫자나 식, 한마디 물음이 주인공인 쪽, 제목이 없거나 둘인 쪽, 제목을 세로로 쓴 쪽에는 옮기지 않는다
   const studio = ['studio-bento-numbers', 'studio-bento-review', 'studio-ink-poem', 'studio-ink-words', 'studio-pixel-quiz', 'studio-glass-why', 'studio-glass-steps', 'studio-glass-index', 'studio-glow-monthly',
-    'deck-solid-plan', 'deck-solid-draw', 'deck-meal-parts', 'deck-meal-left', 'deck-field-crowd', 'deck-field-cheer'];
-  const wide = ['studio-news-care', 'studio-paper-tree', 'studio-news-next', 'studio-glow-money', 'studio-soft-count', 'deck-history-pottery'];
-  for (const [aspect, unsure] of [[16 / 9, wide], [4 / 3, wide],
-    [1, ['occasion-training-change', 'studio-dusk-minutes', 'studio-ink-write', 'studio-news-quiz', 'studio-duo-booths', 'studio-glow-money', 'deck-history-pottery', 'deck-share-record']],
-    [9 / 16, ['occasion-training-change', 'studio-stage-cover', 'studio-ink-write', 'studio-news-quiz', 'studio-bento-budget', 'deck-share-record']]]) {
+    'deck-solid-plan', 'deck-solid-draw', 'deck-meal-parts', 'deck-meal-left', 'deck-field-crowd', 'deck-field-cheer',
+    // 큰 글이 여럿 나란한 쪽: 같은 크기의 물음 넷, 견주는 두 가지, 가게 이름 다섯, 손님 한마디 셋
+    'deck-receipt-talk', 'deck-receipt-total', 'deck-wheels-plan', 'deck-sunprint-steps', 'deck-comic-two', 'deck-cinema-line', 'deck-cinema-desk', 'deck-subway-term', 'deck-subway-days',
+    'deck-signs-five', 'deck-signs-tags', 'deck-board-gate', 'deck-board-legs', 'deck-knit-tangle', 'deck-knit-blanket'];
+  const wide = ['studio-news-care', 'studio-paper-tree', 'studio-news-next', 'studio-glow-money', 'studio-soft-count', 'deck-history-pottery', 'deck-comic-minute', 'deck-subway-change', 'deck-board-seats'];
+  for (const [aspect, unsure] of [[16 / 9, wide], [4 / 3, [...wide, 'deck-sunprint-pair']],
+    [1, ['occasion-training-change', 'studio-dusk-minutes', 'studio-ink-write', 'studio-news-quiz', 'studio-duo-booths', 'studio-glow-money', 'deck-history-pottery', 'deck-share-record', 'deck-sunprint-pair', 'deck-cinema-crew', 'deck-board-plan']],
+    [9 / 16, ['occasion-training-change', 'studio-stage-cover', 'studio-ink-write', 'studio-news-quiz', 'studio-bento-budget', 'deck-share-record', 'deck-sunprint-pair', 'deck-cinema-cover', 'deck-cinema-crew', 'deck-board-seats', 'deck-board-back']]]) {
     configure({ layouts: SHARED_LAYOUTS, aspect });
     const skipped = [], merged = [];
     // 종이 문서 틀은 같은 모양의 종이에서만 고를 수 있다(아래에서 따로 본다)
@@ -104,7 +115,7 @@ test('every template the app ships, in every page shape: the title lands in one 
     }
     assert.ok(layoutList().length > 100);
     assert.deepEqual([...skipped].sort(), [...unsure, ...studio].sort(), `aspect ${aspect}`);
-    assert.deepEqual([...merged].sort(), [...(aspect > 1 ? ['studio-glow-cover', 'studio-poster-cover'] : []), 'tai', 'tart', 'tbook', 'tclass', 'tdetox', 'tdream', 'tearth', 'tnet', 'ttown'], `aspect ${aspect}`);
+    assert.deepEqual([...merged].sort(), [...(aspect > 1 ? ['studio-glow-cover', 'studio-poster-cover'] : ['deck-board-cover']), 'tai', 'tart', 'tbook', 'tclass', 'tdetox', 'tdream', 'tearth', 'tnet', 'ttown'], `aspect ${aspect}`);
     // 안내 글을 그대로 둔 표지에서 다른 틀로 갈 때는 옮기지 않는다
     assert.equal(carryTitle(layoutItems('tbook'), layoutItems('tai')).title, '');
   }

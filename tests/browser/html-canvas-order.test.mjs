@@ -45,7 +45,7 @@ test('uploaded HTML keeps its 2D canvases accelerated on iPhone too, and the aut
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/fixture.html`);
   let doc;
-  while (!(doc = page.frames().find(f => f.url() === 'about:srcdoc'))) await page.waitForTimeout(50);
+  while (!(doc = page.frames().find(f => f !== page.mainFrame()))) await page.waitForTimeout(50);
   await doc.waitForFunction(() => document.getElementById('out')?.textContent);
   const out = JSON.parse(await doc.evaluate(() => document.getElementById('out').textContent));
   assert.deepEqual(errors, []);
