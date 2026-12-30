@@ -14,18 +14,19 @@
     "tslib": "2.3.0",
     "zrender": "6.1.0"
   },
-  "previewScriptSha256": "CxniqZwjYsO/QbCuMDojvI1zrz++0iuiCbcDE2aeeqY=",
+  "previewScriptSha256": "oj1EFOnRJ8XnHdfI2aJjGulsUnJWZPo8D2UJFTOt1rg=",
   "sources": {
     "app/designs.js": "4c2a92dcbc27f374ea3ad7fccdb3ee74ea3d1dce0705d00c4b58dd4ab2fc3f01",
+    "app/fonts.js": "cffd1a63fe33c6f238c04f484052df1aa5f1759f1d1bf8641ab709df71e0b258",
     "app/import-document.js": "c44c87c8bc22e18725e705a8887c79c14bd14bada41084ce33e71d6badd128e6",
     "app/pptx-import/bullets.js": "7f19b7f374bf31645195ad97c24569e1840c6517af46cd8782d245f70a32634b",
-    "app/pptx-import/converter.js": "3e6d1a06c3677deb7e06bd008eccd0c1bdd2ec78d1469a81a856216261f602ee",
+    "app/pptx-import/converter.js": "4b47b10a2578a03c9bfe1e996ec40d337f1232b48c7078765d6298cb73a040f4",
     "app/pptx-import/preview-frame.html": "3794dd7c33957ef86d232f80560ea428eff72128f59b994eb245451d1c17e127",
-    "app/pptx-import/preview-frame.js": "70b93c775814114a118d05442d7cf15e4bf472bb30267f938a0981e46fc7a8b6",
+    "app/pptx-import/preview-frame.js": "a47934eeb015a44de5c57607033da3f46b72ccdeafb83d7e5f5250d54959e602",
     "app/pptx-import/preview-punctuation.js": "8ff4f855942dde60b6302e775e5a06b58b411e34b015c129088157533934c90e",
     "app/pptx-import/worker.js": "e4ea8c3a9237c1e1b2fc8dc93f57389cbb2f7966134252b8078ab44ef01dc14c",
     "app/zip.js": "c7c09e5385bab4e403509ab734acb182d15ff017c469e731b05a5d1f3eead18e",
-    "package-lock.json": "3368d82630d95f3b2dbc7b5b72415c7d9fb669a207a1109c5d27823e1d2fdbf0",
+    "package-lock.json": "7518a72014023ef797d7d653adfe9e55926bdbc50b3094fd82a472331cff9173",
     "src/activity.js": "6b28d0b6302ebe0cdfbc80a4a324f3184e873e5edc7c963eb997d3d089c66737",
     "src/chart.js": "33c7163d3b93ca5ab6c0096b1b65170f18e869a05e037febb698660867aceb53",
     "src/cinema-layout.js": "8515317fdbfc512977a4975ea6b31ab49943498e39ab7be272ec52c096cebdeb",
@@ -112,12 +113,12 @@
       "sha256": "a681e9d183c72b4af4856935893805eb48c08f0f5a3f260203db7444c20fb98a"
     },
     "pptx-worker.js": {
-      "bytes": 285316,
-      "sha256": "7f419c37689250ebb237b222bcefa7826c03e8f3e2dea41d9d755705a163eeec"
+      "bytes": 294032,
+      "sha256": "8cb3d8c20df8878f1ef3b6a690c7f3afe94654e28d1420ea11b532465b35e236"
     },
     "preview-frame.html": {
-      "bytes": 1243897,
-      "sha256": "5155c1095db55072de991f4ef655260e3181a5592d18b58043e2234fc8fc05c4"
+      "bytes": 1244005,
+      "sha256": "7e99538b892ac3698af5ba15fd021e269d323c038ca278a3fb061a509f0e70bb"
     },
     "renderer-version.js": {
       "bytes": 80,

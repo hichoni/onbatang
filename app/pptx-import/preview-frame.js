@@ -48,7 +48,7 @@ function mappedFiles(mappings){
 function validateFonts(fonts,mappings){
   if(!Array.isArray(fonts)||fonts.length>25||!mappings||typeof mappings!=='object'||Array.isArray(mappings))fail('INVALID_FONTS','글꼴 교체 정보를 확인해 주세요.');
   let bytes=0;const families=new Set();
-  for(const font of fonts){if(!/^mc-[a-z\d-]+$/i.test(font?.family)||!/^data:font\/woff2?;base64,[A-Za-z0-9+/]+=*$/.test(font?.url))fail('INVALID_FONTS','앱에 포함된 글꼴만 사용할 수 있어요.');bytes+=font.url.length;families.add(font.family);}
+  for(const font of fonts){if(!/^mc-[a-z\d-]+$/i.test(font?.family)||!/^data:font\/woff2?;base64,[A-Za-z0-9+/]+=*$/.test(font?.url)||![undefined,'100 900'].includes(font.weight))fail('INVALID_FONTS','앱에 포함된 글꼴만 사용할 수 있어요.');bytes+=font.url.length;families.add(font.family);}
   if(bytes>48*1024*1024||Object.entries(mappings).some(([name,family])=>name.length>240||!families.has(family)))fail('INVALID_FONTS','글꼴 교체 정보가 너무 크거나 올바르지 않아요.');
 }
 function embeddedCss(){
@@ -94,7 +94,7 @@ async function capture(element,width,height,scale,fonts){
   };
   const copy=await clone(element);copy.setAttribute('xmlns','http://www.w3.org/1999/xhtml');copy.style.margin='0';copy.style.position='relative';copy.style.left='0';copy.style.top='0';
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width',String(width));svg.setAttribute('height',String(height));
-  const definitions=document.createElementNS(svg.namespaceURI,'style');definitions.textContent=Array.from(document.head.querySelectorAll('style')).map(style=>style.textContent).join('\n')+'\n'+fonts.map(font=>`@font-face{font-family:"${font.family}";src:url("${font.url}")}`).join('\n')+'\n'+embeddedCss();svg.append(definitions);
+  const definitions=document.createElementNS(svg.namespaceURI,'style');definitions.textContent=Array.from(document.head.querySelectorAll('style')).map(style=>style.textContent).join('\n')+'\n'+fonts.map(font=>`@font-face{font-family:"${font.family}";src:url("${font.url}");font-weight:${font.weight||'400'}}`).join('\n')+'\n'+embeddedCss();svg.append(definitions);
   const foreign=document.createElementNS(svg.namespaceURI,'foreignObject');foreign.setAttribute('width','100%');foreign.setAttribute('height','100%');foreign.append(copy);svg.append(foreign);
   const serialized=new XMLSerializer().serializeToString(svg);if(serialized.length>32*1024*1024)fail('RASTER_DOM_LIMIT','PPT 미리보기 이미지의 구조가 너무 커요.');
   const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(serialized);await image.decode();
@@ -111,7 +111,7 @@ async function render({pageNumber,width,fonts=[],mappings={}}){
   if(pageNumber<1||pageNumber>presentation.slides.length)fail('INVALID_PAGE','미리보기 쪽 번호를 확인해 주세요.');
   if(!Number.isFinite(presentation.width)||!Number.isFinite(presentation.height)||presentation.width<1||presentation.height<1||presentation.width>20000||presentation.height>20000)fail('SLIDE_SIZE','PPT 쪽 크기를 확인해 주세요.');
   const scale=Math.min(width/presentation.width,1600/presentation.height,Math.sqrt(4000000/(presentation.width*presentation.height))),errors=[];
-  const createHandle=()=>renderSlide(presentation,presentation.slides[pageNumber-1],{pdfjs:false,onNavigate:()=>{},onNodeError:(_id,error)=>errors.push(String(error?.message||error)),fontFaces:fonts.map(font=>({family:font.family,source:`url("${font.url}")`})),embeddedFontLimits:{maxFaces:16,maxInputBytesPerFace:2097152,maxDecompressedBytesPerFace:4194304,maxTotalDecompressedBytes:16777216,maxProcessingMs:250}});
+  const createHandle=()=>renderSlide(presentation,presentation.slides[pageNumber-1],{pdfjs:false,onNavigate:()=>{},onNodeError:(_id,error)=>errors.push(String(error?.message||error)),fontFaces:fonts.map(font=>({family:font.family,source:`url("${font.url}")`,descriptors:{weight:font.weight||'400'}})),embeddedFontLimits:{maxFaces:16,maxInputBytesPerFace:2097152,maxDecompressedBytesPerFace:4194304,maxTotalDecompressedBytes:16777216,maxProcessingMs:250}});
   let handle=createHandle();
   try{
     container.replaceChildren(handle.element);await handle.ready;

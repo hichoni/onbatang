@@ -213,3 +213,14 @@ test('로고를 넣은 장의 틀을 바꿔도 로고가 맨 위에 남는다', 
   assert.equal(first.items.filter(it => it.alt === '우리 학교 로고').length, 1);
   assert.deepEqual(errors, []);
 });
+
+test('글꼴 창이 떠 있을 때의 글쇠는 글꼴 창의 것이다: Esc 는 글꼴 창만 닫고, 고르던 색은 남는다', options, async t => {
+  const {page, errors} = await open(t); await start(page); await openStyle(page);
+  await page.locator('.cv-style-set').nth(2).click(); const main = await page.locator('[data-style-main]').inputValue(), win = page.locator('.fe-fontwin');
+  await page.locator('.cv-style-font .fe-fontopen').first().click(); await win.waitFor();
+  await page.getByRole('searchbox', {name: '글꼴 찾기'}).focus(); await page.keyboard.press('Tab'); assert.ok(await page.evaluate(() => document.activeElement.matches('.fe-fontwin button')), 'Tab 으로 창 안을 옮겨 간다');
+  await page.keyboard.press('Escape'); await win.waitFor({state: 'detached'});
+  assert.equal(await page.locator('.cv-style-box').count(), 1); assert.equal(await page.locator('[data-style-main]').inputValue(), main);
+  await page.keyboard.press('Escape'); await page.locator('.cv-style-box').waitFor({state: 'detached'});
+  assert.deepEqual(errors, []);
+});

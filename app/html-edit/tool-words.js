@@ -1,5 +1,6 @@
 // 낱말과 글꼴 한 번에 바꾸기: 아무것도 고르지 않았을 때 오른쪽 칸에 보인다. 낱말의 셈은 words.js, 틀 안에서 하는 일은 in-words.js 가 맡는다.
 import { el } from '../ui.js';
+import { fontBox } from '../../src/font-window.js';
 import { HTML_TEXT_FONTS, embeddedHtmlFont } from '../html-text-fonts.js';
 import { findWords, fontAs, replaceWords } from './words.js';
 
@@ -84,7 +85,7 @@ export function wordsTool(app) {
     const key = JSON.stringify([used, now, size]); if (faces.dataset.key === key) return; faces.dataset.key = key;
     const can = names.filter((name) => !fixed(name)), rest = names.filter(fixed);
     faces.replaceChildren(el('h3', { text: '글꼴 바꾸기' }), can.length ? el('p', { class: 'muted', text: '글꼴을 고르면 그 글꼴로 쓴 글이 모든 장에서 함께 바뀌어요.' }) : '',
-      ...can.map((name) => field(title(name), el('select', { 'aria-label': `글꼴 바꾸기: ${title(name)}`, onChange: (e) => swap(name, e.target.value) }, el('option', { value: '', text: '원래 글꼴', selected: !now[name] }), ...HTML_TEXT_FONTS.filter((f) => f.family !== name).map((f) => el('option', { value: f.id, text: f.name, selected: f.id === now[name] }))))),
+      ...can.map((name) => field(title(name), fontBox(el('select', { 'aria-label': `글꼴 바꾸기: ${title(name)}`, onChange: (e) => swap(name, e.target.value) }, el('option', { value: '', text: '원래 글꼴', selected: !now[name] }), ...HTML_TEXT_FONTS.filter((f) => f.family !== name).map((f) => el('option', { value: f.id, text: f.name, selected: f.id === now[name] }))), HTML_TEXT_FONTS))),
       size ? el('p', { class: 'muted', text: `바꾼 글꼴이 함께 들어가 저장한 파일이 ${Math.max(0.1, size).toFixed(1)}MB쯤 커져요.` }) : '',
       rest.length ? el('p', { class: 'muted', text: `한 번에 바꿀 수 없는 글꼴: ${rest.map(title).join(', ')}. 이 글은 하나씩 골라 바꿔 주세요.` }) : '');
   }

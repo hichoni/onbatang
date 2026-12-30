@@ -50,7 +50,7 @@ export const DEFAULT_BG = 'paper';
 
 /** 기본 글꼴: 기기에 들어 있는 글꼴 하나. 프로젝트의 글꼴은 configure({ fonts }) 로 더한다. */
 export const DEFAULT_FONT = 'gothic';
-const SYSTEM_FONT = { id: DEFAULT_FONT, name: '기본', desc: '기기에 들어 있는 글씨' };
+const SYSTEM_FONT = { id: DEFAULT_FONT, name: '기본', desc: '또렷한 기본 고딕', kind: '고딕' };
 
 // 기본으로 믿는 그림 주소: https 주소, 이 화면에서 만든 blob 주소, 그림 data 주소.
 // 다른 사람이 쓴 디자인을 보여 주는 프로젝트라면 configure({ cleanImage }) 로 "우리 저장소의 주소만"처럼 좁혀야 한다.
@@ -83,7 +83,7 @@ const config = {
 
 /**
  * 프로젝트에 맞게 한 번 정해 둔다(화면을 그리기 전에). 준 것만 바뀐다.
- * - fonts: [{ id, name, desc?, url?, family?, special?, noFakeBold? }] 기본 글꼴 뒤에 붙는다. url 이 있으면 fonts.js 가 그 파일을 글꼴로 알린다.
+ * - fonts: [{ id, name, desc?, url?, family?, special?, kind?, tags?, looks?, noFakeBold?, variable?, hidden? }] 기본 글꼴 뒤에 붙는다. url 이 있으면 fonts.js 가 그 파일을 글꼴로 알린다.
  *          family 는 화면에 쓸 글꼴 이름(없으면 'mc-' + id). noFakeBold: 이미 아주 굵은 한 굵기 글꼴이라 '굵게'를 켜도 덧그리지 않는다.
  * - fontAliases: { 옛 id: 새 id } 예전에 저장된 글꼴 이름을 이어 줄 때.
  * - cleanImage(img): 그림 정보 { url, path? } 를 살펴 믿을 수 있으면 { url, path? } 를, 아니면 null 을 돌려주는 함수.
@@ -1290,7 +1290,8 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   // 두세 글자짜리 첫 줄("수업 / 나눔의 날")도 같은 크기로 이어지면 제목의 조각이다
   const wider = texts(to).filter((it) => it.size === pieces[0].size && short(it) || pieces.includes(it)).sort((a, b) => a.y - b.y);
   if (wider.length > pieces.length && stacked(wider)) pieces = wider;
-  if (pieces.length > 1 && !stacked(pieces)) return none;
+  // 넷이 넘게 이어지면 나뉜 제목이 아니라 줄마다 따로인 목록이다(제목은 세 줄까지로 본다)
+  if (pieces.length > 3 || (pieces.length > 1 && !stacked(pieces))) return none;
   // 조각마다 옆에 다른 큰 글이 나란하면("번개" 처럼 달리고) 줄마다 따로인 글이지 나뉜 제목이 아니다
   const beside = (it) => texts(to).some((o) => !pieces.includes(o) && o.size >= it.size / 2 && Math.abs(o.y - it.y) / aspect < it.size * .4);
   if (pieces.length > 1 && pieces.every(beside)) return none;

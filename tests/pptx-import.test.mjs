@@ -103,7 +103,7 @@ test('default OFL font plans apply to the whole PPT or original page numbers and
  assert.deepEqual(changed.slides.map(page=>page.items.find(item=>item.t==='text').font),['gowun-dodum','do-hyeon']);
  assert.deepEqual(texts(changed),texts(baseline));assert.deepEqual(identity(changed),identity(baseline));assert.deepEqual(changed.assets,baseline.assets);assert.deepEqual(changed.originalSize,baseline.originalSize);
  assert.deepEqual(applyFontPlan(baseline,{}),baseline);assert.deepEqual(baseline,before);
- const registry=getImportFontRegistry();assert.equal(registry.length,15);assert.ok(registry.every(font=>!font.id.startsWith('gai-')));
+ const registry=getImportFontRegistry();assert.equal(registry.length,44);assert.ok(registry.every(font=>!font.id.startsWith('gai-')));
  const loaded=await loadImportFontAssets(plan,{fetchImpl:async url=>new Response(await readFile(new URL(url)))});
  assert.deepEqual(loaded.fonts.map(font=>font.id).sort(),['do-hyeon','gowun-dodum']);assert.ok(loaded.licenseNotices.every(notice=>/SIL OPEN FONT LICENSE/i.test(notice.text)));
 });
@@ -258,6 +258,24 @@ test('tables become editable cells: one box per cell with its fill and border, i
  const chart=unzipSync(await baseBytes());chart[name]=enc.encode(dec.decode(chart[name]).replace('</p:spTree>','<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="901" name="차트"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"/></a:graphic></p:graphicFrame></p:spTree>'));
  const inspection=await inspectPptx(repack(chart));
  assert.equal(inspection.pages[0].canImport,false);assert.ok(inspection.pages[0].warnings.some(w=>w.code==='UNSUPPORTED_ELEMENT'));
+});
+
+test('a font named in the PPT opens as the same built-in font: Korean, English and vendor names, in text boxes and table cells',async()=>{
+ const name='ppt/slides/slide1.xml',base=await baseBytes(),services=createImportFontServices();
+ const open=async face=>{const parts=unzipSync(base);parts[name]=enc.encode(dec.decode(parts[name]).replace(/<a:p>.*<\/a:p>/s,`<a:p><a:r><a:rPr lang="ko-KR" sz="2400"><a:latin typeface="${face}"/><a:ea typeface="${face}"/></a:rPr><a:t>글</a:t></a:r></a:p>`));return convertPptx(repack(parts),{selectedPages:[1]});};
+ for(const [face,id] of [['나눔고딕','nanum-gothic'],['NanumMyeongjo','nanum-myeongjo'],['Pretendard','pretendard'],['궁서','gungsuh'],['Gmarket Sans TTF Bold','gmarket-sans'],['도현','do-hyeon'],['없는 글꼴','gothic']]){
+  const made=await open(face),item=made.document.slides[0].items.find(i=>i.t==='text'),usage=made.report.fontUsage[0];
+  assert.equal(item.font,id,face);assert.equal(usage.originalName,face);assert.equal(usage.appliedFontId,id==='gothic'?undefined:id);
+  assert.equal(made.report.warnings.some(w=>w.code==='FONT_SUBSTITUTION'),id==='gothic',face);
+  assert.equal(services.collectImportFonts(made.document,{sourceNamesByElementId:{[usage.elementId]:face}})[0].status,id==='gothic'?'substituted':'app-provided',face);
+ }
+ const parts=unzipSync(base),table=`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="900" name="표"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="914400" y="914400"/><a:ext cx="3657600" cy="914400"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="3657600"/></a:tblGrid><a:tr h="914400"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ko-KR" sz="1800"><a:ea typeface="주아"/></a:rPr><a:t>칸</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+ parts[name]=enc.encode(dec.decode(parts[name]).replace('</p:spTree>',table+'</p:spTree>'));
+ assert.equal((await convertPptx(repack(parts),{selectedPages:[1]})).document.slides[0].items.find(i=>i.text==='칸').font,'jua');
+ // 굵은 제목 글꼴은 PPT 를 그림으로 그릴 때도 가짜 굵게로 속이 메워지지 않는다
+ const loaded=await loadImportFontAssets(createFontPlan({mappings:{가:'black-han-sans',나:'gowun-dodum'}}),{fetchImpl:async url=>new Response(await readFile(new URL(url)))});
+ assert.deepEqual(loaded.fonts.map(f=>[f.id,f.weight]).sort(),[['black-han-sans','100 900'],['gowun-dodum',undefined]]);
+ assert.match(loaded.css,/mc-black-han-sans[^}]*font-weight:100 900/);assert.doesNotMatch(loaded.css,/mc-gowun-dodum[^}]*font-weight/);
 });
 
 test('rich text: a word in another weight, slant, underline or colour comes in as a styled range of the same text box',async()=>{

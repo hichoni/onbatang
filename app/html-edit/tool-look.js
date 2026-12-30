@@ -1,5 +1,6 @@
 // 오른쪽 칸: 고른 것의 글, 글자, 모양을 바꾼다.
 import { el } from '../ui.js';
+import { fontBox } from '../../src/font-window.js';
 import { HTML_TEXT_FONTS, embeddedHtmlFont } from '../html-text-fonts.js';
 import { arrangeGroup } from './tool-arrange.js';
 import { inked, shapeOf } from './tool-shape.js';
@@ -45,7 +46,7 @@ export function lookTool(app) {
       head(`${many.length}개를 골랐어요`, '끌거나 모서리를 당기면 함께 바뀌어요'), ...app.over(),
       arrangeGroup(app, many),
       texts.length ? group('글자', texts.length < many.length ? el('p', { class: 'muted', text: `글 ${texts.length}개에만 입혀요.` }) : null,
-        field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name })))),
+        field('글꼴', fontBox(el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name }))), HTML_TEXT_FONTS)),
         el('div', { class: 'cv-hx-row' }, button('글자 작게', () => tell('arrange', { kind: 'smaller' })), button('글자 크게', () => tell('arrange', { kind: 'bigger' }))),
         color('글자색', i.text ? i.color : '#1d2433', (v) => dress(texts, (t) => (t.svg ? { fill: v } : { color: v, '-webkit-text-fill-color': v }), 'color'))) : null,
       group('모양', el('div', { class: 'cv-hx-two' },
@@ -66,7 +67,7 @@ export function lookTool(app) {
       line = one ? area : null; out.push(group('글', area));
     }
     out.push(...app.over()); if (i.text) out.push(group('글자',
-      field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '', text: font ? '원래 글꼴' : `원래 글꼴 (${i.fontFamily.slice(0, 20)})`, selected: !font }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name, selected: f === font })))),
+      field('글꼴', fontBox(el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '', text: font ? '원래 글꼴' : `원래 글꼴 (${i.fontFamily.slice(0, 20)})`, selected: !font }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name, selected: f === font }))), HTML_TEXT_FONTS)),
       el('div', { class: 'cv-hx-two' }, number('크기', i.fontSize, (n) => style({ 'font-size': `${n}px` }), { min: 4, max: 600, unit: 'px' }), color('색', i.color, (v) => style({ [i.svg ? 'fill' : 'color']: v, ...(i.svg ? {} : { '-webkit-text-fill-color': v }) }, 'color'))),
       el('div', { class: 'cv-hx-row' }, toggle('굵게', i.fontWeight >= 600, (on) => style({ 'font-weight': on ? '700' : '400' })), toggle('기울임', i.italic, (on) => style({ 'font-style': on ? 'italic' : 'normal' })), toggle('밑줄', i.underline, (on) => style({ 'text-decoration-line': on ? 'underline' : 'none' }))),
       i.svg ? null : el('div', { class: 'cv-hx-row', role: 'group', 'aria-label': '정렬' }, ...[['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, text]) => toggle(text, i.align === v || (v === 'left' && i.align === 'start'), () => style({ 'text-align': v })))),

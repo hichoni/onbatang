@@ -53,7 +53,7 @@ test('a theme opens as a whole presentation, not only its cover', options, async
 test('the picture decks for school events come first, open whole with their pictures, and are found by what they are for', options, async t => {
   const {page, errors} = await setup(t, {width: 1366, height: 860});
   await tab(page, 'occasion');
-  assert.deepEqual((await page.locator('.cv-start b').allTextContents()).slice(0, 5), ['마지막 종례 8장', '수업 나눔 날 8장', '운동장 한 바퀴 8장', '첫 모임 8장', '행사 표지']);
+  assert.deepEqual((await page.locator('.cv-start b').allTextContents()).slice(0, 11), ['개봉박두 8장', '우리 학교 노선도 8장', '전시실 한 벽 8장', '간판 골목 8장', '곧 출발합니다 8장', '겨울 뜨개 8장', '마지막 종례 8장', '수업 나눔 날 8장', '운동장 한 바퀴 8장', '첫 모임 8장', '행사 표지']);
   await page.locator('.cv-start[data-layout="deck-field-cover"]').click();
   await page.locator('.cv-canvas .fe-stage').waitFor();
   assert.match(await page.locator('body').innerText(), /1\s*\/\s*8/);

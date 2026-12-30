@@ -1,12 +1,13 @@
-// 이미 아주 굵은 한 굵기 제목 글꼴(도현 · 주아 · 베이글)에 '굵게'를 켜도 브라우저가 가짜 굵게로 덧그리지 않는다(브라우저).
+// 이미 아주 굵은 한 굵기 제목 글꼴(도현, 주아, 베이글, 가석 등)에 '굵게'를 켜도 브라우저가 가짜 굵게로 덧그리지 않는다(브라우저).
 // 덧그리면 '를' · '틀' · '률'처럼 가로획이 촘촘한 글자의 속이 메워져 검은 덩어리가 된다. 화면(designView)과 그림 내보내기(designToCanvas) 둘 다 본다.
-// 다른 글꼴(고운돋움)은 예전처럼 '굵게'가 보이게 남는다.
+// 다른 글꼴(고운돋움)은 예전처럼 '굵게'가 보이게 남고, 여러 굵기가 든 글꼴(프리텐다드, 아스타산스, 함렡)은 진짜 굵은 획이 나온다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {resolve, extname, sep} from 'node:path';
+import {ONBATANG_FONTS} from '../../app/fonts.js';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
@@ -51,13 +52,13 @@ test('heavy one-weight title fonts are not faux-bolded on screen or in picture e
   await page.goto(origin + '/fixture.html');
   await page.waitForFunction(() => window.ready);
 
-  // @font-face: 세 글꼴만 모든 굵기를 한 파일이 맡는다고 알린다
+  // @font-face: 아주 굵은 글꼴과 여러 굵기가 든 글꼴만 모든 굵기를 한 파일이 맡는다고 알린다
   const faces = await page.evaluate(() => window.faces());
   const ranged = faces.filter(f => /font-weight: 100 900/.test(f)).map(f => f.match(/font-family: "?([\w-]+)/)[1]).sort();
-  assert.deepEqual(ranged, ['mc-bagel-fat-one', 'mc-do-hyeon', 'mc-jua']);
+  assert.deepEqual(ranged, ONBATANG_FONTS.filter(f => f.noFakeBold || f.variable).map(f => `mc-${f.id}`).sort());
 
   const shot = async (font, bold) => { await page.evaluate(([f, b]) => window.card(f, b), [font, bold]); return page.locator('#host .fi-text').screenshot(); };
-  for (const font of ['do-hyeon', 'jua', 'bagel-fat-one']) {
+  for (const font of ['do-hyeon', 'jua', 'bagel-fat-one', 'gasoek-one', 'black-han-sans', 'moirai-one', 'gungsuh', 'nanum-pen']) {
     assert.ok((await shot(font, true)).equals(await shot(font, false)), `${font}: '굵게'를 켜도 화면 글자가 그대로`);
     assert.deepEqual(await page.evaluate(([f]) => window.exported(f, true), [font]), await page.evaluate(([f]) => window.exported(f, false), [font]), `${font}: 내보낸 그림도 그대로`);
   }
@@ -65,5 +66,11 @@ test('heavy one-weight title fonts are not faux-bolded on screen or in picture e
   assert.ok(!(await shot('gowun-dodum', true)).equals(await shot('gowun-dodum', false)), '고운돋움은 굵게가 보인다');
   const thin = await page.evaluate(() => window.exported('gowun-dodum', false)), thick = await page.evaluate(() => window.exported('gowun-dodum', true));
   assert.ok(thick.ink > thin.ink, '고운돋움을 굵게 내보내면 잉크가 늘어난다');
+  // 여러 굵기가 든 글꼴은 화면과 내보낸 그림에서 모두 진짜 굵은 획이 나온다
+  for (const font of ONBATANG_FONTS.filter(f => f.variable).map(f => f.id)) {
+    assert.ok(!(await shot(font, true)).equals(await shot(font, false)), `${font}: 화면에서 굵어진다`);
+    const [a, b] = [await page.evaluate(f => window.exported(f, false), font), await page.evaluate(f => window.exported(f, true), font)];
+    assert.ok(b.ink > a.ink * 1.25, `${font}: 내보낸 그림에서도 굵어진다 ${a.ink} ${b.ink}`);
+  }
   assert.deepEqual(errors, []);
 });

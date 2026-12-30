@@ -122,6 +122,10 @@ test('find counts literal matches in unlocked text boxes and optionally notes', 
   assert.equal(findText(slides, {find: 'apple', caseSensitive: true}).total, 0);
   assert.equal(findText(slides, {find: '(사과?)'}).total, 1);
   assert.equal(findText(slides, {find: '.'}).total, 1);
+  // 빈칸은 좁은 빈칸과도 맞고, 줄바꿈과는 맞지 않는다
+  const thin = [{id: 'ppage00004', items: [text('etext00004', '네\u2004방, 네 방, 네\n방')]}];
+  assert.equal(findText(thin, {find: '네 방'}).total, 2);
+  assert.equal(replaceText(thin, {find: '네 방', replace: '다섯 방'}).slides[0].items[0].text, '다섯 방, 다섯 방, 네\n방');
   assert.deepEqual(findText(slides, {find: ''}), {total: 0, slides: []});
 });
 

@@ -3,6 +3,7 @@
 import { el, openModal, closeModal } from './ui.js';
 import { deckColors, deckFonts, restyleDeck } from './deck-style.js';
 import { fitFonts, loadFonts } from './deck-fit.js';
+import { fontBox, fontWindowOpen } from '../src/font-window.js';
 import { growTables } from '../src/table-fit.js';
 import { fitRooms } from '../src/text-fit.js';
 import { cleanItems } from '../src/model.js';
@@ -198,7 +199,7 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
   const fontPick = (label, key, now) => {
     const pick = el('select', { 'aria-label': `${label} 글꼴`, dataset: { styleFont: key }, onChange: () => { state[key] = pick.value; update(); } },
       el('option', { value: '' }, now ? `그대로 (${now})` : '그대로'), ...fonts.map((f) => el('option', { value: f.id }, f.desc ? `${f.name}, ${f.desc}` : f.name)));
-    return { pick, node: el('label', { class: 'cv-style-font' }, el('span', { text: label }), pick) };
+    return { pick, node: el('label', { class: 'cv-style-font' }, el('span', { text: label }), fontBox(pick, fonts)) };
   };
   const title = fontPick('제목', 'titleFont', nameOf(nowFonts.title)), body = fontPick('본문', 'bodyFont', nameOf(nowFonts.body));
 
@@ -281,9 +282,9 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
   } });
   function paintSave() {
     if (document.activeElement !== name) name.value = state.name;
-    const typed = name.value.replace(/\s+/g, ' ').trim(), mine = kits.find((k) => k.id === state.kit);
-    drop.hidden = !mine || mine.name !== typed;           // 이름 칸에 적힌 것과 지울 것이 다르면 보이지 않는다
-    drop.textContent = armed && mine ? `'${mine.name}'을(를) 정말 지울까요?` : '지우기';
+    const typed = name.value.replace(/\s+/g, ' ').trim(), kept = kits.find((k) => k.id === state.kit);
+    drop.hidden = !kept || kept.name !== typed;           // 이름 칸에 적힌 것과 지울 것이 다르면 보이지 않는다
+    drop.textContent = armed && kept ? `'${kept.name}'을(를) 정말 지울까요?` : '지우기';
     keep.textContent = kits.some((k) => k.name === typed) ? '고쳐 저장' : '저장';
   }
   const paintFonts = () => { title.pick.value = state.titleFont; body.pick.value = state.bodyFont; };
@@ -324,6 +325,7 @@ export function openStylePanel({ slides, at, aspect, view, fonts, note = '', onA
     el('footer', { class: 'cv-style-foot' }, el('p', { class: 'cv-down-note', text: '글과 자리는 그대로 두고, 사진과 그림의 색은 바꾸지 않아요.' }), el('button', { class: 'btn btn-ghost', type: 'button', onClick: closeModal }, '닫기'), one, apply));
   // Esc 는 창을 닫고, Tab 은 창 안에서만 돈다
   const keys = (e) => {
+    if (fontWindowOpen()) return;                          // 글꼴 창이 떠 있으면 그 창의 글쇠다
     const panel = box.closest('.modal-panel') || box;
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeModal(); return; }
     if (e.key !== 'Tab') return;

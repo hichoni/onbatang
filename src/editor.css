@@ -961,7 +961,7 @@
 
 /* 표 조각(table.js): 진짜 <table>. 줄 높이의 바탕(--fe-th) · 선 굵기(--fe-tline) · 글자 크기는 placeTable 이 적는다.
    border-collapse 를 나누어(separate) 두어야 배경색과 선이 어느 브라우저에서나 같은 자리에 그려진다(맞닿은 선은 한 칸에만 있다). */
-.fi-table { line-height: 1.35; font-weight: 500; letter-spacing: 0; }
+.fi-table { line-height: 1.35; font-weight: 500; letter-spacing: 0; font-variant-ligatures: none; }      /* 자간이 0 이면 (c), -> 같은 글자가 다른 기호로 합쳐져 보인다 */
 .fi-table > table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font: inherit; color: inherit; line-height: inherit; margin: 0; background: none; }
 .fi-table td, .fi-table th {
   box-sizing: border-box; min-width: 0; margin: 0; padding: calc(var(--fe-ts, 1cqw) * .3) calc(var(--fe-ts, 1cqw) * .5);
@@ -1377,4 +1377,53 @@ td .fe-chart-cell[inputmode] { text-align: right; font-variant-numeric: tabular-
 }
 @media (max-width: 700px) and (max-height: 700px) {
   .fe-picker-side .fe-picker-big { display: none; }
+}
+
+/* ---------- 글꼴 고르는 창(font-window.js) ---------- */
+/* 고르기 칸 위에 투명한 단추를 덮는다: 누르면 창이 뜨고, 글자판은 고르기 칸을 그대로 쓴다. */
+.fe-fontbox { position: relative; display: inline-grid; min-width: 0; vertical-align: middle; }
+.fe-fontbox > select { min-width: 0; }
+.fe-fontbox > .fe-fontopen { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; box-shadow: none; cursor: pointer; }
+.fe-fontbox > .fe-fontopen:hover { background: rgba(29, 36, 51, .05); }
+.fe-fontbox > select:disabled + .fe-fontopen { display: none; }
+.fe-fontwin {
+  position: fixed; inset: auto; box-sizing: border-box; width: 352px; max-width: calc(100vw - 16px); height: min(560px, calc(100dvh - 16px)); max-height: none; margin: 0; padding: 0;
+  border: 1px solid #dde2ef; border-radius: 14px; background: #fff; color: #1d2433; box-shadow: 0 2px 6px rgba(29, 36, 51, .08), 0 16px 40px rgba(29, 36, 51, .2); font-size: 14px; line-height: 1.4; overflow: hidden;
+}
+.fe-fontwin[open] { display: flex; flex-direction: column; }
+.fe-fontwin::backdrop { background: transparent; }
+.fe-fontwin *, .fe-fontwin *::before { box-sizing: border-box; }
+.fe-fonthead { display: flex; gap: 6px; padding: 10px 10px 8px; }
+.fe-fontwin .fe-fontfind { flex: 1; min-width: 0; height: 40px; margin: 0; padding: 0 12px; border: 1px solid #c9cfdd; border-radius: 9px; background: #fff; color: inherit; font: inherit; font-size: 15px; }
+.fe-fontwin .fe-fontclose { display: grid; place-items: center; flex: none; width: 40px; height: 40px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; color: #5a6376; cursor: pointer; }
+.fe-fontclose .fe-ic, .fe-fontclose svg { width: 20px; height: 20px; }
+.fe-fontwin .fe-fontclose:hover { background: #f1f3f8; color: #1d2433; }
+.fe-fontkinds { display: flex; flex: none; gap: 6px; padding: 0 10px 10px; overflow-x: auto; scrollbar-width: none; }
+.fe-fontkinds::-webkit-scrollbar { display: none; }
+.fe-fontwin .fe-fontkind { flex: none; height: 32px; min-height: 0; margin: 0; padding: 0 12px; border: 1px solid #dde2ef; border-radius: 999px; background: #fff; color: #3d4557; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.fe-fontwin .fe-fontkind:hover { background: #f5f6fa; }
+.fe-fontwin .fe-fontkind[aria-pressed=true] { border-color: #1d2433; background: #1d2433; color: #fff; }
+.fe-fontlist:empty { flex: none; padding: 0; border: 0; }      /* 찾은 것이 없다는 안내가 화면 글자판 뒤에 가리지 않게 위로 올라온다 */
+.fe-fontlist { position: relative; flex: 1; min-height: 0; padding: 0 6px 6px; border-top: 1px solid #e9ecf4; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.fe-fontwin .fe-fontrow {
+  position: relative; display: grid; gap: 4px; align-content: center; justify-items: start; width: 100%; min-height: 66px; margin: 4px 0 0; padding: 9px 40px 8px 12px; border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 66px;
+}
+.fe-fontwin .fe-fontrow:hover { background: #f5f6fa; }
+.fe-fontwin .fe-fontrow[aria-selected=true] { background: #eef0ff; }
+.fe-fontwin .fe-fontrow.plain { min-height: 44px; }
+.fe-fontname { display: block; max-width: 100%; height: 28px; font-size: 21px; line-height: 28px; white-space: nowrap; overflow: hidden; }
+.fe-fontrow.plain .fe-fontname { height: auto; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.fe-fontname svg { display: block; height: 28px; max-width: 100%; fill: currentColor; }
+.fe-fontrow small { max-width: 100%; overflow: hidden; color: #5a6376; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.fe-fontrow small b { color: #3d4557; font-weight: 700; }
+.fe-fontrow > .fe-ic { position: absolute; right: 12px; top: 50%; width: 20px; height: 20px; color: #3949c7; transform: translateY(-50%); }
+.fe-fontwin :is(button, input):focus-visible { outline: 2px solid #3949c7; outline-offset: -2px; }
+.fe-fontcount { flex: none; margin: 0; padding: 7px 16px 8px; border-top: 1px solid #e9ecf4; color: #5a6376; font-size: 12.5px; }
+.fe-fontwin.low { inset: auto 0 0; width: 100%; max-width: none; height: min(76dvh, 620px); padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+.fe-fontwin.low::backdrop { background: rgba(29, 36, 51, .32); }
+.fe-fontwin.low .fe-fontfind { font-size: 16px; }          /* 이보다 작으면 아이폰이 화면을 키운다 */
+@media (prefers-reduced-motion: no-preference) {
+  .fe-fontwin.low[open] { animation: fe-font-up .18s ease-out; }
+  @keyframes fe-font-up { from { transform: translateY(24px); opacity: 0; } }
 }

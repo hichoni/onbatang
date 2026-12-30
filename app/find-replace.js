@@ -8,7 +8,8 @@ import { TABLE_LIMITS, setCellText, tableLength, tableTexts } from '../src/table
 // 요소에서 찾을 글이 든 칸: 글상자는 text, 연결선은 선 위의 글(label)
 const fieldOf = (it) => (it?.lock ? null : it?.t === 'text' ? 'text' : it?.t === 'link' && typeof it.label === 'string' ? 'label' : null);
 
-const pattern = (find, caseSensitive) => new RegExp(String(find).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
+// 빈칸은 어떤 빈칸과도 맞는다(줄바꿈은 빼고). 틀의 제목에는 모양을 맞추려 좁은 빈칸을 쓴 곳이 있다.
+const pattern = (find, caseSensitive) => new RegExp(String(find).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[^\\S\\n]'), caseSensitive ? 'g' : 'gi');
 const countIn = (text, re) => (typeof text === 'string' && text ? (text.match(re) || []).length : 0);
 
 /** 찾은 곳: { total, slides: [{ index, count }] } (찾을 글이 비면 0). */

@@ -15,9 +15,8 @@ const namedCatalog=[
  {key:'microsoft-malgun',aliases:['맑은 고딕','맑은고딕','Malgun Gothic'],licenseStatus:'microsoft-usage',licenseLabel:'문서·기기 표시 가능 / 웹폰트 재배포 별도',licenseUrl:'https://learn.microsoft.com/en-us/typography/fonts/font-faq',licenseNote:microsoftNote},
  {key:'microsoft-calibri',aliases:['Calibri'],licenseStatus:'microsoft-usage',licenseLabel:'문서·기기 표시 가능 / 웹폰트 재배포 별도',licenseUrl:'https://learn.microsoft.com/en-us/typography/fonts/font-faq',licenseNote:microsoftNote},
 ];
-const english=['Gowun Batang','Gowun Dodum','Do Hyeon','Jua','Bagel Fat One','Gugi','Dongle','Yeon Sung','Single Day','Poor Story','Gamja Flower','Hi Melody','Nanum Pen Script','Nanum Brush Script','East Sea Dokdo'];
-export const DEFAULT_IMPORT_FONT_REGISTRY=Object.freeze(ONBATANG_FONTS.map((f,i)=>Object.freeze({
- id:f.id,name:f.name,desc:f.desc,family:'mc-'+f.id,aliases:Object.freeze([f.name,english[i]]),fontUrl:f.url,
+export const DEFAULT_IMPORT_FONT_REGISTRY=Object.freeze(ONBATANG_FONTS.map(f=>Object.freeze({
+ id:f.id,name:f.name,desc:f.desc,kind:f.kind,tags:f.tags,looks:f.looks,...(f.noFakeBold||f.variable?{weight:'100 900'}:{}),family:'mc-'+f.id,aliases:Object.freeze([...new Set([f.name,f.exportFamily,...(f.names||[])])]),fontUrl:f.url,
  licenseUrl:new URL('../fonts/'+f.id+'-OFL.txt',import.meta.url).href
 })));
 
@@ -192,7 +191,7 @@ async function loadImportFontAssets(plan={}, {fetchImpl=globalThis.fetch,signal}
   const magic=String.fromCharCode(...bytes.slice(0,4));if(!['wOFF','wOF2'].includes(magic))fail('INVALID_FONT_ASSET','앱 글꼴 파일 형식을 확인해 주세요.');
   const notice=new TextDecoder().decode(noticeBytes);if(!/SIL OPEN FONT LICENSE/i.test(notice)||!/Version 1\.1/i.test(notice))fail('INVALID_FONT_LICENSE','앱 글꼴의 이용 조건을 확인하지 못했어요.');
   const format=magic==='wOF2'?'woff2':'woff',url=`data:font/${format};base64,${base64(bytes)}`;
-  return {font:{id:font.id,name:font.name,desc:font.desc,family:font.family,url},notice:{id:font.id,license:font.license,licenseUrl:font.licenseUrl,text:notice},css:`/* ${notice.replaceAll('*/','* /').replaceAll('<','＜')} */\n@font-face{font-family:"${font.family}";src:url("${url}") format("${format}");font-display:swap;}`};
+  return {font:{id:font.id,name:font.name,desc:font.desc,family:font.family,url,...(font.weight?{weight:font.weight}:{})},notice:{id:font.id,license:font.license,licenseUrl:font.licenseUrl,text:notice},css:`/* ${notice.replaceAll('*/','* /').replaceAll('<','＜')} */\n@font-face{font-family:"${font.family}";src:url("${url}") format("${format}");${font.weight?`font-weight:${font.weight};`:''}font-display:swap;}`};
  }));
  abort(signal);
  return {fonts:loaded.map(v=>v.font),css:loaded.map(v=>v.css).join('\n'),licenseNotices:loaded.map(v=>v.notice),familiesBySource:Object.fromEntries(Object.entries(checked.mappings).filter(([,id])=>id).map(([source,id])=>[source,byId.get(id).family]))};

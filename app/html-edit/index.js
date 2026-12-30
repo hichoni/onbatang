@@ -20,6 +20,7 @@ import { clipTool } from './tool-clip.js';
 import { shapeTool } from './tool-shape.js';
 import { pictureTool } from './tool-picture.js';
 import { fitTool } from './tool-fit.js';
+import { afterFontWindow, fontWindowOpen } from '../../src/font-window.js';
 
 const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100, PRESSES = ['mousedown', 'mouseup', 'change', 'focusout'], CLIPS = ['copy', 'cut', 'paste', 'dragover', 'drop'];
 const words = (v, max) => (typeof v === 'string' ? v.slice(0, max) : ''), count = (v, other = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : other), hue = (v) => (/^#[\da-f]{6}$/i.test(v) ? v : '');
@@ -162,6 +163,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     place.textContent = tools.map((t) => t.page?.()).find(Boolean) ?? (deck ? `${deck.index + 1} / ${deck.total}` : ''); prev.disabled = atEnd(-1); next.disabled = atEnd(1);
     const active = panel.contains(document.activeElement) ? document.activeElement : null, picked = many.map((i) => i.id).join(), same = !anew && panel.dataset.for === picked, top = panel.scrollTop;
     // 누르는 사이에 새로 그리면 누르던 단추가 없어지고, 색을 고르거나 글자를 적거나 밀대를 미는 중에 그리면 색 창이 닫히고 커서가 빠진다. 떼거나 그 칸을 떠난 뒤에 그린다.
+    if (fontWindowOpen()) { owed = true; afterFontWindow(settle); return; }
     owed = (!anew && !!pressing) || (same && !!active?.matches('input:is([type=color],[type=range],[type=text],[type=search]),textarea')); if (owed) return;
     const at = active ? alike(active).indexOf(active) : -1, kept = same && active?.type === 'number' ? active.closest('.cv-hx-group') : null;
     panel.dataset.for = picked; const groups = info ? gather('details', info, many) : overview(), spot = kept ? groups.findIndex((g) => [...g.querySelectorAll('input')].some((n) => nameOf(n) === nameOf(active))) : -1;
@@ -173,11 +175,11 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   }
   const nameOf = (n) => n.getAttribute('aria-label') || n.textContent, alike = (n) => [...panel.querySelectorAll(n.localName)].filter((v) => nameOf(v) === nameOf(n));
   const settle = () => { if (owed && !pressing && !closed) paint(); };
-  /** 오른쪽 칸에서 누르고 있는 것(pressing)을 적어 둔다. 펼친 목록은 떼어도 열려 있으므로 고르거나 떠날 때까지 둔다. */
+  /** 오른쪽 칸에서 누르고 있는 것(pressing)을 적어 둔다. 펼친 목록과 글꼴 창은 떼어도 열려 있으므로 고르거나 떠날 때까지 둔다. */
   function touched({ type, target, button: key }) {
-    if (type === 'mousedown') { anew = false; pressing = !key && panel.contains(target) ? target.closest('select') || target : null; }
+    if (type === 'mousedown') { anew = false; pressing = !key && panel.contains(target) ? target.closest('select') || target.closest('.fe-fontbox')?.querySelector('select') || target : null; }
     setTimeout(() => {
-      if (type === 'mouseup' ? !pressing?.matches('select') : target === pressing && (type === 'change' || (type === 'focusout' && document.activeElement !== target))) pressing = null;
+      if (type === 'mouseup' ? !pressing?.matches('select') : target === pressing && (type === 'change' || (type === 'focusout' && !(target.closest('.fe-fontbox') || target).contains(document.activeElement)))) pressing = null;
       settle();
     });
   }
@@ -252,7 +254,8 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     for (const hear of [hears, saving.hear, ...tools.map((t) => t.hear)]) if (hear && Object.hasOwn(hear, m.type)) hear[m.type](m);
   }
   function keys(e) {
-    if (closed) return; const mod = e.ctrlKey || e.metaKey, key = letter(e), field = e.target.closest?.('input:not([type=color]),textarea,select');
+    if (closed || fontWindowOpen() || (e.target.matches?.('.fe-fontbox > select') && (['Enter', ' ', 'F4'].includes(e.key) || (e.altKey && e.key === 'ArrowDown')))) return;      // 글꼴 창의 글쇠와 글꼴 창을 여는 글쇠
+    const mod = e.ctrlKey || e.metaKey, key = letter(e), field = e.target.closest?.('input:not([type=color]),textarea,select');
     // 글을 적는 칸의 Ctrl+Z 는 그 칸의 글을 되돌린다. 목록, 밀대, 이미 입힌 숫자에서는 고친 것을 되돌린다.
     const writing = field && (field.type === 'number' ? field.value !== field.defaultValue : !field.matches('select,[type=checkbox],[type=range]')); anew = false;
     if (e.key === 'Tab' && panel.contains(e.target)) { pressing = panel; setTimeout(() => { pressing = null; settle(); }); }      // 옮겨 갈 칸이 없어지지 않게, 옮긴 뒤에 그린다
@@ -262,7 +265,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     else if (e.key === 'Escape' && field && !e.isComposing) { e.preventDefault(); field.blur(); }
     e.stopImmediatePropagation();      // 뒤에 있는 온바탕 화면의 글쇠가 함께 눌리지 않게
   }
-  const clipped = (e) => { if (!closed && tools.some((t) => t.clip?.(e))) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  const clipped = (e) => { if (!closed && !fontWindowOpen() && tools.some((t) => t.clip?.(e))) { e.preventDefault(); e.stopImmediatePropagation(); } };
   addEventListener('message', receive); CLIPS.forEach((name) => addEventListener(name, clipped, true)); addEventListener('keydown', keys, true); addEventListener('beforeunload', saving.unload); PRESSES.forEach((name) => addEventListener(name, touched, true));
   const behind = [...document.body.children].filter((n) => n.id !== 'toast' && !n.inert); behind.forEach((n) => { n.inert = true; });      // Tab 으로 뒤에 가려진 화면까지 나가지 않게
   document.body.append(shell); document.body.classList.add('cv-hx-open'); stretch(source.long); watcher.observe(desk); fit(); paint();

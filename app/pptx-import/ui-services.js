@@ -30,7 +30,7 @@ export function createImportUiServices({imports, fonts = ONBATANG_FONTS, fontSer
     const key = JSON.stringify(plan);
     if (!fontLoads.has(key)) fontLoads.set(key, loadImportFontAssets(plan, {signal}).then(async assets => {
       for (const font of assets.fonts) {
-        const face = new FontFace(font.family, `url("${font.url}")`); await face.load(); document.fonts.add(face); ownedFaces.add(face);
+        const face = new FontFace(font.family, `url("${font.url}")`, font.weight ? {weight: font.weight} : {}); await face.load(); document.fonts.add(face); ownedFaces.add(face);
       }
       return assets;
     }).catch(error => { fontLoads.delete(key); throw error; }));
