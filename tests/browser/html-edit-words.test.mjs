@@ -147,3 +147,15 @@ test('아래로 긴 쪽에서 아래로 늘어난 글은 알리지 않는다', o
   const {page, errors} = await start(t), {doc, at} = await openLong(page, base('<h1 style="padding:40px">봄 소식</h1><section style="height:700px;padding:40px"><p id="p">안내</p></section><section style="height:900px"></section>'));
   await retype(page, at, '#p', '아래로 길게 늘어나는 글입니다. '.repeat(40), 0.02); await settle(page); assert.ok(await doc.locator('#p').evaluate(n => n.offsetHeight) > 700); assert.equal(await card(page).isVisible(), false); assert.deepEqual(errors, []);
 });
+
+test('아래로 긴 쪽에서도 높이를 정해 두고 넘친 것을 숨기는 칸에서 잘린 글은 알리고 줄인다', options, async t => {
+  const {page, errors} = await start(t), {doc, at} = await openLong(page, base('<h1 style="padding:40px">봄 소식</h1><div id="fix" style="margin:40px;width:600px;height:150px;overflow:hidden"><p id="f">안내</p></div><section style="height:1500px"></section>'));
+  const over = () => doc.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#f')); return Math.round(r.getBoundingClientRect().bottom - document.querySelector('#fix').getBoundingClientRect().bottom); });
+  await retype(page, at, '#f', '우리 반 모두가 함께 만든 봄 소식을 가정에도 알려 드립니다. 월요일에 만나요', 0.02); await settle(page); assert.ok(await over() > 0); assert.equal(await card(page).isVisible(), true); await less(page).click(); await settle(page); assert.ok(await over() <= 0, `${await over()}`); assert.equal(await card(page).isVisible(), false); assert.deepEqual(errors, []);
+});
+
+test('아주 빨리 친 글도 화면에 바로 나오고, 잘리면 알리고, 다시 칠 때 끝까지 남아 있다', options, async t => {
+  const {page, errors} = await start(t); await pick(page, 'class-numbers'); const {doc, at} = await opened(page), title = '#cover svg text.title:nth-of-type(3)', long = '우리 반 모두가 함께 세어 본 봄부터 겨울까지의 숫자 이야기', area = page.locator('textarea[aria-label="글 내용"]'), text = () => doc.locator(title).evaluate(n => n.textContent); await wait(page, 1200);
+  const r = await at(title); await page.mouse.click(r.x + r.w * 0.12, r.y + r.h / 2); await area.click(); await page.keyboard.press('Control+a'); await page.keyboard.type(long); await wait(page, 100); assert.equal(await text(), long); await settle(page); assert.equal(await card(page).isVisible(), true);
+  await page.keyboard.press('Tab'); await wait(page, 200); assert.equal(await area.inputValue(), long); assert.equal(await text(), long); assert.deepEqual(errors, []);
+});

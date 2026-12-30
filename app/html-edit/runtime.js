@@ -105,6 +105,13 @@ function htmlEditRuntime(player, channel, parts = []) {
     for (const [a, b] of [[0, -far], [0, far], [-far, 0], [far, 0]]) { const n = document.elementsFromPoint(x + a, y + b).find((v) => v !== host)?.closest(THIN); if (n && seen(n)) return n; }
     return null;
   }
+  /** 누른 자리가 이 글의 줄에서 가운데로부터 얼마나 떨어졌는지(0 가운데, 0.5 끝). 글자 위가 아니면 1 */
+  function rim(n, x, y) { for (const t of n.childNodes) if (t.nodeType === 3 && t.data.trim()) { const r = document.createRange(); r.selectNodeContents(t); for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return Math.abs(y - (b.top + b.bottom) / 2) / b.height; } return 1; }
+  /** 큰 글의 위아래 빈 자리를 눌렀는데 그 밑에 다른 글이 있는지. 사파리에서는 큰 제목의 빈 자리가 바로 위의 작은 글을 덮는다. */
+  function airy(list, n, x, y) {
+    const at = rim(n, x, y); if (at < 0.41 || at === 1 || !clear(getComputedStyle(n).backgroundColor)) return false;
+    const low = list.slice(list.indexOf(n) + 1).find((v) => painted(v, x, y) && seen(v)); return !!low && !low.contains(n) && rim(low, x, y) < at;
+  }
   function hit(x, y) {
     open();
     const list = document.elementsFromPoint(x, y).filter((n) => n !== host && n !== document.documentElement && n !== document.body);
@@ -114,7 +121,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     const line = slim(list, x, y); if (line) return line; let cover = null, gap = null, under = null;
     for (const n of list) {
       if (hollow(n)) { gap ||= n; continue; }
-      if (!painted(n, x, y) || !seen(n)) continue;
+      if (!painted(n, x, y) || !seen(n) || airy(list, n, x, y)) continue;
       if (gap && (wide(n) || !solid(n, x, y))) return gap;
       if (!wide(n)) { const bare = floor(n); return block(nearby(list, x, y, n, bare).find((v) => bare || (n.contains(v) && (cell(v) || among(v, x, y)))) || n); }
       if (n === selected) { cover = under = n; break; } if (sheer(n, x, y)) { cover ||= n; continue; }
@@ -651,23 +658,24 @@ function htmlEditRuntime(player, channel, parts = []) {
     host = document.createElement('onba-edit-ui'); host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;display:block!important';
     ui = host.attachShadow({ mode: 'open' });
     ui.innerHTML = `<style>.box,.hover{position:fixed;box-sizing:border-box;pointer-events:none}.box{border:calc(2px*var(--u)) solid #2f7bff}.box.typing{border-style:dashed}.hover{border:calc(1.5px*var(--u)) solid #2f7bff99}
-.box i{position:absolute;width:calc(13px*var(--u));height:calc(13px*var(--u));margin:calc(-7px*var(--u));background:#fff;border:calc(2px*var(--u)) solid #2f7bff;border-radius:50%;box-sizing:border-box;pointer-events:auto;touch-action:none}
-.box i::after{content:"";position:absolute;inset:calc(-9px*var(--u))}
-.box.small [data-h=e]{margin-left:calc(5px*var(--u))}.box.small [data-h=s]{margin-top:calc(5px*var(--u))}.box.small [data-h=ne],.box.small [data-h=se]{margin-left:calc(3px*var(--u))}.box.small [data-h=nw],.box.small [data-h=sw]{margin-left:calc(-17px*var(--u))}.box.small [data-h=nw],.box.small [data-h=ne]{margin-top:calc(-17px*var(--u))}.box.small [data-h=sw],.box.small [data-h=se]{margin-top:calc(3px*var(--u))}.box.small [data-h=rotate]{margin-top:calc(-17px*var(--u))}
+.box i{position:absolute;width:calc(13px*var(--h));height:calc(13px*var(--h));margin:calc(-7px*var(--h));background:#fff;border:calc(2px*var(--h)) solid #2f7bff;border-radius:50%;box-sizing:border-box;pointer-events:auto;touch-action:none}
+.box i::after{content:"";position:absolute;inset:calc(-9px*var(--h))}
+.box.small [data-h=e]{margin-left:calc(5px*var(--h))}.box.small [data-h=s]{margin-top:calc(5px*var(--h))}.box.small [data-h=ne],.box.small [data-h=se]{margin-left:calc(3px*var(--h))}.box.small [data-h=nw],.box.small [data-h=sw]{margin-left:calc(-17px*var(--h))}.box.small [data-h=nw],.box.small [data-h=ne]{margin-top:calc(-17px*var(--h))}.box.small [data-h=sw],.box.small [data-h=se]{margin-top:calc(3px*var(--h))}.box.small [data-h=rotate]{margin-top:calc(-17px*var(--h))}
 /* 잡는 자리는 바깥쪽으로만 넓힌다. 안쪽은 끌어 옮기는 자리다. */
 [data-h=e]::after,[data-h=ne]::after,[data-h=se]::after{left:0!important}[data-h=nw]::after,[data-h=sw]::after{right:0!important}[data-h=s]::after,[data-h=sw]::after,[data-h=se]::after{top:0!important}[data-h=nw]::after,[data-h=ne]::after,[data-h=rotate]::after{bottom:0!important}
 [data-h=nw]{left:0;top:0;cursor:nwse-resize}[data-h=ne]{left:100%;top:0;cursor:nesw-resize}[data-h=sw]{left:0;top:100%;cursor:nesw-resize}[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
-[data-h=e]{left:100%;top:50%;border-radius:calc(4px*var(--u))!important;cursor:ew-resize}[data-h=s]{left:50%;top:100%;border-radius:calc(4px*var(--u))!important;cursor:ns-resize}[data-h=rotate]{left:50%;top:calc(-28px*var(--u));cursor:grab;background:#2f7bff!important}
+[data-h=e]{left:100%;top:50%;border-radius:calc(4px*var(--h))!important;cursor:ew-resize}[data-h=s]{left:50%;top:100%;border-radius:calc(4px*var(--h))!important;cursor:ns-resize}[data-h=rotate]{left:50%;top:calc(-28px*var(--h));cursor:grab;background:#2f7bff!important}
 .typing i,.box.many :is([data-h=e],[data-h=s],[data-h=rotate]){display:none}.box.many{border-style:dashed;border-width:calc(1.5px*var(--u))}
 .marks i{position:fixed;box-sizing:border-box;border:calc(2px*var(--u)) solid #2f7bff}.net{position:fixed;box-sizing:border-box;border:calc(1.5px*var(--u)) solid #2f7bff;background:#2f7bff1f}
 .gx,.gy{position:fixed;background:#ff3d81}.gx{top:0;bottom:0;width:calc(1.5px*var(--u))}.gy{left:0;right:0;height:calc(1.5px*var(--u))}[hidden]{display:none!important}</style>
 <div class="hover" hidden></div><div class="marks"></div><div class="net" hidden></div><div class="box" hidden>${['nw', 'ne', 'sw', 'se', 'e', 's', 'rotate'].map((h) => `<i data-h="${h}"></i>`).join('')}</div><div class="gx" hidden></div><div class="gy" hidden></div>`;
     document.documentElement.append(host); scaleUi();
-    ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId);
+    ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected || second(e)) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId);
       // 손잡이는 보이는 것보다 넓게 잡힌다. 그 넓힌 자리를 끌지 않고 누르기만 했으면 손잡이 밑의 다른 것을 고른다. 그러지 않으면 고른 것 바로 밑의 글이 눌리지 않는다.
       const r = e.target.getBoundingClientRect(), node = !e.shiftKey && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ? hit(e.clientX, e.clientY) : null; if (drag && node && !floor(node) && !node.contains(selected)) drag.pick = node; });
   }
-  const scaleUi = () => host?.style.setProperty('--u', String(1 / k));
+  /** 선(--u)과 손잡이(--h)의 크기. 손가락으로 쓰는 기기에서는 손잡이만 잡기 쉽게 1.5배로 한다. */
+  const thick = () => (keyed.matches ? 1 : 1.5), scaleUi = () => { host?.style.setProperty('--u', String(1 / k)); host?.style.setProperty('--h', String(thick() / k)); };
   const wrap = (node, box, r = node.getBoundingClientRect()) => { Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
   /** 요소가 화면에서 얼마나 돌아가 있는지(도) */
   function turned(node) { const m = [1, 0]; let x = m[0], y = m[1]; for (let n = node; n && n.nodeType === 1; n = n.parentElement) { const s = getComputedStyle(n); if (s.rotate === 'none' && s.transform === 'none') continue; const { x: u, y: v } = own(n); [x, y] = [x * u[0] + y * v[0], x * u[1] + y * v[1]]; } return { angle: Math.atan2(y, x) * 180 / Math.PI, scale: Math.hypot(x, y) }; }
@@ -697,7 +705,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     const key = `${net}|${rects.map((r) => `${r.left}|${r.top}|${r.width}|${r.height}`)}`;
     if (key !== lastBox) {
       lastBox = key; ui.querySelector('.marks').replaceChildren(...(one ? [] : nodes.map((n) => { const mark = document.createElement('i'); outline(n, mark); return mark; })));
-      if (on) { const r = around(rects); if (one) outline(nodes[0], box); else { box.style.transform = ''; wrap(null, box, r); } box.classList.toggle('many', !one); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(nodes[0]); }
+      if (on) { const r = around(rects); if (one) outline(nodes[0], box); else { box.style.transform = ''; wrap(null, box, r); } box.classList.toggle('many', !one); box.classList.toggle('small', Math.min(r.width, r.height) * k < 48 * thick()); for (const h of ['e', 's']) box.querySelector(`[data-h=${h}]`).hidden = isSvg(nodes[0]); }
     }
     for (const p of made) p.draw?.();
   }
@@ -730,29 +738,42 @@ function htmlEditRuntime(player, channel, parts = []) {
   const inside = (e) => typing && typing.node.contains(e.target) && !typing.put.some((n) => n.contains(e.target));
   const stop = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   const ours = (e) => e.composedPath()[0]?.dataset?.h && e.target === host;
+  // 손가락이나 펜으로 누른 자리(touch)와 바로 앞에 누른 때와 자리(tapped)
+  let touch = null, tapped = null, opened = -1000;
+  /** 끌던 것을 처음 자리로 돌려놓는다. */
+  function giveUp() { touch = tapped = null; const d = drag; if (!d) return; drag = null; line(null, null); ui.querySelector('.net').hidden = true; lastBox = null; pace(); if (d.type === 'net') return; nextFrame(() => unstill(d.all.map((v) => v.node))); if (d.live || d.all.some((v) => v.css.display)) post('reset'); }
+  /** 두 손가락으로 벌리거나 오므리는 것인지. 끌던 것을 놓는다. 그러지 않으면 고른 것이 두 손가락 사이를 오간다. */
+  const second = (e) => { if (e.pointerType !== 'touch' || e.isPrimary) return false; stop(e); giveUp(); return true; };
+  /** 두 번 누른 자리의 글을 치거나 그림을 바꾼다. */
+  function twice(e) { const node = hit(e.clientX, e.clientY); select(node); if (!node || (floor(node) && !hasText(node))) post('need-text'); else if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node, [e.clientX, e.clientY]); }
+  /** 손가락을 떼었을 때. 밀지 않고 누르기만 했으면 그것을 고르고, 잇달아 두 번 눌렀으면 글을 친다. 손가락과 펜은 dblclick 이 오지 않는 브라우저가 있어 직접 센다. */
+  function lifted(e) {
+    const was = touch; touch = null; if (!was || Math.hypot(e.clientX - was.x, e.clientY - was.y) > 10 / k) { tapped = null; return; } if (was.pick) select(was.pick);
+    const now = e.timeStamp, again = tapped && was.at - tapped.at < 350 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 30 / k; tapped = again ? null : { at: now, x: e.clientX, y: e.clientY }; if (again) { opened = now; twice(e); }
+  }
   function listen() {
   addEventListener('pointerdown', (e) => {
-    if (!editing || ours(e)) return;
-    if (inside(e)) { e.stopImmediatePropagation(); return; }
+    if (!editing || ours(e)) return; touch = null;
+    if (inside(e)) { e.stopImmediatePropagation(); return; } if (second(e)) return;
     if (made.some((p) => p.press?.(e))) { stop(e); return; }
     stop(e); if (e.button) return; hold(true);
     window.focus(); post('focus');       // 누르기를 막아 두어서 글쇠가 이 화면으로 오지 않는다. 직접 옮긴다.
     const x = e.clientX, y = e.clientY, node = hit(x, y), bare = !node || floor(node), aside = !!node && (hasText(node) || blank(node)) && !painted(node, x, y) && !among(node, x, y); ui.querySelector('.hover').hidden = true;
-    if (typing) finish();
+    if (typing) finish(); if (e.pointerType !== 'mouse') touch = { x, y, at: e.timeStamp, pick: null };
     // Ctrl(Cmd)을 누른 채 누르면 그 자리에 겹친 것 가운데 바로 아래 것을 고른다. 거듭 누르면 차례로 내려가고, 맨 아래 다음은 맨 위다.
     if (e.ctrlKey || e.metaKey) { const list = layers(x, y); select(list[(Math.max(0, list.indexOf(selected)) + 1) % list.length] || node); return; }
     if (e.shiftKey && !bare && !aside) { toggle(node); return; }
     // 이미 고른 것 위에서 끌면 위에 다른 것이 겹쳐 있어도 고른 것이 움직이고, 끌지 않고 누르기만 하면 맨 위의 것 하나를 고른다. 화면을 덮은 것은 그림이나 글일 때만 끌린다.
     const under = document.elementsFromPoint(x, y), on = !e.shiftKey && chosen.find((n) => (floor(n) ? n === node && (hasText(n) || ['img', 'image', 'video', 'canvas'].includes(n.localName)) : under.includes(n) || n.contains(node)));
     if (on) { begin('move', e); if (on !== node || chosen.length > 1) drag.pick = node; return; }
-    // 손가락으로 아래로 내려가는 쪽을 밀 때 요소가 끌려오지 않게, 손가락은 고른 뒤에 끌 때만 옮긴다.
-    const swipe = e.pointerType === 'touch' && document.documentElement.scrollHeight > innerHeight * 1.2;
+    // 아래로 내려가는 쪽은 손가락으로 밀어 내려야 한다. 밀지 않고 떼었을 때만 고르고(lifted), 고른 뒤에 끌 때만 옮긴다.
+    if (e.pointerType === 'touch' && document.documentElement.scrollHeight > innerHeight * 1.2) { touch.pick = node; return; }
     // 글 옆의 빈 곳을 누르면 그 글을 고르지만, 거기서 끌면 바탕에서처럼 네모로 여럿을 고른다.
-    if ((bare || aside) && !swipe) { drag = { type: 'net', x, y, live: false, add: e.shiftKey, base: e.shiftKey ? chosen.filter((n) => !floor(n)) : [], pick: node }; return; }
-    select(node); if (!swipe) begin('move', e);
+    if (bare || aside) { drag = { type: 'net', x, y, live: false, add: e.shiftKey, base: e.shiftKey ? chosen.filter((n) => !floor(n)) : [], pick: node }; return; }
+    select(node); begin('move', e);
   }, true);
   addEventListener('pointermove', (e) => {
-    if (!editing) return;
+    if (!editing) return; if (e.pointerType === 'touch' && !e.isPrimary) { stop(e); return; }
     if (drag) { stop(e); moveDrag(e); return; }
     if (inside(e)) { e.stopImmediatePropagation(); return; }
     if (ours(e)) return;
@@ -760,9 +781,10 @@ function htmlEditRuntime(player, channel, parts = []) {
     const node = e.pointerType === 'touch' ? null : hit(e.clientX, e.clientY), hover = ui.querySelector('.hover');
     hover.hidden = !node || chosen.includes(node); if (!hover.hidden) wrap(node, hover);
   }, true);
-  for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (drag) endDrag(); }, true);
-  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (e.shiftKey || e.ctrlKey || e.metaKey) return; const node = hit(e.clientX, e.clientY); select(node); if (!node || (floor(node) && !hasText(node))) post('need-text'); else if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node, [e.clientX, e.clientY]); }, true);
-  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); if (name === 'click') e.preventDefault(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
+  addEventListener('pointerup', (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (e.pointerType === 'touch' && !e.isPrimary) return; if (drag) endDrag(); lifted(e); }, true);
+  addEventListener('pointercancel', (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); giveUp(); }, true);      // 쪽을 밀어 내리기 시작했거나 기기가 손가락을 가져갔다
+  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !(e.timeStamp - opened < 500)) twice(e); }, true);
+  for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); if (name === 'click') e.preventDefault(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (/^touch(start|move)$/.test(name) && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });      // 끄는 손가락에 브라우저가 밀기나 글 고르기로 답하지 않게
   addEventListener('wheel', (e) => { if (editing) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
     if (e.__oe) return;

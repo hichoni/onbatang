@@ -9,7 +9,7 @@ export function htmlEditFit(kit) {
   // ---------- 재기 ----------
   /** 이 요소를 가리는 네모: 창과, 넘친 것을 숨기는 바깥 칸들. 밀어서 볼 수 있는 쪽은 가리지 않는 것으로 친다. */
   function sight(node) {
-    const out = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, open = { x: false, y: kit.long() }; let afloat = '';
+    const out = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, open = { x: false, y: false }; let afloat = '';
     const trim = (r, x, y) => { if (x && !open.x) { out.left = Math.max(out.left, r.left); out.right = Math.min(out.right, r.right); } if (y && !open.y) { out.top = Math.max(out.top, r.top); out.bottom = Math.min(out.bottom, r.bottom); } };
     for (let p = node; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
       const s = getComputedStyle(p), base = ['transform', 'translate', 'rotate', 'scale', 'filter', 'perspective'].some((k) => s[k] !== 'none') || /paint|layout|strict|content/.test(s.contain);
@@ -17,7 +17,7 @@ export function htmlEditFit(kit) {
       if (/^(inline|contents)$/.test(s.display)) continue; const whole = /paint|strict|content/.test(s.contain);
       trim(p.getBoundingClientRect(), whole || /hidden|clip/.test(s.overflowX), whole || /hidden|clip/.test(s.overflowY)); if (/auto|scroll/.test(s.overflowX)) open.x = true; if (/auto|scroll/.test(s.overflowY)) open.y = true;
     }
-    trim({ left: 0, top: 0, right: innerWidth, bottom: innerHeight }, true, true); return out;
+    trim({ left: 0, top: 0, right: innerWidth, bottom: innerHeight }, true, !kit.long()); return out;      // 길게 내려가는 쪽의 창은 내려서 본다. 높이를 정해 두고 넘친 것을 숨기는 칸에서는 거기서도 잘린다
   }
   /** 화면에서 이 요소가 몇 배로 보이는지 */
   function zoom(node) { const m = kit.isSvg(node) && node.getScreenCTM?.(), v = m ? Math.hypot(m.a, m.b) : node.getBoundingClientRect().width / node.offsetWidth; return v > 0.05 && v < 20 ? v : 1; }

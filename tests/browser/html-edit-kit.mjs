@@ -20,9 +20,9 @@ setStorageName('html-edit');try{for(const k of ['onbatang-tour-seen-v1:home','on
 window.records=listDesigns;await startMinican({storage:'html-edit'});window.ready=true;</script>`;
 
 /**
- * 온바탕 첫 화면까지 연다. path: 열 쪽(기본은 원래 파일로 여는 시험용 쪽), overlay: 바꿔 줄 파일들(경로 → 글), before: 쪽을 열기 전에 할 일
+ * 온바탕 첫 화면까지 연다. path: 열 쪽(기본은 원래 파일로 여는 시험용 쪽), overlay: 바꿔 줄 파일들(경로 → 글), before: 쪽을 열기 전에 할 일, finger: 손가락으로 쓰는 기기를 흉내 낼지, safari: WebKit 으로 열지
  */
-export async function start(t, viewport = {width: 1440, height: 860}, {path: open = '/fixture.html', overlay = new Map(), before} = {}) {
+export async function start(t, viewport = {width: 1440, height: 860}, {path: open = '/fixture.html', overlay = new Map(), before, finger = false, safari = false} = {}) {
   const server = createServer(async (req, res) => {
     try {
       let path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); if (path.endsWith('/')) path += 'index.html';
@@ -35,10 +35,10 @@ export async function start(t, viewport = {width: 1440, height: 860}, {path: ope
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => server.close(done)));
-  const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch(process.env.MINICAN_CHROMIUM ? {executablePath: process.env.MINICAN_CHROMIUM, headless: true} : {channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
+  const {chromium, webkit} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
+  const browser = safari ? await webkit.launch() : await chromium.launch(process.env.MINICAN_CHROMIUM ? {executablePath: process.env.MINICAN_CHROMIUM, headless: true} : {channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
   t.after(() => browser.close());
-  const context = await browser.newContext({viewport}), page = await context.newPage(), errors = [];
+  const context = await browser.newContext({viewport, hasTouch: finger}), page = await context.newPage(), errors = [];
   page.setDefaultTimeout(15000);
   page.on('pageerror', e => errors.push(String(e)));
   await before?.(page);
