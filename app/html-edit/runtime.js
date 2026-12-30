@@ -136,8 +136,8 @@ function htmlEditRuntime(player, channel, parts = []) {
   const blank = (n) => /^(td|th|li|p|h[1-6])$/.test(n.localName) && !n.textContent.trim() && !n.querySelector('img,svg,canvas,video,audio,iframe,input,button,hr');
   /** 어디를 눌러도 그 칸을 고르는 것: 글이 바로 든 표 칸과, 글을 쓸 빈 칸 */
   const cell = (n) => blank(n) || (/^t[dh]$/.test(n.localName) && hasText(n));
-  /** 장의 것을 통째로 담은 칸인지. 지우면 그 장이 비고, 복제하면 다른 장까지 덮는다. 화면을 덮은 그림이나 무늬는 아니다. */
-  const whole = (n) => (long() ? n.getBoundingClientRect().height >= document.documentElement.scrollHeight * 0.8 : floor(n)) && (/^(section|article|main)$/.test(n.localName) ? n.childElementCount > 0 : !!(n.innerText ?? n.textContent).trim());
+  /** 장의 것을 통째로 담은 칸인지. 지우면 그 장이 비고, 복제하면 다른 장까지 덮는다. 화면을 덮은 그림이나 무늬, 넣은 것을 크게 키운 것은 아니다. */
+  const whole = (n) => !n.closest(`[${ATTR}^="n"]`) && (long() ? n.getBoundingClientRect().height >= document.documentElement.scrollHeight * 0.8 : floor(n)) && (/^(section|article|main)$/.test(n.localName) ? n.childElementCount > 0 : !!(n.innerText ?? n.textContent).trim());
   /** 이 요소가 놓인 장의 네모. 하나만 맞출 때와 맞춤선의 기준이다. 아래로 긴 쪽에서는 화면 너비를 채운 구역을 본다. */
   function room(node) {
     for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) if (!isSvg(n) && (long() ? n.getBoundingClientRect().width >= innerWidth * 0.9 : floor(n))) return n.getBoundingClientRect();
@@ -807,7 +807,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     else if (m.type === 'turn') turn(m.to);
     else if (m.type === 'hold') hold(m.on === true);
     else if (m.type === 'fit') fit = m.fit;
-    else if (m.type === 'measure') post('measured', { request: m.request, sizes: sizes() });
+    else if (m.type === 'measure') post('measured', { request: m.request, sizes: sizes(), long: long() });
     else if (m.type === 'font') face(m);
     for (const p of made) p.hear?.[m.type]?.(m);
   }

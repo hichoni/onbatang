@@ -197,10 +197,13 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
   async function probe() {
     // 틀의 크기를 바꾼 바로 뒤에는 누른 것이 틀 안으로 가지 않는다. 새 크기로 그려질 때까지 잠깐 기다린다.
     const drawn = () => new Promise((r) => setTimeout(r, 200)); if (long) { await drawn(); return; } probing = true;
-    const look = async (w, h) => { Object.assign(frame.style, { width: `${w}px`, height: `${h}px` }); await new Promise((r) => setTimeout(r, 300)); return new Promise((resolve) => { const request = crypto.randomUUID(), timer = setTimeout(() => { waiting.delete(request); resolve([]); }, 2000); waiting.set(request, (list) => { clearTimeout(timer); resolve(Array.isArray(list) ? list.map((v) => count(v)) : []); }); tell('measure', { request }); }); };
+    const ask = () => new Promise((resolve) => { const request = crypto.randomUUID(), timer = setTimeout(() => { waiting.delete(request); resolve({}); }, 2000); waiting.set(request, (m) => { clearTimeout(timer); resolve(m); }); tell('measure', { request }); });
+    const look = async (w, h) => { Object.assign(frame.style, { width: `${w}px`, height: `${h}px` }); await new Promise((r) => setTimeout(r, 300)); const { sizes } = await ask(); return Array.isArray(sizes) ? sizes.map((v) => count(v)) : []; };
     const full = await look(WIDTH, 1080), shrunk = (list) => { if (list.length !== full.length || !list.length) return false; const r = list.map((v, i) => v / (full[i] || 1)).sort((a, b) => a - b)[list.length >> 1]; return Math.abs(r - 0.8) < 0.03; };
     const w = shrunk(await look(WIDTH * 0.8, 1080)), h = shrunk(await look(WIDTH, 1080 * 0.8));
-    fitting = w && h ? 'wh' : w ? 'w' : h ? 'h' : ''; probing = false; if (closed) return; fit(); tell('fit', { fit: fitting }); await drawn();
+    fitting = w && h ? 'wh' : w ? 'w' : h ? 'h' : ''; probing = false; if (closed) return; fit(); await drawn();
+    // 그림과 글꼴이 와서 길어진 것은 재는 동안에는 믿을 수 없어 흘려보냈다(palette). 원래 크기로 돌아온 지금 다시 묻는다.
+    if ((await ask()).long === true) { fitting = ''; stretch(true); await drawn(); } tell('fit', { fit: fitting });
   }
   async function start(m) {
     clearTimeout(waking); stretch(m.long === true); deck = cleanDeck(m.deck); colors = cleanPalette(m.palette); tell('view', { k: scale });
@@ -234,7 +237,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     },
     add: (m) => add([m.edit], [m.also]),
     adds: (m) => { if (Array.isArray(m.edits) && m.edits.length <= ADD_MAX) add(m.edits, Array.isArray(m.also) ? m.also.slice(0, ADD_MAX) : []); },
-    measured: (m) => { waiting.get(m.request)?.(m.sizes); waiting.delete(m.request); },
+    measured: (m) => { waiting.get(m.request)?.(m); waiting.delete(m.request); },
     'need-text': () => { const area = info?.svg && panel.querySelector('textarea'); if (area) { area.focus(); area.select(); } else toast('여기에는 고칠 글이 없어요. 글을 새로 쓰려면 위에서 글 넣기를 눌러 주세요.', 4000); },
     save: () => { if (asked()) void saving.keep(); },
     key: (m) => { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') { if (asked()) void saving.keep(); } else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); },

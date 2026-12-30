@@ -15,6 +15,11 @@ export function htmlEditClip(kit) {
   const SKIP = /^(-webkit-(?!text-|line-clamp|box-orient)|transform-origin|perspective-origin|inline-size|block-size|(min|max)-(inline|block)|(margin|padding|border|inset)-(inline|block)|animation|transition|cursor|pointer-events|user-select)/, PLACED = /^(position|top|left|right|bottom|margin-.+|z-index|float)$/;
   const values = (n) => { const s = getComputedStyle(n), out = {}; for (const name of s) if (!SKIP.test(name) && !kit.lends(s.getPropertyValue(name))) out[name] = s.getPropertyValue(name); return out; };
   const parts = (n) => [n, ...n.querySelectorAll(kit.OWN)].slice(0, DEEP);
+  /** 너비와 높이를 안쪽 여백과 테두리까지 친 값으로 바꾼다. 긴 쪽은 너비를 화면에 맞춰 줄이는데(player.js 의 within), 여백을 따로 치면 그만큼 넘친다. */
+  function boxed(look) {
+    if (!look || look['box-sizing'] === 'border-box') return look; const full = (name, ...sides) => (/px$/.test(look[name]) ? { [name]: `${kit.round(sides.reduce((sum, side) => sum + parseFloat(look[`padding-${side}`]) + parseFloat(look[`border-${side}-width`]), parseFloat(look[name])))}px` } : {});
+    return { ...look, 'box-sizing': 'border-box', ...full('width', 'left', 'right'), ...full('height', 'top', 'bottom') };
+  }
   const wordsOf = (n) => (n.innerText ?? n.textContent).trim();
   /** 벡터 조각은 벡터 안에서만 보인다. 그 조각만 든 벡터 그림을 새로 만들어, 어느 장에나 붙일 수 있게 한다. */
   function vector(node) {
@@ -87,7 +92,7 @@ export function htmlEditClip(kit) {
     const taken = (by) => held.spots.some((v) => { const n = v.scene === now && player.nodeOf(v.id); if (!n?.isConnected || !kit.seen(n)) return false; const r = n.getBoundingClientRect(); return r.width + r.height > 0 && Math.abs(r.left - first.left - by) < 3 && Math.abs(r.top - first.top - down - by) < 3; });
     let by = 0; while (taken(by)) by += step;
     const at = slot(held.list.map(({ rect: r }) => new DOMRect(r.left, r.top + down, r.width, r.height)), held.spots.map((v) => v.id)); held.spots.push({ id: name(0), scene: now });
-    lay(held.list.map(({ edit, rect, ...more }, i) => ({ ...more, rect, spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), add: { ...edit.add, attrs: Object.fromEntries(Object.entries(edit.add.attrs).map(([key, value]) => [key, named(value, i)])) }, html: named(edit.html, i), css: { ...edit.css, ...flows(more.text && more.looks[0]) } } })), at, (all, put) => {
+    lay(held.list.map(({ edit, rect, looks: [look, ...inner], ...more }, i) => ({ ...more, rect, looks: [kit.long() ? boxed(look) : look, ...inner], spot: () => [rect.left + by, rect.top + down + by], edit: { ...edit, id: name(i), add: { ...edit.add, attrs: Object.fromEntries(Object.entries(edit.add.attrs).map(([key, value]) => [key, named(value, i)])) }, html: named(edit.html, i), css: { ...edit.css, ...flows(more.text && look) } } })), at, (all, put) => {
       for (const { made, rect, looks, edit: { css } } of all) if (!looks[0]) { const { to } = kit.basis(made); css.width = `${kit.round(Math.abs(to(rect.width, 0)[0]))}px`; css.height = `${kit.round(Math.abs(to(0, rect.height)[1]))}px`; }
       dress(all, put);
     });

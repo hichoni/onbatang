@@ -46,7 +46,6 @@ export async function start(t, viewport = {width: 1440, height: 860}, {path: ope
   await page.locator('[data-html-edit-input]').waitFor({state: 'attached'}); if (open === '/fixture.html') await page.waitForFunction(() => window.ready);
   return {page, context, errors};
 }
-/** 고치는 화면이 열리기를 기다려 그 안을 다루는 것들을 돌려준다. */
 /** 틀 안을 누른다. 브라우저가 틀에 줄 눌림을 바깥 화면의 iframe 에 주어 버릴 때가 있다(틀이 막 붙었거나 바깥 화면이 다시 그려질 때). 그러면 다시 누른다. */
 export async function sure(page, click) {
   for (let i = 0; i < 3; i++) {
@@ -54,6 +53,7 @@ export async function sure(page, click) {
     await click(); await page.waitForTimeout(60); if (!await page.evaluate(() => window.missed)) return;
   }
 }
+/** 고치는 화면이 열리기를 기다려 그 안을 다루는 것들을 돌려준다. */
 export async function opened(page) {
   await page.locator('.cv-hx').waitFor();
   await page.locator('.cv-hx-wait').waitFor({state: 'hidden'});
@@ -62,12 +62,10 @@ export async function opened(page) {
   const press = async selector => { const r = await at(selector); await sure(page, () => page.mouse.click(r.x + r.w / 2, r.y + r.h / 2)); };
   return {doc, at, press};
 }
-/** 길게 내려가는 쪽을 연다. 다 그려지기 전에 높이를 재어 장 발표로 열릴 때가 있다(index.js 의 probe). 그러면 다시 연다. */
+/** 길게 내려가는 쪽을 연다. */
 export async function openLong(page, source) {
-  for (let i = 0; ; i++) {
-    await page.locator('[data-html-edit-input]').setInputFiles({name: '긴 쪽.html', mimeType: 'text/html', buffer: Buffer.from(source)}); const made = await opened(page); await page.waitForTimeout(150);
-    if (i > 4 || await page.locator('.cv-hx-frame').evaluate(n => n.style.width) === '1280px') return made; await leave(page);
-  }
+  await page.locator('[data-html-edit-input]').setInputFiles({name: '긴 쪽.html', mimeType: 'text/html', buffer: Buffer.from(source)}); const made = await opened(page); await page.waitForTimeout(150);
+  const wide = await page.locator('.cv-hx-frame').evaluate(n => n.style.width); if (wide !== '1280px') throw Error(`긴 쪽이 장이 있는 발표로 열렸다: ${wide}`); return made;
 }
 export async function setup(t, source = deck, viewport, more) {
   const {page, context, errors} = await start(t, viewport, more);

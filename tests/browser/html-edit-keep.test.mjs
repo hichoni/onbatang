@@ -1,6 +1,7 @@
 // HTML 고치기의 원본 지키기와 저장(브라우저): 고쳐도 원본의 코드, 모습, 글자 모음이 그대로인지, 저장한 것과 저장하지 못한 것을 바르게 알리는지 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {alone, base, deck, engines, leave, nothing, opened, openLong, options, png, retype, save, setup, start, stored, sure, visit, words} from './html-edit-kit.mjs';
 
@@ -135,6 +136,12 @@ test('길게 내려가는 쪽을 고쳐 짧아져도, 저장본을 다시 열면
   assert.deepEqual(await mode(), ['1280px', true]); await press('#x'); await page.keyboard.press('Delete'); await page.waitForTimeout(150); await nothing(page); const html = await save(page); await reopen(page, html); assert.deepEqual(await mode(), ['1280px', true]);
   // 장이 있는 발표는 그대로다
   await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '장.html', mimeType: 'text/html', buffer: Buffer.from(await built(page, deck, ({id}) => [{id: id('#box'), css: {width: '300px'}}], false))}); await opened(page); assert.deepEqual(await mode(), ['1920px', false]); assert.deepEqual(errors, []);
+});
+
+test('그림이 늦게 와서 길어지는 쪽도 길게 내려가는 쪽으로 열리고, 한 장에 드는 것은 장으로 열린다', options, async t => {
+  const {page, errors} = await start(t), mode = () => page.locator('.cv-hx-frame').evaluate(n => n.style.width), slow = createServer((_, res) => setTimeout(() => { res.setHeader('Content-Type', 'image/svg+xml'); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="2400"/>'); }, 700)); await new Promise(done => slow.listen(0, '127.0.0.1', done)); t.after(() => slow.close());
+  for (const [body, want] of [[`<h1>안내</h1><img src="http://127.0.0.1:${slow.address().port}/a.svg">`, '1280px'], ['<h1>안내</h1><div style="height:2600px"></div>', '1280px'], ['<main style="height:1080px"><h1>한 장</h1></main>', '1920px']]) { await page.locator('[data-html-edit-input]').setInputFiles({name: '쪽.html', mimeType: 'text/html', buffer: Buffer.from(base(body))}); await opened(page); await page.waitForTimeout(600); assert.equal(await mode(), want, body); await leave(page); }
+  assert.deepEqual(errors, []);
 });
 
 test('저장한 형편을 바르게 알린다: 내려받기는 저장이 아니고, 치던 글을 못 받으면 멈추며, 친 글은 다시 실행으로 돌아온다', options, async t => {

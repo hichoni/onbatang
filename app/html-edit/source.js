@@ -170,7 +170,9 @@ export function openSource(input) {
       if (!written(nodeAt(doc, e.id), e)) { /* 스크립트가 채우는 글 */ } else if (e.html !== undefined) node.innerHTML = safeHtml(e.html, doc, kept, flow(node), vector(node)); else if (e.text !== undefined && node.querySelectorAll('tspan').length < 2) node.textContent = e.text;
     }
     // 바꾼 그림은 글을 모두 적은 뒤에 넣는다. 그림이 고친 글 안에 들어 있을 수 있다.
-    for (const e of list) { const node = e.src !== undefined && !e.add && !e.path && nodeAt(out, e.id); if (node) { node.setAttribute(node.localName === 'image' ? 'href' : 'src', e.src); node.removeAttribute('srcset'); } }
+    // 본문에만 적는 큰 칸의 그림은 목록에만 둔다. 여기에도 적으면 다시 열었을 때 바꾸기 전의 그림이 남지 않아 되돌릴 수 없다.
+    const big = new Set(list.filter((e) => e.add && e.html?.length > LONG).map((e) => e.id));
+    for (const e of list) { const node = e.src !== undefined && !e.add && !e.path && !big.has(e.id.split('-')[0]) && nodeAt(out, e.id); if (node) { node.setAttribute(node.localName === 'image' ? 'href' : 'src', e.src); node.removeAttribute('srcset'); } }
     return out;
   }
   const keptOf = (list) => { const kept = new Set(list.map((e) => e.id)); for (const e of list) for (const p of [e.path, e.add?.path]) if (p?.from) kept.add(p.from); return kept; };

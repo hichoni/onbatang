@@ -269,7 +269,8 @@ export function installEdits(first) {
         // 문서를 아직 읽는 중이면 뒤에 올 형제들보다 앞에 놓인다. 다 읽은 뒤에 넣는다.
         if (!node && parsing) continue;
         // 빼 두었던 것은 새로 만들어 넣는다. 문서에서 한 번 빠진 영상은 저절로 돌지 않는다.
-        node ||= aside.get(edit.id)?.cloneNode(true) || made(edit, home); aside.delete(edit.id); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
+        const fresh = !node && !aside.has(edit.id); node ||= aside.get(edit.id)?.cloneNode(true) || made(edit, home); aside.delete(edit.id); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
+        if (fresh) content(node, edit);      // 속을 먼저 채워야, 그 안에서 바꾼 그림(번호에 하이픈이 있는 것)이 이번에 제자리를 찾는다
         if (!parsing) check(node); mine.set(edit, true); continue;
       }
       if (edit.path) { const node = locate(edit, now); if (node && !held(node)) { bind(node, edit); mine.set(edit, signature(node) === edit.sig); } continue; }
