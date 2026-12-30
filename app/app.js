@@ -3,10 +3,6 @@
 // 들여 쓰는 곳은 startMinican({ fonts, titleFont, storage, onView, brand, sync })로 시작한다(index.html 이 그 예다).
 // 화면의 짜임: 첫 화면(소개·새로 만들기 + 템플릿 + 내 그림), 편집 화면(상단 문서·도구, 그 아래 고른 조각의 속성 줄, 가운데 캔버스, 맨 아래 장 목록).
 //             편집 화면은 창을 채우고, 좁은 화면에서는 장 목록·속성·삽입 칸을 필요할 때 연다(app.css).
-// HTML 고치기는 처음부터 함께 묶는다: 따로 부르면 함께 쓰는 모듈까지 잘게 갈라져 처음 받는 파일이 늘어난다(tests/browser/bundle-app)
-import {openHtmlSource, loadHtmlSample, askDraft} from './html-edit/samples.js';
-import {openDraft, followDraft} from './html-edit/drafts.js';
-import {openHtmlEdit} from './html-edit/index.js';
 import { el, toast, hideToast, openModal, closeModal } from './ui.js';
 import { onbatangLogo,gaiOwl } from './brand.js';
 import { onbatangLoading,deferredOnbatangLoading } from './loading.js';
@@ -1558,6 +1554,9 @@ function syncHtmlWorkspace(O) {
     }).catch(console.warn);
   }
 }
+/** HTML 고치기는 여는 단추를 눌렀을 때 받는다. 첫 화면에서 받는 양이 늘지 않게 한다. */
+const htmlEditKit = () => import('./html-edit/open.js').catch(error => { console.warn(error); throw Error('HTML 고치기를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'); });
+const HTML_KEPT_HERE = '이 기기에는 저장했어요. 계정에는 아직 올리지 못했으니 인터넷 연결을 확인해 주세요.';
 /** HTML 고치기(시험판, html-edit): 이 자료의 HTML 을 따로 여는 모드에서 고친다. 저장하면 이 자료의 HTML 이 바뀌고 실행 취소로 돌아온다. */
 async function openHtmlFreeEditor(O) {
   if (O.closed || O.leaving || O.recoveryRequired || O.inlineImport || O.htmlEditing || videoBusy(O)) return;
@@ -1566,6 +1565,8 @@ async function openHtmlFreeEditor(O) {
   O.htmlEditing = true; O.htmlWorkspace.pause();
   const done = () => { O.htmlEditing = false; syncHtmlWorkspace(O); };
   try {
+    const { openHtmlEdit } = await htmlEditKit();
+    if (O.closed || O.leaving || S.open !== O) { done(); return; }
     openHtmlEdit({ html: source, filename: design.web.filename, onClose: done, save: async html => {
       const current = O.editor.getDesign();
       if (O.closed || O.leaving || O.recoveryRequired || current.id !== design.id || current.web?.html !== source) throw Error('자료가 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
@@ -1573,11 +1574,11 @@ async function openHtmlFreeEditor(O) {
       // 이 기기에(계정이 있으면 계정에도) 다 적힐 때까지 기다린다. 자료에 넣기만 하고 저장했다고 하지 않는다.
       try { await persistEditorAction(O); return true; } catch (error) {
         console.warn(error);
-        if (error?.message === 'EDITOR_SYNC_FAILED') return '이 기기에는 저장했어요. 계정에는 아직 올리지 못했으니 인터넷 연결을 확인해 주세요.';
+        if (error?.message === 'EDITOR_SYNC_FAILED') return HTML_KEPT_HERE;
         throw Error(error?.message === 'EDITOR_BUSY' ? '자료가 닫혀서 저장하지 못했어요. HTML로 내려받은 뒤 다시 열어 주세요.' : '이 기기에 저장하지 못했어요. 자리가 모자랄 수 있으니 HTML로 내려받아 두세요.');
       }
     } });
-  } catch (error) { console.warn(error); done(); toast('HTML 고치기를 열지 못했어요. 다시 시도해 주세요.'); }
+  } catch (error) { console.warn(error); done(); toast(/[\uac00-\ud7a3]/.test(error?.message) ? error.message : 'HTML 고치기를 열지 못했어요. 다시 시도해 주세요.', 5000); }
 }
 function openHtmlTextEditor(O) {
   if (O.closed || O.leaving || O.recoveryRequired || O.inlineImport || videoBusy(O)) return;
@@ -5467,8 +5468,8 @@ function htmlEditButton(loading) {
     importingHtml = true; button.disabled = true;
     const namespace = storageName();
     try {
-      const [{readHtmlFile}, file] = await Promise.all([import('./html-import.js'), read()]);
-      let record = resume ? {...newRecord('16:9'), name: file.filename.replace(/\.html?$/i, '') || 'HTML 자료', slides: [{items: [], web: file}]} : await readHtmlFile(file), stored = false;
+      const [{readHtmlFile}, {askDraft, openDraft, followDraft, openHtmlEdit}, file] = await Promise.all([import('./html-import.js'), htmlEditKit(), read()]);
+      let record = resume ? {...newRecord('16:9'), name: file.filename.replace(/\.html?$/i, '') || 'HTML 자료', slides: [{items: [], web: file}]} : await readHtmlFile(file);
       const {html: source, filename} = record.slides[0].web, draft = await openDraft(source, filename);
       let last = await draft.read();
       const answer = last && !resume ? await askDraft(last) : 'go';
@@ -5478,10 +5479,11 @@ function htmlEditButton(loading) {
       const room = openHtmlEdit({html: source, filename, tries, draft: last?.edits, onClose: () => { importingHtml = false; unfollow(); render(); }, save: async html => {
         if (namespace !== storageName()) throw Error('보관함이 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
         const next = structuredClone(record); next.slides[0].web = {html, filename: record.slides[0].web.filename}; next.updatedAt = Date.now();
-        record = await putDesign(next); stored = true; upsert(record);
-        if (accountFor(record)) pusher.queue(record);
+        record = await putDesign(next); upsert(record);
         S.list = await listCards();
-        return stored;
+        // 계정이 있으면 계정에도 올라간 것을 보고 저장했다고 한다.
+        if (!accountFor(record)) return true;
+        pusher.queue(record); return await pusher.flush(record.id) === false ? HTML_KEPT_HERE : true;
       }});
       unfollow = followDraft(draft, room);
     } catch (error) { console.warn(error); importingHtml = false; toast(error?.message || 'HTML을 열지 못했어요.', 5000); }
@@ -5492,6 +5494,9 @@ function htmlEditButton(loading) {
     if (file) void start(async () => file);
   }});
   const button = el('button', {class: 'btn cv-html-edit-btn', type: 'button', disabled: loading, dataset: {htmlEditOpen: ''}, title: 'HTML로 만든 발표를 열어 글, 그림, 색, 위치를 화면에서 마음대로 고치고 다시 HTML로 저장해요', onClick: async () => {
+    const kit = await htmlEditKit().catch(error => toast(error.message, 5000));
+    if (!kit || S.open || moving || importingHtml) return;
+    const {openHtmlSource, loadHtmlSample} = kit;
     try {
       openHtmlSource({onFile: () => input.click(), onSample: sample => { toast('예시 발표를 여는 중이에요…'); void start(() => loadHtmlSample(sample.id).finally(hideToast), {tries: sample.tries}); },
         onDraft: row => void start(async () => ({html: await row.html(), filename: row.name}), {resume: true})});

@@ -109,7 +109,7 @@ export function deckTool(app) {
     if (!linked() || !editing()) return [];
     const { at, note, list: all } = slides, total = all.length, mine = () => { const v = find('all-notes')?.notes; return v?.total === total ? v.list : {}; };
     const write = (text) => { const next = { ...mine() }, merge = { merge: `notes:${at}` }; if (text === note) delete next[at]; else next[at] = text; if (Object.keys(next).length) patch('all-notes', null, {}, { notes: { total, list: next } }, merge); else commit(without('all-notes'), merge); };
-    return [group('발표자 노트', el('p', { class: 'muted', text: titleOf(all[at]) }), el('textarea', { rows: 4, maxlength: 4000, value: mine()[at] ?? note, 'aria-label': `발표자 노트: ${titleOf(all[at])}`, placeholder: '이 장에서 할 말을 적어 두세요. 온바탕으로 발표할 때 발표자 화면에 보여요.', onInput: (e) => write(e.target.value) }))];
+    return [group('발표자 노트', el('p', { class: 'muted', text: titleOf(all[at]) }), el('textarea', { rows: 4, maxlength: 4000, value: mine()[at] ?? note, 'aria-label': `발표자 노트: ${titleOf(all[at])}`, placeholder: '이 장에서 할 말을 적어 두세요. 온바탕으로 발표할 때 발표자 화면에 보여요. 파일이나 링크를 받은 사람도 볼 수 있어요.', onInput: (e) => write(e.target.value) }))];
   }
 
   /** 숨긴 장은 파일에서 빠지지 않는다. 한 번 알리되, 저장이 어떻게 되었는지 먼저 읽을 수 있게 조금 뒤에 띄운다. */

@@ -197,7 +197,12 @@ window.pushed=[];window.records=listDesigns;await startMinican({storage:'html-ke
   page.once('dialog', d => d.dismiss()); await button(page, '나가기').click(); await page.waitForTimeout(100); assert.equal(await page.locator('.cv-hx').count(), 1, '저장하지 못했으면 묻는다'); await refuse(page, '');
   await button(page, '저장').click(); await page.locator('.cv-hx-state', {hasText: '저장했어요'}).waitFor(); assert.match((await stored(page))[0], /셋<\/h1>/); await leave(page);
   // 창을 바로 새로 열어도 남아 있다
-  await page.reload(); await page.waitForFunction(() => window.ready); assert.match((await stored(page))[0], /셋<\/h1>/); assert.ok(doc); assert.deepEqual(errors, []);
+  await page.reload(); await page.waitForFunction(() => window.ready); assert.match((await stored(page))[0], /셋<\/h1>/); assert.ok(doc);
+  // 첫 화면에서 바로 연 것도 계정에 올라간 것을 보고 알린다. 새 자료로 담기고, 이어서 저장하면 그 자료가 바뀐다
+  await page.evaluate(() => { window.offline = true; }); await page.locator('[data-html-edit-input]').setInputFiles({name: '첫 화면.html', mimeType: 'text/html', buffer: Buffer.from(deck)}); ({at} = await opened(page));
+  await retype(page, at, '#title', '넷'); assert.equal(await keep(), '저장했어요'); await toast.filter({hasText: '이 기기에는 저장했어요. 계정에는 아직 올리지 못했으니'}).waitFor(); assert.deepEqual(await page.evaluate(() => window.pushed), []);
+  await page.evaluate(() => { window.offline = false; }); await retype(page, at, '#title', '다섯'); assert.equal(await keep(), '저장했어요'); await toast.filter({hasText: '고친 HTML을 저장했어요.'}).waitFor(); assert.match(await page.evaluate(() => window.pushed.at(-1)), /다섯<\/h1>/, '알린 때에는 이미 올라가 있다'); assert.equal((await stored(page)).length, 2);
+  assert.deepEqual(errors, []);
 });
 
 test('온바탕의 ‘글 수정’으로 바꾼 글과 모양이 발표에도, 다시 연 고치기 화면에도 남는다', {...options, timeout: 180000}, async t => {
