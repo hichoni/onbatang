@@ -40,6 +40,11 @@ test('resumed edits ignore JSON key order but reject changed content, order and 
 test('roles are read from the layout: title, kicker, number, bar, arrow, photo and its frame, closing line', () => {
   const [one, two] = deck();
   assert.deepEqual(rolesOf(one), ['kicker', 'title', 'bar', 'number', 'arrow', 'frame', 'photo', 'closing', 'body']);
+  // 훨씬 큰 글이 있는 장에서 작은 이름표는 제목으로 보지 않는다. 큰 번호 옆에 하나뿐인 제목은 그대로 제목이다
+  const said = (text, y, size) => ({ t: 'text', text, x: 60, y, w: 40, size });
+  assert.ok(!rolesOf({ items: [said('10월', 40, 16), ...['공개 수업', '체험학습', '발표회', '상담 주간'].map((t, i) => said(t, 12 + i * 20, 3.9))] }).includes('title'));
+  assert.ok(!rolesOf({ items: [said('1', 30, 30), said('1개', 28, 3.6), said('바닥에 깝니다.', 80, 3.4)] }).includes('title'));
+  assert.equal(rolesOf({ items: [said('1', 30, 30), said('무엇을 볼까요', 28, 5), said('바닥에 깝니다.', 80, 3.4)] })[1], 'title');
   assert.equal(titleOf(one), '검색, 검색, 검색');
   assert.equal(isDark(two), true);
   assert.equal(isDark(one), false);

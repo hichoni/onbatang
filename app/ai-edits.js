@@ -61,8 +61,10 @@ export function rolesOf(slide) {
   const biggest = (list) => list.reduce((best, v) => (!best || v.it.size > best.it.size + 0.05 ? v : best), null);
   const high = biggest(upper), big = biggest(plain.filter((v) => (said(v.it).match(/\p{L}/gu) || []).length > 1));
   const lead = high && big?.it.size >= high.it.size * 1.8 ? big : high || biggest(plain);
+  // 훨씬 큰 글이 따로 있는 장의 작은 이름표는 제목이 아니다: '10분' 같은 숫자, 같은 크기로 넷 넘게 놓인 이름들
+  const label = (v) => !v.it.room && texts.some((o) => o.it.size >= v.it.size * 3) && (NUMBERISH.test(said(v.it)) || texts.filter((o) => o.it.font === v.it.font && Math.abs(o.it.size - v.it.size) < 0.05).length > 3);
   // 제목: 위쪽의 가장 큰 글. 아래에 거의 두 배 큰 글이 있으면 그것이 제목이다(큰 제목을 아래에 놓은 표지). 작은 글뿐인 장에서는 그 장에서 가장 큰 글일 때만 제목으로 본다
-  const title = lead && (lead.it.size >= 3.4 || texts.every((v) => v.it.size <= lead.it.size)) ? lead.i : -1;
+  const title = lead && !label(lead) && (lead.it.size >= 3.4 || texts.every((v) => v.it.size <= lead.it.size)) ? lead.i : -1;
   const head = title >= 0 ? items[title] : null;
   const photos = items.filter((it) => it.t === 'image' && it.alt !== LOGO_ALT);
   return items.map((it, i) => {

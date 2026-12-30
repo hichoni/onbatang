@@ -124,7 +124,7 @@ function clay(a) {
   const s = sheet(a), { H } = s, wide = s.mode === 'wide', one = !wide && H < 112, size = s.pick(3, 3.5, 4.6);
   room(s);
   const w = s.pick(H > 60 ? 52 : 47, one ? 65 : H < 130 ? 64 : 70, 78), h = w / plateRatio('gallery-hog'), x = s.pick(51, 98 - w, 99 - w), y = wide ? H - h + (H > 60 ? 3 : 2) : H - h + s.pick(0, one ? 9 : 5, 6);
-  s.text(one ? '연필을 꽂으니까\n고슴도치가 됐어요' : '연필을\n꽂으니까\n고슴도치가\n됐어요', L - 0.6, s.pick(H > 60 ? 6 : 3, one ? 4 : 4.6, 11), 95, s.pick(H > 60 ? 11 : 9.4, one ? 11.8 : H < 130 ? 12.6 : 14.4, 18.4), wall(LABEL, { lh: 1.13 }));
+  s.text(one ? '연필을 꽂으니까\n고슴도치가 됐어요' : '연필을\n꽂으니까\n고슴도치가\n됐어요', L - 0.6, s.pick(H > 60 ? 6 : 3, one ? 4 : 4.6, 11), wide ? (H > 60 ? 57 : 50) : 95, s.pick(H > 60 ? 11 : 9.4, one ? 11.8 : H < 130 ? 12.6 : 14.4, 18.4), wall(LABEL, { lh: 1.13 }));
   s.cutout('gallery-hog', x, y, w, { alt: ALT.hog });
   const tx = x + w * 0.10, ty = y + h * 0.625, e = s.text('고슴도치 연필꽂이', tx, ty, w * 0.75, size * 1.1, { bold: true, color: INK, lh: 1.4 });
   s.text('5학년 1반 서지안\n도자기 흙, 유약', tx, e, w * 0.75, size, { color: INK, lh: 1.42 });

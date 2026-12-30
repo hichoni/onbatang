@@ -148,9 +148,9 @@ vec3 sky(vec3 rd){ return mix(srgb(150.,128.,96.),srgb(232.,228.,220.),smoothste
 ${lit([{ at: [-2.6, 5.4, 4.4], aim: [0, .3, 0], wide: .86, col: [2.2, 2.0, 1.75], size: .3 }, { at: [3.6, 5.4, 1.4], aim: [0, .3, 0], wide: .86, col: [1.0, .9, .8], size: .3 }])}`;
 
 export default {
-  'gallery-whale': { w: 1600, h: 1300, cam: [-.55, -1.5, 15], at: [-.55, .95, 0], fov: 24.6, cut: true, spp: 128, bounces: 5, exposure: .92, sat: 1.05, quality: .8, far: 40, glsl: COVER, post: cast({}) },
-  'gallery-near': { w: 1200, h: 1200, cam: [2.4, -.5, 7.4], at: [1.30, -.02, .55], fov: 19, spp: 200, bounces: 5, exposure: .84, sat: 1.05, quality: .76, far: 40, glsl: COVER },
-  'gallery-hog': { w: 1200, h: 1400, cam: [.16, 1.5, 9.5], at: [.16, .16, 0], fov: 23.6, cut: true, spp: 260, bounces: 5, exposure: .92, sat: .96, quality: .8, far: 30, glsl: HOG, post: cast({ off: [.05, -.05], r: .04, dark: .34, col: [.01, .05, .05] }) },
+  'gallery-whale': { w: 1360, h: 1105, cam: [-.55, -1.5, 15], at: [-.55, .95, 0], fov: 24.6, cut: true, spp: 128, bounces: 5, exposure: .92, sat: 1.05, quality: .62, far: 40, glsl: COVER, post: cast({}) },
+  'gallery-near': { w: 1200, h: 1200, cam: [2.4, -.5, 7.4], at: [1.30, -.02, .55], fov: 19, spp: 200, bounces: 5, exposure: .84, sat: 1.05, quality: .62, far: 40, glsl: COVER },
+  'gallery-hog': { w: 1200, h: 1400, cam: [.16, 1.5, 9.5], at: [.16, .16, 0], fov: 23.6, cut: true, spp: 260, bounces: 5, exposure: .92, sat: .96, quality: .62, far: 30, glsl: HOG, post: cast({ off: [.05, -.05], r: .04, dark: .34, col: [.01, .05, .05] }) },
   'gallery-elephant': { w: 1300, h: 900, cam: [-.2, 1.9, 11], at: [-.42, .90, 0], fov: 14.8, cut: true, spp: 260, bounces: 5, exposure: .80, sat: 1.05, quality: .8, far: 30, glsl: ELE, post: ground([[.62, .165, .27, .030, .45], [.475, .175, .085, .026, .55], [.765, .155, .085, .026, .55], [.20, .195, .16, .012, .30]]) },
   'gallery-cloth': { w: 1000, h: 1300, cam: [0, .2, 13], at: [0, .16, 0], fov: 17.4, cut: true, spp: 240, bounces: 4, exposure: .86, sat: .94, quality: .78, far: 30, glsl: CLOTH, post: cast({ off: [.02, -.022], r: .02, dark: .34, col: [.20, .07, .05] }) },
   'gallery-bench': { w: 760, h: 300, cam: [0, 2.0, 9], at: [0, .24, 0], fov: 4.7, cut: true, spp: 240, bounces: 4, exposure: .92, quality: .82, far: 30, glsl: BENCH, post: ground([[.5, .2, .42, .10, .55]]) },

@@ -38,7 +38,7 @@ function pile(s, m, cx, ground, w, what) {
   const id = m === 5 ? 'manual-pile-now' : 'manual-pile', whole = m === 5 ? 3.55 : 2.96, h = PILE_TOP + PILE_STEP * (m - 1);
   s.photo(id, cx - w / 2, ground - h * w, w, h * w, { at: [0.5, h / 2 / whole], deco: 'cut', alt: `${what}를 넣은 상자를 ${m}층으로 쌓은 기둥` });
 }
-function record(a) {
+function lastYear(a) {
   const s = sheet(a), H = s.H, wide = s.mode === 'wide', head = wide ? 15 : 0, each = (90 - head) / 6, w = wide ? (H < 60 ? 9.7 : 11) : 13;
   const size = wide ? 3.1 : 3.4, high = size * 1.95 * 3, tableY = H - (H < 60 ? 3 : 6) - high;
   const words = '지난해 스펀지\n상자가 버틴\n높이입니다.', hero = wide ? (H < 60 ? 17 : 22) : H < 112 ? 26 : 30, t = wide ? (H < 60 ? 3.6 : 4) : H < 112 ? 5 : H < 160 ? 7 : 8;
@@ -151,6 +151,6 @@ function drop(a) {
 }
 
 export const MANUAL = deck('manual', '말 없는 설명서', '주제 테마', '그림과 숫자로 순서를 보여 주는 만들기 수업', '만들기 과학 실과 발명 순서 방법 조립 설명서 달걀 낙하산 실험 활동지', [
-  ['cover', '표지', PAPER, cover], ['record', '지난해 기록', PAPER, record], ['parts', '준비물', PAPER, parts], ['first', '첫째 순서', PAPER, first],
+  ['cover', '표지', PAPER, cover], ['record', '지난해 기록', PAPER, lastYear], ['parts', '준비물', PAPER, parts], ['first', '첫째 순서', PAPER, first],
   ['second', '둘째 순서', PAPER, second], ['third', '셋째 순서', PAPER, third], ['draw', '순서 그리기', PAPER, draw], ['drop', '떨어뜨리는 날', NOW, drop],
 ]);
