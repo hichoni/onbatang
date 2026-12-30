@@ -343,6 +343,30 @@ test('글 옆의 빈 곳을 누르면 그 글이 골라지고, 장의 바탕은 
   assert.equal(await page.getByRole('button', {name: '실행 취소'}).isDisabled(), true); assert.deepEqual(errors, []);
 });
 
+test('봄 숲 산책 5장: 줄이 붙어 있어도 누른 자리에서 가장 가까운 글이 골라진다', options, async t => {
+  const {page, errors} = await start(t); await pick(page, 'spring-walk'); const {doc} = await opened(page), b = await page.locator('.cv-hx-frame').boundingBox(), k = b.width / 1920;
+  for (let i = 0; i < 4; i++) { await page.getByRole('button', {name: '다음 장'}).click(); await page.waitForTimeout(150); } await page.waitForTimeout(1200);
+  const rows = await doc.evaluate(() => Object.fromEntries([...document.querySelectorAll('#bag dt,#bag dd')].map(n => { const r = document.createRange(); r.selectNodeContents(n); const v = r.getBoundingClientRect(); return [n.textContent, {left: v.left, right: v.right, top: v.top, bottom: v.bottom}]; })));
+  const water = rows['500mL면 넉넉해요'], bottle = rows['물 한 통'], click = async (x, y) => { await page.mouse.click(b.x + x * k, b.y + y * k); await page.waitForTimeout(80); return said(page); }, middle = r => (r.top + r.bottom) / 2;
+  // 아래 줄의 오른쪽 끝 바로 옆: 위 줄의 칸이 겹쳐 있어도 아래 줄이 가깝다
+  const got = {}; for (const [name, x, y] of [['옆', water.right + 12, middle(water)], ['옆의 위쪽 끝', water.right + 12, water.top - 3], ['옆의 조금 위', water.right + 6, water.top - 9], ['왼쪽', water.left - 8, middle(water)], ['바로 아래', water.right - 60, water.bottom + 8]]) got[name] = await click(x, y);
+  assert.deepEqual(got, {'옆': '500mL면 넉넉해요', '옆의 위쪽 끝': '500mL면 넉넉해요', '옆의 조금 위': '500mL면 넉넉해요', '왼쪽': '500mL면 넉넉해요', '바로 아래': '500mL면 넉넉해요'});
+  assert.equal(await click(bottle.right + 12, middle(bottle)), '물 한 통'); assert.equal(await click(bottle.right + 300, middle(bottle)), '물 한 통', '줄에서 멀리 떨어진 곳은 그 줄의 글이다');
+  await page.mouse.dblclick(b.x + (water.right + 12) * k, b.y + (water.top - 3) * k); await page.waitForTimeout(80); await page.keyboard.type('물통은 가볍게'); await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+  assert.deepEqual(await doc.evaluate(() => [...document.querySelectorAll('#bag dt,#bag dd')].slice(2, 4).map(n => n.innerText)), ['물 한 통', '물통은 가볍게']); assert.deepEqual(errors, []);
+});
+
+test('장의 빈 곳을 두 번 누르면 바탕이 그림이어도, 아무것도 없어도 무엇을 하면 되는지 알려 준다', options, async t => {
+  const {page, errors} = await start(t); await pick(page, 'spring-walk'); await opened(page); await page.waitForTimeout(600); let chose = 0; page.on('filechooser', () => { chose++; });
+  const twice = async () => { await hush(page); const b = await page.locator('.cv-hx-frame').boundingBox(); await page.mouse.dblclick(b.x + b.width * 0.2, b.y + b.height * 0.9); await page.waitForTimeout(250); return heard(page); };
+  assert.match(await twice(), /글 넣기.*그림 바꾸기/, '바탕 그림'); assert.equal(chose, 0, '그림을 고르는 창이 갑자기 열리지 않는다');
+  await leave(page); await page.locator('[data-html-edit-input]').setInputFiles({name: '빈 바탕.html', mimeType: 'text/html', buffer: Buffer.from(base('<h1 style="padding:80px">제목 하나</h1><script>window.onbatangPresentation={getState:()=>({index:0,total:1}),go(){}}</script>'))}); await opened(page);
+  assert.match(await twice(), /글 넣기/, '아무것도 없는 바탕'); assert.equal(await page.locator('.cv-hx-picked').count(), 0);
+  // 바탕이 아닌 그림은 전처럼 두 번 눌러 바꾼다
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', {name: '그림 넣기'}).click()]); await chooser.setFiles({name: '우리 반.png', mimeType: 'image/png', buffer: await png(page, '#3aa0a8')}); await page.waitForTimeout(300); chose = 0;
+  const b = await page.locator('.cv-hx-frame').boundingBox(); await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(250); assert.equal(chose, 1); assert.deepEqual(errors, []);
+});
+
 test('표와 목록의 빈 칸에 글을 쓰고, 카드의 빈 곳을 두 번 누르면 그 줄의 글을 치며, 쓸 수 없는 곳은 알려 준다', options, async t => {
   const {page, doc, at, press, context, errors} = await setup(t, mixed), typing = () => page.locator('.cv-hx.typing').count();
   await press('#blank'); assert.equal(await named(page), '표 칸'); assert.equal(await page.getByRole('button', {name: '글 쓰기'}).count(), 1); await page.keyboard.press('Enter'); await page.waitForTimeout(80); assert.equal(await typing(), 1); await page.keyboard.type('수학'); await page.keyboard.press('Escape'); await page.waitForTimeout(80); assert.equal(await words(doc, '#blank'), '수학');

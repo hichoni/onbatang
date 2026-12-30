@@ -1,7 +1,7 @@
 // HTML 고치기의 예시 발표: 파일 하나로 끝나고, 가볍고, 온바탕 글꼴을 받을 자리와 발표 연결을 갖추었는지 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readdir, readFile} from 'node:fs/promises';
 
 const dir = new URL('../app/html-edit/samples/', import.meta.url);
 const list = await readFile(new URL('../app/html-edit/samples.js', import.meta.url), 'utf8');
@@ -26,4 +26,9 @@ test('예시는 바깥 주소를 부르지 않고, 글꼴 자리와 발표 연�
     assert.match(bare, /prefers-reduced-motion/); assert.doesNotMatch(bare + list, / · |—|가 아니라|이 아니라/, id);
     for (const image of html.matchAll(/<img\b[^>]*>/g)) assert.match(image[0].replace(/src="[^"]*"/, ''), /alt="[^"]+"/);
   }
+});
+// 좁은 화면(900px 아래)에서는 고치는 칸이 장의 오른쪽에 있지 않고 아래로 내려간다(app.css 의 .cv-hx).
+test('화면에 나오는 안내가 고치는 칸을 오른쪽이라고 부르지 않는다', async () => {
+  const dir = new URL('../app/html-edit/', import.meta.url), files = (await readdir(dir)).filter(v => v.endsWith('.js')).map(v => new URL(v, dir));
+  for (const file of files) { const shown = (await readFile(file, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/ .*/g, ''); assert.ok(!/(오른쪽|아래|옆)의? (고치는 )?칸/.test(shown), file.pathname.split('/').at(-1)); }
 });

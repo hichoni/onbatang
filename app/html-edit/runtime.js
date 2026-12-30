@@ -11,6 +11,7 @@ import { htmlEditWords } from './in-words.js';
 import { htmlEditClip } from './in-clip.js';
 import { htmlEditShape } from './in-shape.js';
 import { htmlEditPicture } from './in-picture.js';
+import { htmlEditFit } from './in-fit.js';
 
 function htmlEditRuntime(player, channel, parts = []) {
   const ATTR = 'data-oe', AWAY = 'data-oe-away', OFF = 'data-oe-off', HOLD = 'data-oe-hold', READY = 'data-oe-ready', SHAPE = 'data-onba-shape', send = parent.postMessage.bind(parent), post = (type, data = {}) => send({ channel, type, ...data }, '*');
@@ -110,17 +111,29 @@ function htmlEditRuntime(player, channel, parts = []) {
     // 글 옆의 빈 곳(제목 줄의 오른쪽 등)을 눌러도 그 글을 고른다.
     // 화면을 통째로 덮은 비치는 무늬나 막은 지나쳐 그 밑의 것을 고른다. 밑에 아무것도 없을 때만 그 막을 고른다.
     // 작은 벡터 그림의 빈틈을 누르면 뒤의 칸보다 그 그림을 고른다. 빈틈으로 보이는 글이나 그림은 그것을 고른다.
-    const line = slim(list, x, y); if (line) return line; let cover = null, gap = null, beside = null;
+    const line = slim(list, x, y); if (line) return line; let cover = null, gap = null, under = null;
     for (const n of list) {
       if (hollow(n)) { gap ||= n; continue; }
-      if (!painted(n, x, y)) { if (!beside && !wide(n) && (cell(n) || level(n, y)) && seen(n)) beside = n; continue; } if (!seen(n)) continue;
+      if (!painted(n, x, y) || !seen(n)) continue;
       if (gap && (wide(n) || !solid(n, x, y))) return gap;
-      if (!wide(n)) return block(beside && (floor(n) || (n.contains(beside) && (cell(beside) || among(beside, x, y)))) ? beside : n);
-      if (n === selected) { cover = n; break; } if (sheer(n, x, y)) { cover ||= n; continue; }
-      if (!cover || ['img', 'image', 'video'].includes(n.localName)) cover = n; break;
+      if (!wide(n)) { const bare = floor(n); return block(nearby(list, x, y, n, bare).find((v) => bare || (n.contains(v) && (cell(v) || among(v, x, y)))) || n); }
+      if (n === selected) { cover = under = n; break; } if (sheer(n, x, y)) { cover ||= n; continue; }
+      if (!cover || ['img', 'image', 'video'].includes(n.localName)) cover = n; under = n; break;
     }
-    const found = gap || beside || cover || list.find((n) => hasText(n) && seen(n));
+    const found = gap || nearby(list, x, y, under, true)[0] || cover || list.find((n) => hasText(n) && seen(n));
     return found ? block(found) : null;
+  }
+  /**
+   * 누른 자리 옆의 글들. 그 자리에 놓인 것(list) 가운데 바탕(under)보다 위에 있고 같은 줄인 글이고, 가까운 것이 먼저다. 줄이 붙은 글은 두 줄의 칸이 겹칠 때가 많다.
+   * edge 면 글의 가장자리를 조금 빗나가게 눌러 글의 칸 밖으로 나온 것도 본다.
+   */
+  function nearby(list, x, y, under, edge) {
+    const far = 8 / k, all = new Map(); for (const n of under ? list.slice(0, list.indexOf(under)) : list) if (!painted(n, x, y) && !wide(n) && (cell(n) || level(n, y)) && seen(n)) all.set(n, cell(n) ? 0 : off(n, x, y));
+    if (edge) for (const [a, b] of [[0, -far], [0, far], [-far, 0], [far, 0]]) for (const n of document.elementsFromPoint(x + a, y + b)) {
+      if (n === under) break; if (n === host || wide(n) || !seen(n)) continue;
+      if (!all.has(n) && !isSvg(n) && hasText(n) && !painted(n, x, y) && off(n, x, y) <= far) all.set(n, off(n, x, y)); if (painted(n, x + a, y + b)) break;
+    }
+    return [...all].sort((a, b) => a[1] - b[1]).map(([n]) => n);
   }
   const wide = (n) => { const r = n.getBoundingClientRect(); return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9; };
   /** 장의 바탕인지. 여기를 끌면 바탕이 움직이지 않고 네모로 여러 개를 고른다. 화면보다 좁은 무대(4:3)와 아래로 긴 쪽의 구역도 바탕이다. */
@@ -130,6 +143,8 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   /** 글이 적힌 자리를 모두 감싼 네모 */
   const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+  /** 글이 적힌 네모에서 (x, y)까지의 거리. 안이면 0 이다. */
+  const off = (n, x, y) => { const r = lines(n); return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)); };
   /** 글과 같은 줄인지(level), 글이 적힌 네모 안인지(among). 줄과 줄 사이도 그 글로 본다. */
   const level = (n, y) => { if (!hasText(n)) return false; const r = lines(n); return y >= r.top - 4 && y <= r.bottom + 4; }, among = (n, x, y) => { const r = lines(n); return level(n, y) && x >= r.left - 4 && x <= r.right + 4; };
   /** 아직 글이 없는 표 칸, 목록 줄, 문단. 여기에도 글을 쓸 수 있다. */
@@ -402,8 +417,8 @@ function htmlEditRuntime(player, channel, parts = []) {
   const roomy = (n) => (n.hasAttribute(SHAPE) ? n.localName !== 'svg' && !n.matches(THIN) : blank(n));
   /** 칸 안의 빈 곳(y)과 같은 줄에 있는 글. 여럿이면 가장 가까운 것이다. */
   function inRow(node, x, y) {
-    const far = (n) => { const r = lines(n); return Math.max(r.left - x, x - r.right, 0); }, all = [...node.querySelectorAll('*')].filter((n) => !isSvg(n) && level(n, y) && seen(n));
-    return all.length ? block(all.sort((a, b) => far(a) - far(b))[0]) : null;
+    const all = [...node.querySelectorAll('*')].filter((n) => !isSvg(n) && level(n, y) && seen(n));
+    return all.length ? block(all.sort((a, b) => off(a, x, y) - off(b, x, y))[0]) : null;
   }
   /** 벡터 그림 안으로 들어가 그 자리의 조각을 고른다. 딱 맞는 조각이 없으면 가장 가까운 것(같으면 작은 것)을 고른다. */
   function enter(svg, [x, y] = middle(svg)) {
@@ -501,10 +516,12 @@ function htmlEditRuntime(player, channel, parts = []) {
   const INK = '#1d2433', LIGHT = '#ffffff';
   /** 모양의 값에 적힌 색들의 가운데 색. 반 넘게 비치는 색은 뺀다. 남는 색이 없으면 null */
   const mix = (...values) => { const all = values.flatMap((v) => v.match(/[a-z]+\([^()]*\)/g) || []).filter((v) => CSS.supports('color', v)).map(rgba).filter((v) => v[3] > 127); return all.length ? [0, 1, 2].map((i) => all.reduce((sum, v) => sum + v[i], 0) / all.length) : null; };
-  /** 그 자리에서 node 뒤로 보이는 바탕의 색. 사진 무늬처럼 알 수 없으면 null */
-  function backOf(node, x, y) {
+  /** 빛의 양으로 바꾼 빨강, 초록, 파랑과 그 밝기, 두 밝기가 갈리는 정도(1에서 21) */
+  const linear = (rgb) => rgb.slice(0, 3).map((v) => (v / 255 <= 0.04 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)), light = (rgb) => linear(rgb).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0), contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  /** 그 자리에서 node 뒤로 보이는 바탕의 색. 사진 무늬처럼 알 수 없으면 null. skip: 바탕으로 치지 않을 것 */
+  function backOf(node, x, y, skip = () => false) {
     for (const n of document.elementsFromPoint(x, y)) {
-      if (n === host || node.contains(n) || ['text', 'tspan'].includes(n.localName) || !painted(n, x, y) || !seen(n)) continue; const s = getComputedStyle(n), lent = isSvg(n) && /url\(["']?#([^"')]+)/.exec(s.fill);
+      if (n === host || node.contains(n) || skip(n) || ['text', 'tspan'].includes(n.localName) || !painted(n, x, y) || !seen(n)) continue; const s = getComputedStyle(n), lent = isSvg(n) && /url\(["']?#([^"')]+)/.exec(s.fill);
       if (['img', 'canvas', 'video'].includes(n.localName)) { const v = dotOf(n, x, y); if (v && !(v[3] > 127)) continue; return v; }
       if (n.localName === 'image' || (!isSvg(n) && s.backgroundImage.includes('url('))) return null;
       const color = isSvg(n) ? mix(...(lent ? [...document.getElementById(lent[1])?.querySelectorAll('stop') || []].map((v) => getComputedStyle(v).stopColor) : [s.fill])) : mix(s.backgroundImage) || mix(s.backgroundColor); if (color) return color;
@@ -513,10 +530,22 @@ function htmlEditRuntime(player, channel, parts = []) {
   }
   /** 새로 넣은 글(node)을 (x, y)를 가운데로 놓을 때의 색. 뒤의 바탕이 어두우면 흰색이다. 바탕의 색을 알 수 없으면 이 장에서 가장 큰 글이 밝은지 본다(밝은 글을 쓴 장은 바탕이 어둡다). */
   function inkOver(node, x, y) {
-    const light = (rgb) => rgb.slice(0, 3).map((v) => (v / 255 <= 0.04 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
     const across = node.getBoundingClientRect().width, backs = [-0.4, 0, 0.4].map((part) => backOf(node, Math.max(0, Math.min(innerWidth - 1, x + across * part)), y)).filter(Boolean).map(light), sizeOf = (n) => parseFloat(getComputedStyle(n).fontSize);
-    const least = (ink) => Math.min(...backs.map((v) => (Math.max(v, ink) + 0.05) / (Math.min(v, ink) + 0.05))); if (backs.length) return least(1) > least(light(rgba(INK))) ? LIGHT : INK;
+    const least = (ink) => Math.min(...backs.map((v) => contrast(v, ink))); if (backs.length) return least(1) > least(light(rgba(INK))) ? LIGHT : INK;
     const title = pieces().filter((n) => n !== node && hasText(n)).sort((a, b) => sizeOf(b) - sizeOf(a))[0]; return title && light(rgba(getComputedStyle(title)[isSvg(title) ? 'fill' : 'color'])) > 0.4 ? LIGHT : INK;
+  }
+  /**
+   * 새로 넣은 도형(node)을 (x, y)를 가운데로 놓을 때의 색. 가운데와 네 쪽을 보아 반 넘게 바탕과 구별되지 않을 때만 color 를 바꾼다. 발표의 색(전체 색)을 먼저 보고, 잘 보이는 것이 없으면 온바탕 도형의 색(spare)을 본다. 잘 보이는 것이 여럿이면 선명한 색을 쓴다.
+   * 먼저 넣은 도형은 새 도형을 다 담을 만큼 클 때만 바탕으로 본다. 넣은 것은 모두 가운데에 놓여, 곧 옮길 것끼리 겹쳐 있을 때가 많다.
+   */
+  function tintOver(node, x, y, color, spare) {
+    const { width: w, height: h } = node.getBoundingClientRect(), small = (n) => { const v = n.closest(`[${SHAPE}]`), r = v?.getBoundingClientRect(); return !!v && !(r.left <= x - w / 2 && r.right >= x + w / 2 && r.top <= y - h / 2 && r.bottom >= y + h / 2); };
+    const backs = [[0, 0], [-0.3, 0], [0.3, 0], [0, -0.3], [0, 0.3]].map(([a, b]) => backOf(node, Math.max(0, Math.min(innerWidth - 1, x + w * a)), Math.max(0, Math.min(innerHeight - 1, y + h * b)), small)).filter(Boolean), mine = rgba(color);
+    // 밝기가 비슷해도 노랑과 흰색처럼 빛깔이 다르면 잘 보인다.
+    const lost = backs.filter((v) => contrast(light(v), light(mine)) < 2 && Math.hypot(...linear(v).map((c, i) => c - linear(mine)[i])) < 0.35); if (lost.length * 2 <= backs.length) return color;
+    const least = (c) => Math.min(...backs.map((v) => contrast(light(v), light(rgba(c))))), vivid = (c) => { const v = rgba(c).slice(0, 3); return Math.max(...v) - Math.min(...v); };
+    const own = palette().map((v) => v.color), clear = (list) => list.filter((c) => least(c) >= 3).sort((a, b) => vivid(b) - vivid(a))[0];
+    return clear(own) || clear(spare) || [...own, ...spare].sort((a, b) => least(b) - least(a))[0] || color;
   }
   /** 안의 앞뒤 차례가 이미 바깥과 섞이지 않는 칸인지. 흔한 것만 본다. 놓쳐도 isolation 을 한 번 더 적을 뿐 모습은 같다. */
   const sealed = (n) => { const s = getComputedStyle(n); return s.isolation === 'isolate' || (s.zIndex !== 'auto' && s.position !== 'static') || s.transform !== 'none' || Number(s.opacity) < 1; };
@@ -524,8 +553,8 @@ function htmlEditRuntime(player, channel, parts = []) {
   const floats = (s) => /fixed|sticky/.test(s.position) && Number(s.zIndex) > 0;
   /** 넣은 것의 앞뒤 차례. 긴 쪽에서 앞뒤 차례를 가두지 못한 칸에 넣을 때는 떠 있는 것보다 아래에 둔다. */
   const rise = (at) => (!long() || (at !== document.body && sealed(at)) ? '50' : String(Math.min(50, ...[...document.body.querySelectorAll('*')].map((n) => getComputedStyle(n)).filter(floats).map((s) => Number(s.zIndex) - 1))));
-  /** size: 놓일 칸의 짧은 쪽을 100 으로 본 크기들({ width: 32 }). 어떤 크기의 무대에서도 비슷하게 보이도록 여기서 px 로 바꾼다. */
-  async function insert({ id, tag, attrs, html, src, css, size = {} }) {
+  /** spare: 도형이 바탕에 묻힐 때 대신 쓸 색들. size: 놓일 칸의 짧은 쪽을 100 으로 본 크기들({ width: 32 }). 어떤 크기의 무대에서도 비슷하게 보이도록 여기서 px 로 바꾼다. */
+  async function insert({ id, tag, attrs, html, src, css, size = {}, spare = [] }) {
     if (tag === 'img') { const shot = new Image(); shot.src = src; try { await shot.decode(); } catch { /* 크기를 모르면 정한 너비로 넣는다 */ } const tall = shot.naturalHeight / (shot.naturalWidth || 1); if (tall && parseFloat(css.width) * tall > innerHeight * 0.8) css = { ...css, width: `${round(innerHeight * 0.8 / tall)}px` }; if (tall) css = { ...css, 'aspect-ratio': String(round(1 / tall * 1000) / 1000) }; }
     if (typing) finish();
     // 길게 내려가는 쪽은 좁은 화면으로도 본다. 가로 자리를 px 로 적지 않고 가운데에 두어 너비 안에 들게 한다(옮긴 뒤는 player.js 의 within).
@@ -541,6 +570,10 @@ function htmlEditRuntime(player, channel, parts = []) {
     for (let i = 1; taken.some(([a, b]) => Math.hypot(a - x, b - y) < step / 2); i++) { x = innerWidth / 2 + (i % rows - 2 * Math.floor(i / rows)) * step; y = innerHeight / 2 + i % rows * step; }
     const p = basis(node).to(x - r.width / 2 - r.left, y - r.height / 2 - r.top);
     if (tag === 'div' && !css.color) edit.css.color = inkOver(node, x, y);
+    if (spare.length) {
+      const by = tag === 'div' ? 'background-color' : 'color', tint = tintOver(node, x, y, css[by], spare);
+      if (tint !== css[by]) { edit.css[by] = tint; if (by !== 'color' && css.color) { const v = light(rgba(tint)); edit.css.color = contrast(v, 1) > contrast(v, light(rgba(INK))) ? LIGHT : INK; } }      // 안의 글은 새 색 위에서 읽히는 색으로
+    }
     if (!page) edit.css.left = `${round(p[0])}px`; else if (Math.abs(p[0]) >= 1) edit.css.translate = `${round(p[0])}px 0px`; edit.css.top = `${round(p[1])}px`;
     post('add', { edit: JSON.parse(JSON.stringify(edit)), also });
   }
@@ -630,7 +663,9 @@ function htmlEditRuntime(player, channel, parts = []) {
 .gx,.gy{position:fixed;background:#ff3d81}.gx{top:0;bottom:0;width:calc(1.5px*var(--u))}.gy{left:0;right:0;height:calc(1.5px*var(--u))}[hidden]{display:none!important}</style>
 <div class="hover" hidden></div><div class="marks"></div><div class="net" hidden></div><div class="box" hidden>${['nw', 'ne', 'sw', 'se', 'e', 's', 'rotate'].map((h) => `<i data-h="${h}"></i>`).join('')}</div><div class="gx" hidden></div><div class="gy" hidden></div>`;
     document.documentElement.append(host); scaleUi();
-    ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId); });
+    ui.addEventListener('pointerdown', (e) => { const h = e.target.dataset?.h; if (!h || !selected) return; e.preventDefault(); e.stopImmediatePropagation(); begin(h, e); host.setPointerCapture?.(e.pointerId);
+      // 손잡이는 보이는 것보다 넓게 잡힌다. 그 넓힌 자리를 끌지 않고 누르기만 했으면 손잡이 밑의 다른 것을 고른다. 그러지 않으면 고른 것 바로 밑의 글이 눌리지 않는다.
+      const r = e.target.getBoundingClientRect(), node = !e.shiftKey && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ? hit(e.clientX, e.clientY) : null; if (drag && node && !floor(node) && !node.contains(selected)) drag.pick = node; });
   }
   const scaleUi = () => host?.style.setProperty('--u', String(1 / k));
   const wrap = (node, box, r = node.getBoundingClientRect()) => { Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); };
@@ -726,7 +761,7 @@ function htmlEditRuntime(player, channel, parts = []) {
     hover.hidden = !node || chosen.includes(node); if (!hover.hidden) wrap(node, hover);
   }, true);
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, (e) => { if (!editing) return; if (!inside(e)) e.stopImmediatePropagation(); if (drag) endDrag(); }, true);
-  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (e.shiftKey || e.ctrlKey || e.metaKey) return; const node = hit(e.clientX, e.clientY); if (node) { select(node); if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node, [e.clientX, e.clientY]); } }, true);
+  addEventListener('dblclick', (e) => { if (!editing || inside(e)) return; stop(e); if (e.shiftKey || e.ctrlKey || e.metaKey) return; const node = hit(e.clientX, e.clientY); select(node); if (!node || (floor(node) && !hasText(node))) post('need-text'); else if (['img', 'image'].includes(node.localName)) post('need-image'); else type(node, [e.clientX, e.clientY]); }, true);
   for (const name of ['click', 'mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'submit', 'dragstart', 'auxclick', 'mouseover', 'mouseenter']) addEventListener(name, (e) => { if (!editing || ours(e)) return; if (inside(e)) { e.stopImmediatePropagation(); if (name === 'click') e.preventDefault(); return; } if (/^touch|^mouse(over|enter|move)$/.test(name)) { e.stopImmediatePropagation(); if (name === 'touchmove' && drag && e.cancelable) e.preventDefault(); } else stop(e); }, { capture: true, passive: false });
   addEventListener('wheel', (e) => { if (editing) e.stopImmediatePropagation(); }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
@@ -843,4 +878,4 @@ function htmlEditRuntime(player, channel, parts = []) {
 }
 
 /** 고치는 화면의 문서 앞에 넣는 스크립트 */
-export const runtimeScript = (channel, edits) => `<script>(${htmlEditRuntime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)},[${htmlEditArrange.toString()},${htmlEditDeck.toString()},${htmlEditWords.toString()},${htmlEditClip.toString()},${htmlEditShape.toString()},${htmlEditPicture.toString()}]);</script>`;
+export const runtimeScript = (channel, edits) => `<script>(${htmlEditRuntime.toString()})((${installEdits.toString()})(${JSON.stringify(edits).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}),${JSON.stringify(channel)},[${htmlEditArrange.toString()},${htmlEditDeck.toString()},${htmlEditWords.toString()},${htmlEditClip.toString()},${htmlEditShape.toString()},${htmlEditPicture.toString()},${htmlEditFit.toString()}]);</script>`;
