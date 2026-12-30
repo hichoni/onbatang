@@ -283,7 +283,7 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
 /** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
-export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색
+export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors', 'room']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색 · 큰 글이 기억하는 틀의 자리
 const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
@@ -445,8 +445,8 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     for (const id of [...peers.keys()]) if (!keep.has(id)) peers.delete(id);
     tellPeers();
   }
-  // 글자 크기를 성글게 적는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  // 글자 크기를 성글게 적거나 큰 글의 자리(room)를 버리는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors', 'room'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;
@@ -483,7 +483,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       if (phase !== 'live') return;
       peersFrom(m.peers);
       // 지문이 다르면 다시 받는다(내 것이 모두 돌아왔고, 같은 차례까지 받았을 때만 견준다)
-      if (typeof m.hash === 'string' && caps?.includes('size3') && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
+      if (typeof m.hash === 'string' && caps?.includes('room') && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
       return;
     }
     if (m.k === 'here') { const p = peers.get(m.from); if (p) { where(p, m); tellPeers(); } return; }

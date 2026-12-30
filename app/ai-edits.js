@@ -58,8 +58,10 @@ export function rolesOf(slide) {
   // 제목이 될 수 있는 글: 칩 · 구역 번호 · 큰 숫자는 뺀다
   const plain = texts.filter((v) => !v.it.bgc && !(SECTION_NO.test(said(v.it)) && v.it.size >= 20) && !(NUMBERISH.test(said(v.it)) && v.it.size >= 5));
   const upper = plain.filter((v) => v.it.y <= 42);
-  const lead = (upper.length ? upper : plain).reduce((best, v) => (!best || v.it.size > best.it.size + 0.05 ? v : best), null);
-  // 제목: 위쪽의 가장 큰 글. 작은 글뿐인 장에서는 그 장에서 가장 큰 글일 때만 제목으로 본다
+  const biggest = (list) => list.reduce((best, v) => (!best || v.it.size > best.it.size + 0.05 ? v : best), null);
+  const high = biggest(upper), big = biggest(plain.filter((v) => (said(v.it).match(/\p{L}/gu) || []).length > 1));
+  const lead = high && big?.it.size >= high.it.size * 1.8 ? big : high || biggest(plain);
+  // 제목: 위쪽의 가장 큰 글. 아래에 거의 두 배 큰 글이 있으면 그것이 제목이다(큰 제목을 아래에 놓은 표지). 작은 글뿐인 장에서는 그 장에서 가장 큰 글일 때만 제목으로 본다
   const title = lead && (lead.it.size >= 3.4 || texts.every((v) => v.it.size <= lead.it.size)) ? lead.i : -1;
   const head = title >= 0 ? items[title] : null;
   const photos = items.filter((it) => it.t === 'image' && it.alt !== LOGO_ALT);
@@ -114,17 +116,26 @@ const clipText = (text, max) => { const all = Array.from(String(text ?? '')); re
 const MOTION_KEYS = ['an', 'lp', 'em', 'ex', 'sp'];
 // Cloud JSON storage may reorder object keys. Keep every value, identity and
 // array position in the guard; only serialization order is insignificant.
-export const editStamp = value => JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+// 배경색은 대소문자를 가리지 않는다: 틀은 대문자로 적어 두지만 편집 화면은 장을 한 번 열면 소문자로 적는다.
+export const editStamp = value => JSON.stringify(value,(key,v)=>key==='bg'&&typeof v==='string'?v.toLowerCase():v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 
+// 장 밖으로 조금 나간 조각은 장 안에 든 만큼만 적는다: 서버는 장 밖에 걸친 조각의 배치 지시를 색만 바꾸는 것까지 버린다.
+function inPage(at, size) {
+  const from = Math.max(0, at - size / 2), to = Math.min(100, at + size / 2);
+  if (!(to - from >= 1)) return [r1(at), r1(size)];
+  const mid = r1((from + to) / 2);
+  return [mid, Math.min(r1(size), Math.floor(Math.min(mid, 100 - mid) * 20 + 1e-6) / 10)];
+}
 function itemEntry(it, role, key, limits) {
-  const out = { key, t: it.t, role: role === 'logo' ? 'photo' : role, x: r1(it.x), y: r1(it.y), w: r1(it.w) };
+  const [x, w] = inPage(it.x, it.w), [y, h] = Number.isFinite(it.h) ? inPage(it.y, it.h) : [r1(it.y)];
+  const out = { key, t: it.t, role: role === 'logo' ? 'photo' : role, x, y, w };
   let cut = false;
   if (it.t === 'text') {
     const c = clipText(it.text, limits.text);
     cut = c.cut;
     Object.assign(out, { text: c.text, size: r1(it.size), ...(it.bold ? { bold: true } : {}), ...(it.align && it.align !== 'c' ? { align: it.align } : {}) });
   } else {
-    if (Number.isFinite(it.h)) out.h = r1(it.h);
+    if (h !== undefined) out.h = h;
     if (it.t === 'shape') out.shape = it.shape;
     if (it.t === 'image' && it.alt) out.alt = clipText(it.alt, 80).text;
     if (it.t === 'emoji') out.ch = it.ch;
@@ -325,7 +336,7 @@ const CLEAR_WORDS = { an: '나타나기 없앰', lp: '계속 움직이기 없앰
  * skip: 적용하지 않을 지시의 번호들(미리 보기에서 체크를 푼 것).
  * 돌려주는 것: { slides, changes: [{ index, lines: [{ op(지시 번호), text, why }] }], stale: [그 사이 바뀌어 건너뛴 장 번호], dropped: [까닭], count }
  */
-export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null } = {}) {
+export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null, fitBig = null } = {}) {
   const list = Array.isArray(slides) ? slides : [];
   const stale = new Set(ctx.stale(list)), dropped = [];
   const next = new Map(), lines = new Map(), fresh = new Map(), removed = new Map();   // fresh: 이번에 계속 움직이기를 새로 단 조각(한도를 넘으면 뒤부터 뗀다)
@@ -443,6 +454,8 @@ export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null
   for (const [index, slide] of [...next].sort((a, b) => a[0] - b[0])) {
     if(removed.has(index))slide.items=slide.items.filter((_,i)=>!removed.get(index).has(i));
     const rows = lines.get(index);
+    // 다듬은 글이 틀의 큰 글 자리에 들어가면 그 자리에 맞게 크기를 맞춘다(ai-helper.js 가 준다)
+    if (fitBig) slide.items = fitBig(slide.items, list[index].items);
     if (!rows.length || JSON.stringify(slide) === JSON.stringify(list[index])) continue;
     out[index] = slide;
     changes.push({ index, lines: rows.map(({ op, label, parts, why }) => ({ op, text: label ? `${label}: ${parts.join(' · ')}` : parts.join(' · '), ...(why ? { why } : {}) })) });
