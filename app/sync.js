@@ -137,8 +137,9 @@ export function createPusher(sync, { delay = 1500, retry = 20000, onDone = () =>
     const job = waiting.get(id);
     if (!job) return;
     waiting.delete(id);
-    await running.get(id);
+    const before = running.get(id);
     const go = (async () => {
+      await before;
       try {
         await sync.push(job.record);
         onDone(id, true);
