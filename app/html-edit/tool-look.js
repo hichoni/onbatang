@@ -42,7 +42,7 @@ export function lookTool(app) {
   function several(i, many) {
     const madeOf = (v) => shapeOf(edits().find((e) => e.id === v.id)), made = many.filter(madeOf), texts = many.filter((v) => v.text), shapes = many.filter((v) => v.shape || made.includes(v)), html = many.filter((v) => !v.svg && !v.image && !['canvas', 'svg'].includes(v.tag) && !made.includes(v)), boxes = html.some((v) => !v.text) ? html.filter((v) => !v.text) : html, ids = new Set(many.map((v) => v.id));
     return [
-      head(`${many.length}개를 골랐어요`, '끌거나 모서리를 당기면 함께 바뀌어요'),
+      head(`${many.length}개를 골랐어요`, '끌거나 모서리를 당기면 함께 바뀌어요'), ...app.over(),
       arrangeGroup(app, many),
       texts.length ? group('글자', texts.length < many.length ? el('p', { class: 'muted', text: `글 ${texts.length}개에만 입혀요.` }) : null,
         field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '-', text: '글꼴 고르기', selected: true, disabled: true }), el('option', { value: '', text: '원래 글꼴' }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name })))),
@@ -65,7 +65,7 @@ export function lookTool(app) {
       const one = !i.plain.includes('\n'), area = el('textarea', { rows: 3, value: i.plain, 'aria-label': '글 내용', onInput: () => { if (one && area.value.includes('\n')) area.value = area.value.replace(/\s*\n\s*/g, ' '); patch(i.id, i.meta, {}, { text: area.value }, { merge: `${i.id}:text` }); } });
       line = one ? area : null; out.push(group('글', area));
     }
-    if (i.text) out.push(group('글자',
+    out.push(...app.over()); if (i.text) out.push(group('글자',
       field('글꼴', el('select', { 'aria-label': '글꼴', onChange: (e) => setFont(e.target.value) }, el('option', { value: '', text: font ? '원래 글꼴' : `원래 글꼴 (${i.fontFamily.slice(0, 20)})`, selected: !font }), ...HTML_TEXT_FONTS.map((f) => el('option', { value: f.id, text: f.name, selected: f === font })))),
       el('div', { class: 'cv-hx-two' }, number('크기', i.fontSize, (n) => style({ 'font-size': `${n}px` }), { min: 4, max: 600, unit: 'px' }), color('색', i.color, (v) => style({ [i.svg ? 'fill' : 'color']: v, ...(i.svg ? {} : { '-webkit-text-fill-color': v }) }, 'color'))),
       el('div', { class: 'cv-hx-row' }, toggle('굵게', i.fontWeight >= 600, (on) => style({ 'font-weight': on ? '700' : '400' })), toggle('기울임', i.italic, (on) => style({ 'font-style': on ? 'italic' : 'normal' })), toggle('밑줄', i.underline, (on) => style({ 'text-decoration-line': on ? 'underline' : 'none' }))),

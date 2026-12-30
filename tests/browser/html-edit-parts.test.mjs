@@ -7,7 +7,7 @@ import {bundleApp} from '../../tools/bundle-app.mjs';
 import {deck, drag, leave, opened, options, save, setup, start, stored} from './html-edit-kit.mjs';
 
 const KIT = ['player', 'post', 'k', 'fit', 'editing', 'typing', 'selected', 'picked', 'pick', 'pieces', 'idOf', 'metaOf', 'editOf', 'cssOf', 'info', 'isSvg', 'seen', 'painted', 'wide', 'hit', 'home', 'ground', 'basis', 'moved', 'shift', 'loose', 'sizeOf', 'own', 'mover', 'round', 'clear', 'hex', 'scaled', 'type', 'finish', 'freeze', 'hold', 'step', 'changes', 'adds', 'twin', 'long', 'movers', 'hasText', 'room', 'carry', 'land', 'unit', 'framed', 'borrow', 'lends', 'OWN', 'inkOf'];
-const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'before', 'letter', 'button', 'field', 'number', 'color', 'toggle', 'group', 'art', 'swap', 'trade', 'frame', 'focus'];
+const APP = ['tell', 'edits', 'info', 'many', 'deck', 'editing', 'source', 'filename', 'foot', 'commit', 'put', 'patch', 'style', 'remove', 'newId', 'fonts', 'toast', 'readImage', 'run', 'repaint', 'onChange', 'onSaved', 'onDown', 'say', 'before', 'letter', 'button', 'field', 'number', 'color', 'toggle', 'group', 'art', 'swap', 'trade', 'frame', 'focus', 'over'];
 const overlay = new Map([
   ['app/html-edit/in-clip.js', `export function htmlEditClip(kit) { window.kit = kit; window.log = [];
     return { hear: { clip: (m) => window.log.push('clip ' + m.what), apply: () => window.log.push('apply') }, key: (e, mod, key) => key === 'q' && !!window.log.push('key'), press: (e) => e.altKey && !!window.log.push('press'), draw: () => { window.drawn = (window.drawn || 0) + 1; } }; }`],
@@ -100,11 +100,11 @@ test('고치던 목록을 받아 이어 열고, 바뀔 때와 저장한 때를 �
   await press('#box'); await page.keyboard.press('ArrowRight'); await soon(page); await page.getByRole('button', {name: '저장', exact: true}).click(); await page.waitForTimeout(300); assert.deepEqual(await page.evaluate(() => seen), [0, 2, 2, 2, '저장 2']); assert.match(await page.evaluate(() => window.made), /@font-face\{font-family:"Onbatang HTML jua"/); await leave(page); assert.deepEqual(errors, []);
 });
 
-test('묶은 앱에서도 나눈 여섯 부분이 모두 돌고 고치는 화면이 열린다', {...options, timeout: 180000}, async t => {
+test('묶은 앱에서도 나눈 일곱 부분이 모두 돌고 고치는 화면이 열린다', {...options, timeout: 180000}, async t => {
   const files = new Proxy({}, {get: (_, path) => { try { return readFileSync(new URL('../../' + path, import.meta.url)); } catch { return undefined; } }}), made = await bundleApp(files, {version: 'test'});
   const before = page => page.addInitScript(() => { try { for (const k of ['editor', 'home', 'news-0.45']) localStorage.setItem('onbatang-tour-seen-v1:' + k, '1'); } catch { /* 격리된 틀 */ } window.types = []; addEventListener('message', e => window.types.push(e.data?.type)); });
   const {page, doc, press, errors} = await setup(t, deck, undefined, {path: '/app/', overlay: new Map([['app/index.html', made.page], ...Object.entries(made.outputs)]), before});
   const types = await page.evaluate(() => window.types); assert.ok(types.includes('hello') && types.includes('ready'), types.join());
-  const code = await doc.evaluate(() => [...document.scripts].map(n => n.textContent).join('\n')); for (const name of ['Arrange', 'Deck', 'Words', 'Clip', 'Shape', 'Picture']) assert.ok(code.includes(`function htmlEdit${name}(`), name);
+  const code = await doc.evaluate(() => [...document.scripts].map(n => n.textContent).join('\n')); for (const name of ['Arrange', 'Deck', 'Words', 'Clip', 'Shape', 'Picture', 'Fit']) assert.ok(code.includes(`function htmlEdit${name}(`), name);
   await press('#box'); assert.equal(await page.locator('.cv-hx-picked b').textContent(), '칸'); assert.deepEqual(errors, []);
 });

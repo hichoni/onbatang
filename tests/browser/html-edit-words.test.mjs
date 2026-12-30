@@ -1,8 +1,8 @@
-// HTML 고치기의 '낱말 바꾸기'와 '글꼴 바꾸기'(브라우저): 찾은 수만큼 바뀌고, 화면과 저장본이 같고, 되돌리면 원본이 되는지 본다.
+// HTML 고치기의 '낱말 바꾸기'와 '글꼴 바꾸기'(브라우저): 찾은 수만큼 바뀌고, 화면과 저장본이 같고, 되돌리면 원본이 되는지 본다. 고친 글이 길어져 잘렸을 때 알리고 줄이는 것도 여기서 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {alone, base, opened, options, pick, retype, save, setup, start} from './html-edit-kit.mjs';
+import {alone, base, opened, openLong, options, pick, retype, save, setup, start, words} from './html-edit-kit.mjs';
 
 const wait = (page, ms = 300) => page.waitForTimeout(ms);
 const box = page => page.locator('.cv-hx-words'), places = page => box(page).locator('.cv-hx-places li'), go = page => box(page).locator('.btn');
@@ -99,4 +99,51 @@ test('글꼴 바꾸기: 원본이 굵기마다 정해 둔 글꼴과 기기 글�
   await page.getByRole('button', {name: '나가기'}).click(); await page.locator('.cv-hx').waitFor({state: 'detached'}); await page.locator('[data-html-edit-input]').setInputFiles({name: '다시.html', mimeType: 'text/html', buffer: Buffer.from(saved)});
   const again = await opened(page); await wait(page, 600); assert.deepEqual([await which(again.doc), await select('원래 체').inputValue()], ['rn,rn,rn,rn,rn,rn', 'jua']);
   await page.locator('.cv-hx-list').getByRole('button', {name: '되돌리기'}).click(); await wait(page, 500); assert.equal(await which(again.doc), first); assert.deepEqual(errors, []);
+});
+
+// ---------- 길어져서 잘린 글 ----------
+const card = page => page.locator('.cv-hx-over'), less = page => page.getByRole('button', {name: '다 보이게 글자 줄이기'}), sizes = (f, s) => f.locator(s).evaluateAll(all => all.map(n => Math.round(parseFloat(getComputedStyle(n).fontSize) * 10) / 10)), settle = page => wait(page, 700);
+/** 글이 담긴 칸(box) 안에 글자가 다 들어 있는지: 넘친 만큼(px) */
+const spill = (f, s, box) => f.evaluate(([s, box]) => { const v = (box ? document.querySelector(box) : {getBoundingClientRect: () => ({right: innerWidth, bottom: innerHeight})}).getBoundingClientRect(); return Math.round(Math.max(...[...document.querySelectorAll(s)].map(n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().right - v.right; }))); }, [s, box]);
+test("'숫자로 본 우리 반'의 제목을 길게 바꾸면 잘린다고 알리고, 한 번 눌러 제목의 두 줄을 같은 크기로 줄인다", options, async t => {
+  const {page, context, errors} = await start(t); await pick(page, 'class-numbers'); const {doc, at} = await opened(page), title = '#cover svg text.title', undo = page.getByRole('button', {name: '실행 취소'}); await wait(page, 1200);
+  const r = await at(`${title}:nth-of-type(3)`); await page.mouse.click(r.x + r.w * 0.12, r.y + r.h / 2); await wait(page, 100); const area = page.locator('textarea[aria-label="글 내용"]'); await area.fill('숫자로 읽은'); await settle(page); assert.equal(await card(page).isVisible(), false, '다 보이는 글은 알리지 않는다');
+  await area.fill('우리 반 책 이야기'); await settle(page); assert.match(await card(page).innerText(), /‘우리 반 책 이야기’ 글이 길어서 다 보이지 않아요/); assert.deepEqual(await sizes(doc, title), [328, 328], '저절로 줄이지는 않는다'); assert.equal(await area.evaluate(n => n === document.activeElement), true, '치던 칸을 떠나지 않는다');
+  await less(page).click(); await settle(page); const [one, two] = await sizes(doc, title); assert.equal(one, two); assert.ok(one > 260 && one < 310, `${one}`); assert.ok(await spill(doc, title) < -40); assert.equal(await card(page).isVisible(), false);
+  await undo.click(); await settle(page); assert.deepEqual(await sizes(doc, title), [328, 328]); assert.equal(await card(page).isVisible(), true, '되돌리면 다시 알린다'); await page.getByRole('button', {name: '다시 실행'}).click(); await settle(page); assert.deepEqual(await sizes(doc, title), [one, one]);
+  const shown = await alone(context, await save(page)); assert.deepEqual(await sizes(shown, title), [one, one]); assert.ok(await spill(shown, title) < -40); assert.deepEqual(errors, []);
+});
+
+const cuts = base(`<style>.scene{position:absolute;inset:0;overflow:hidden;visibility:hidden;background:#fff}.scene.on{visibility:visible}.scene h2,.one{white-space:nowrap}#h{position:absolute;left:120px;top:60px;font-size:150px;letter-spacing:6px;line-height:180px}#card{position:absolute;left:120px;top:320px;width:560px;height:120px;overflow:hidden}
+#roll{position:absolute;left:0;top:560px;width:900px;overflow:hidden}#roll p{display:inline-block;white-space:nowrap;animation:roll 60s linear -25s infinite}@keyframes roll{from{transform:translateX(900px)}to{transform:translateX(-100%)}}#big{position:absolute;left:1500px;top:600px;font-size:260px;white-space:nowrap;color:#dde}
+#wrap{position:absolute;left:1000px;top:320px;width:500px}.mask{overflow:hidden;width:900px;margin:40px 0 0 160px}.mask span{display:block;font-size:120px;white-space:nowrap}</style>
+<section class="scene" id="s0"><h2 id="h">새솔 <b style="font-size:90px">봄</b> 소식</h2><div id="card"><p id="in" class="one">새솔 알림장</p></div><div id="roll"><p id="run">새솔 소식이 흘러갑니다</p></div><p id="big">새솔</p><p id="wrap">새솔 가정통신문은 월요일에 나가요</p></section>
+<section class="scene" id="s1"><div class="mask"><span id="m0">새솔 학교</span></div><div class="mask"><span id="m1">봄 이야기</span></div></section>
+<script>let at=0;const S=[...document.querySelectorAll('.scene')],go=i=>{at=i;S.forEach((n,k)=>n.classList.toggle('on',k===i));dispatchEvent(new Event('onbatang:change'))};window.onbatangPresentation={getState:()=>({index:at,total:2}),go};go(0)</script>`);
+test('화면에서 바로 친 글이 장이나 가리는 칸 밖으로 잘리면 알리고 줄인다. 글자 사이와 줄 간격도 함께 줄고, 흘러가는 글과 걸친 글과 줄을 바꾸는 글은 그대로 둔다', options, async t => {
+  const {page, doc, at, press, context, errors} = await setup(t, cuts), undo = page.getByRole('button', {name: '실행 취소'}), type = async (id, text) => { await retype(page, at, id, text, 0.1); await settle(page); };
+  for (const [id, text] of [['#run', '새솔 소식이 더 길게 흘러갑니다 새솔 소식이 더 길게 흘러갑니다'], ['#big', '새솔초등학교'], ['#wrap', '새솔 가정통신문은 월요일에 나가고 화요일에는 학교 누리집에도 같은 글을 올려요']]) {
+    await press(id); await page.getByRole('button', {name: '글 고치기'}).click(); await wait(page, 80); await page.keyboard.type(text); await page.keyboard.press('Escape'); await settle(page); assert.equal(await words(doc, id), text); assert.equal(await card(page).isVisible(), false, id);
+  }
+  await type('#in', '새솔 알림장은 저녁 여섯 시에 올려요'); assert.match(await card(page).innerText(), /‘새솔 알림장은 저녁/); await less(page).click(); await settle(page); assert.ok(await spill(doc, '#in', '#card') <= 0); const small = (await sizes(doc, '#in'))[0]; assert.ok(small >= 16 && small < 48, `${small}`);
+  // 글자 사이와 줄 간격을 px 로 정해 둔 제목은 그것도 같은 비율로 준다
+  await type('#h', '새솔초등학교 온 가족이 함께 읽는 봄 소식'); assert.equal(await card(page).isVisible(), true); const look = f => f.locator('#h').evaluate(n => { const s = getComputedStyle(n); return [s.fontSize, s.letterSpacing, s.lineHeight].map(parseFloat); }); await less(page).click(); await settle(page);
+  const [fs, ls, lh] = await look(doc); assert.ok(fs < 110, `${fs}`); assert.ok(Math.abs(ls / fs - 6 / 150) < 0.002 && Math.abs(lh / fs - 180 / 150) < 0.01, [fs, ls, lh].join()); assert.ok(await spill(doc, '#h') < -40);
+  const shown = await alone(context, await save(page)); assert.deepEqual(await look(shown), [fs, ls, lh]); assert.deepEqual(await sizes(shown, '#in'), [small]); await shown.close(); await undo.click(); await wait(page, 200); assert.deepEqual(await look(doc), [150, 6, 180]);
+  // 그냥 두기로 닫으면 글을 또 고칠 때까지 알리지 않는다
+  await page.getByRole('button', {name: '그냥 두기'}).click(); await settle(page); assert.equal(await card(page).isVisible(), false); await page.keyboard.press('Shift+ArrowDown'); await settle(page); assert.equal(await card(page).isVisible(), false); assert.deepEqual(errors, []);
+});
+
+test('낱말 바꾸기로 길어져 잘린 글도 알린다. 다른 장의 것은 그 장에 가면 알리고, 아주 긴 글은 줄이는 단추 대신 까닭을 적는다', options, async t => {
+  const {page, doc, at, errors} = await setup(t, cuts); await page.locator('input[aria-label="찾을 말"]').fill('새솔'); await page.locator('input[aria-label="바꿀 말"]').fill('아름다운 새솔 언덕 초등학교'); await wait(page, 300); await page.getByRole('button', {name: '모두 바꾸기'}).click(); await wait(page, 900);
+  assert.match(await card(page).innerText(), /글 2개가 길어서 다 보이지 않아요/); assert.equal(await card(page).evaluate(n => { const a = n.getBoundingClientRect(), b = n.parentElement.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }), true, '알림이 보이는 자리에 있다');
+  await less(page).click(); await settle(page); assert.equal(await card(page).isVisible(), false); assert.ok(await spill(doc, '#in', '#card') <= 0 && await spill(doc, '#h') < 0); const [big, bold] = [...await sizes(doc, '#h'), ...await sizes(doc, '#h b')]; assert.ok(big < 150 && Math.abs(bold / big - 90 / 150) < 0.01, `안쪽 글도 같은 비율로 준다 ${big} ${bold}`);
+  // 다음 장: 줄마다 칸으로 싼 제목도 두 줄을 함께 줄인다
+  await page.getByRole('button', {name: '다음 장'}).click(); await wait(page, 1500); assert.match(await card(page).innerText(), /‘아름다운 새솔 언덕 초등학교 학교’/); await less(page).click(); await settle(page); const [a, b] = await sizes(doc, '.mask span'); assert.equal(a, b); assert.ok(a < 100 && await spill(doc, '#m0', '.mask') <= 0, `${a}`);
+  await retype(page, at, '#m1', '아주 긴 글 '.repeat(40), 0.1); await wait(page, 900); assert.match(await card(page).innerText(), /글자를 줄여도 다 보이지 않아요/); assert.equal(await less(page).count(), 0); assert.deepEqual(errors, []);
+});
+
+test('아래로 긴 쪽에서 아래로 늘어난 글은 알리지 않는다', options, async t => {
+  const {page, errors} = await start(t), {doc, at} = await openLong(page, base('<h1 style="padding:40px">봄 소식</h1><section style="height:700px;padding:40px"><p id="p">안내</p></section><section style="height:900px"></section>'));
+  await retype(page, at, '#p', '아래로 길게 늘어나는 글입니다. '.repeat(40), 0.02); await settle(page); assert.ok(await doc.locator('#p').evaluate(n => n.offsetHeight) > 700); assert.equal(await card(page).isVisible(), false); assert.deepEqual(errors, []);
 });

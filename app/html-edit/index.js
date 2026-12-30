@@ -19,6 +19,7 @@ import { wordsTool } from './tool-words.js';
 import { clipTool } from './tool-clip.js';
 import { shapeTool } from './tool-shape.js';
 import { pictureTool } from './tool-picture.js';
+import { fitTool } from './tool-fit.js';
 
 const WIDTH = 1920, PAGE = 1280, HISTORY = 100, IMAGE_MAX = 8 * 1024 * 1024, SELECT_MAX = 300, ADD_MAX = 100, PRESSES = ['mousedown', 'mouseup', 'change', 'focusout'], CLIPS = ['copy', 'cut', 'paste', 'dragover', 'drop'];
 const words = (v, max) => (typeof v === 'string' ? v.slice(0, max) : ''), count = (v, other = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : other), hue = (v) => (/^#[\da-f]{6}$/i.test(v) ? v : '');
@@ -122,7 +123,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     before: () => Promise.all(gather('before')), letter, button, field, number, color, toggle, group,
   };
   const saving = htmlEditSaving(app); Object.assign(app, { run: saving.run, onSaved: saving.onSaved, onDown: saving.onDown, say: saving.say });
-  const tools = [clipTool, lookTool, arrangeTool, deckTool, wordsTool, shapeTool, pictureTool].map((t) => t(app));
+  const tools = [clipTool, lookTool, arrangeTool, deckTool, fitTool, wordsTool, shapeTool, pictureTool].map((t) => t(app));
   const gather = (name, ...args) => tools.flatMap((t) => t[name]?.(...args) || []);
   /** 이전이나 다음으로 갈 장의 원래 번호. 정한 차례가 없으면 undefined */
   const goal = (by) => tools.map((t) => t.step?.(by)).find(Number.isInteger);
@@ -238,7 +239,7 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     add: (m) => add([m.edit], [m.also]),
     adds: (m) => { if (Array.isArray(m.edits) && m.edits.length <= ADD_MAX) add(m.edits, Array.isArray(m.also) ? m.also.slice(0, ADD_MAX) : []); },
     measured: (m) => { waiting.get(m.request)?.(m); waiting.delete(m.request); },
-    'need-text': () => { const area = info?.svg && panel.querySelector('textarea'); if (area) { area.focus(); area.select(); } else toast('여기에는 고칠 글이 없어요. 글을 새로 쓰려면 위에서 글 넣기를 눌러 주세요.', 4000); },
+    'need-text': () => { const area = info?.svg && panel.querySelector('textarea'); if (area) { area.focus(); area.select(); } else toast(`여기에는 고칠 글이 없어요. 글을 새로 쓰려면 위에서 글 넣기를${info?.image ? ', 이 그림을 바꾸려면 그림 바꾸기를' : ''} 눌러 주세요.`, 4000); },
     save: () => { if (asked()) void saving.keep(); },
     key: (m) => { if (m.key === 'z') undo(); else if (m.key === 'y') redo(); else if (m.key === 's') { if (asked()) void saving.keep(); } else if (m.key === 'd') tell('copy', { id: newId() }); else if (m.key === 'delete') remove(); },
   };

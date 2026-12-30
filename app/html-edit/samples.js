@@ -7,7 +7,7 @@ import { clearDrafts, listDrafts } from './drafts.js';
 
 export const HTML_SAMPLES = Object.freeze([
   { id: 'spring-walk', name: '봄 숲 산책', what: '큰 그림과 글로 된 발표 6장', tries: ['제목을 두 번 눌러 우리 학교 이야기로 바꾸기', '셋째 장의 고사리 그림을 끌어 옮기거나 모서리를 끌어 키우기', '아무것도 고르지 않고 전체 색 바꾸기'] },
-  { id: 'class-numbers', name: '숫자로 본 우리 반', what: '막대와 도형이 움직이는 발표 6장', tries: ['제목을 누르고 오른쪽 칸에서 글 고치기', '둘째 장의 공을 눌러 채우기 색 바꾸기', '눌러 보기를 누르고 장을 넘기며 움직임 보기'] },
+  { id: 'class-numbers', name: '숫자로 본 우리 반', what: '막대와 도형이 움직이는 발표 6장', tries: ['제목을 누르면 나오는 글 칸에서 제목 바꾸기', '둘째 장의 공을 눌러 채우기 색 바꾸기', '눌러 보기를 누르고 장을 넘기며 움직임 보기'] },
   { id: 'class-page', name: '우리 반 안내', what: '아래로 길게 내려가는 안내 페이지', tries: ['그림을 고르고 우리 반 사진으로 바꾸기', '필요 없는 칸을 골라 지우기', '글 넣기로 새 안내 더하기'] },
 ].map(Object.freeze));
 const fileOf = (id, ext) => new URL(`./samples/${id}.${ext}`, import.meta.url).href;

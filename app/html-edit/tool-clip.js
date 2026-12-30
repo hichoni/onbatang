@@ -57,7 +57,7 @@ export function clipTool(app) {
     many: () => toast('한 번에 100개까지 복사할 수 있어요.'),
     lost: () => toast('복사해 둔 것이 이 창에는 없어요. 붙일 것을 골라 다시 복사해 주세요.', 4000),
     copied(m) {
-      copied = true; app.repaint(); if (!told) toast('복사했어요. 붙일 장으로 가서 Ctrl+V나 오른쪽 칸의 붙여넣기를 누르세요.', 5000); told = true;
+      copied = true; app.repaint(); if (!told) toast('복사했어요. 붙일 장으로 가서 Ctrl+V나 붙여넣기 단추를 누르세요.', 5000); told = true;
       // 틀 안에서 누른 Ctrl+C 는 틀이 클립보드에 적는다. 바깥 단추나 글쇠로 했을 때만 여기서 적는다.
       if (asked && typeof m.text === 'string') navigator.clipboard?.writeText(m.text.slice(0, 100000)).catch(() => {}); asked = false;
     },

@@ -1,7 +1,7 @@
 // HTML 고치기의 도형(브라우저): 도형과 선 넣기, 안에 글 쓰기, 작은 벡터 그림을 통째로 고르기, 색과 두께, 앞뒤 차례.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alone, base, drag, leave, nothing, opened, options, save, setup} from './html-edit-kit.mjs';
+import {alone, base, drag, leave, nothing, opened, options, pick, save, setup, start} from './html-edit-kit.mjs';
 
 const soon = (page, ms = 120) => page.waitForTimeout(ms), button = (page, name) => page.getByRole('button', {name, exact: true}), field = (page, name) => page.locator(`.cv-hx-panel [aria-label="${name}"]`), undo = async page => { await button(page, '실행 취소').click(); await soon(page); };
 const put = async (page, id) => { await button(page, '도형 넣기').click(); await page.locator(`.cv-hx-shapes [data-shape="${id}"]`).click(); await soon(page); }, picked = page => page.locator('.cv-hx-picked b').textContent(), SHAPE = id => `[data-onba-shape="${id}"]`;
@@ -100,6 +100,27 @@ test('글 넣기는 놓이는 자리의 바탕을 보고 글자색을 정한다:
   const {page, doc, errors} = await setup(t, base(`<style>.s{position:absolute;inset:0;display:none}.s.on{display:block}</style>${scenes}<script>let at=0;const all=[...document.querySelectorAll('.s')];window.onbatangPresentation={getState:()=>({index:at,total:5,title:'',notes:'',cues:[]}),go:i=>{at=i;all.forEach((n,k)=>n.classList.toggle('on',k===i));dispatchEvent(new Event('onbatang:change'))}};onbatangPresentation.go(0)</script>`)), got = [];
   for (let i = 0; i < 5; i++) { if (i) { await button(page, '다음 장').click(); await soon(page, 250); } await button(page, '글 넣기').click(); await soon(page, 250); await page.keyboard.type('새 글'); await page.keyboard.press('Escape'); await soon(page); got.push(await doc.evaluate(() => getComputedStyle([...document.querySelectorAll('[data-oe^="n"]')].find(n => n.offsetWidth)).color)); await nothing(page); }
   const ink = 'rgb(29, 36, 51)', white = 'rgb(255, 255, 255)'; assert.deepEqual(got, [ink, white, white, white, ink]); assert.deepEqual(errors, []);
+});
+
+const pages = (root, scenes) => base(`<style>:root{${root}}.s{position:absolute;inset:0;display:none}.s.on{display:block}</style>${scenes.map(bg => `<section class="s" style="background:${bg}"><h1>제목</h1></section>`).join('')}<script>let at=0;const all=[...document.querySelectorAll('.s')];window.onbatangPresentation={getState:()=>({index:at,total:all.length}),go:i=>{at=i;all.forEach((n,k)=>n.classList.toggle('on',k===i));dispatchEvent(new Event('onbatang:change'))}};onbatangPresentation.go(0)</script>`);
+const lastShape = doc => doc.evaluate(() => { const n = [...document.querySelectorAll('[data-onba-shape]')].filter(v => v.getBoundingClientRect().width).at(-1), s = getComputedStyle(n); return n.localName === 'svg' ? s.color : `${s.backgroundColor} ${s.color}`; });
+const tints = async (t, source, ...ids) => { const made = await setup(t, source), got = []; for (const [i, id] of ids.entries()) { if (i) { await button(made.page, '다음 장').click(); await soon(made.page, 250); } await nothing(made.page); await put(made.page, id); got.push(await lastShape(made.doc)); } return {...made, got}; };
+const white = 'rgb(255, 255, 255)', inky = 'rgb(29, 36, 51)', yellow = 'rgb(255, 212, 59)', paper = 'rgb(255, 243, 196)';
+test("도형이 바탕과 비슷한 색이면 발표의 색 가운데 잘 보이는 것으로 넣는다('숫자로 본 우리 반'의 노란 장에 넣은 노란 별)", options, async t => {
+  const {page, errors} = await start(t); await pick(page, 'class-numbers'); const {doc} = await opened(page); await page.waitForTimeout(800); await put(page, 'star'); assert.equal(await lastShape(doc), 'rgb(203, 66, 38)');
+  await page.keyboard.press('Control+d'); await soon(page, 250); assert.equal(await lastShape(doc), 'rgb(203, 66, 38)', '복제해도 그 색이다'); assert.deepEqual(errors, []);
+});
+test('도형의 색은 바탕에 묻힐 때만 바뀌고, 안의 글도 새 색 위에서 읽히며, 저장본에서도 같다', options, async t => {
+  const {page, context, got, errors} = await tints(t, pages('--bg:#1c6fc4;--paper:#fff3c4;--dark:#20304a', ['#1c6fc4', '#ffffff', '#fff8dc', '#101a33']), 'rect', 'rect', 'star', 'arrow');
+  assert.deepEqual(got, [`${paper} ${inky}`, `rgb(28, 126, 214) ${white}`, yellow, 'rgb(28, 111, 196)']); assert.equal(await lastShape(await alone(context, await save(page))), got[0]); assert.deepEqual(errors, []);
+});
+test('발표에 정해 둔 색이 없으면 온바탕 도형의 다른 색을 쓰고, 무늬 그림처럼 바탕을 알 수 없으면 그대로 둔다', options, async t => {
+  const photo = `url('data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill="#ffd43b"/></svg>')}')`;
+  const {got, errors} = await tints(t, pages('', ['#f4c04a', photo, '#1c7ed6']), 'star', 'star', 'circle'); assert.deepEqual(got, ['rgb(112, 72, 232)', yellow, `${yellow} ${inky}`]); assert.deepEqual(errors, []);
+});
+test('먼저 넣은 도형이 새 도형을 다 담을 만큼 크면 그것도 바탕으로 본다', options, async t => {
+  const {page, doc, errors} = await setup(t, stage); await put(page, 'star'); await nothing(page); await put(page, 'star'); assert.equal(await lastShape(doc), 'rgb(255, 212, 59)', '나란히 옮겨 놓을 같은 도형은 같은 색이다'); await undo(page); await undo(page);
+  await nothing(page); await put(page, 'rect'); await paint(page, '도형 색', '#ffd43b'); await field(page, '크기').fill('300'); await soon(page, 250); await nothing(page); await put(page, 'star'); assert.equal(await lastShape(doc), 'rgb(224, 49, 49)'); assert.deepEqual(errors, []);
 });
 
 test('긴 쪽에 넣거나 붙인 것은 위에 붙는 머리줄을 덮지 않고, 저장본도 같다', options, async t => {

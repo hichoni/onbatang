@@ -4,6 +4,7 @@ import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset, shapeSvg } from '../../src/shap
 import { shapeThumb } from '../../src/render.js';
 
 const MARK = 'data-onba-shape';      // 넣은 도형에 적어 두는 이름표. 틀 안(runtime.js)도 이것으로 알아본다
+const COLORS = [...new Set(SHAPE_ASSETS.map((s) => s.color))];
 const GROUPS = SHAPE_GROUPS.filter((g) => ['basic', 'flow', 'mark'].includes(g.id));
 /** 고친 목록의 것이 넣은 도형이면 그 도형의 자료 */
 export const shapeOf = (e) => shapeAsset(e?.add?.attrs?.[MARK]);
@@ -33,7 +34,7 @@ export function shapeTool(app) {
   const open = button('도형 넣기', () => (menu ? shut() : show()), { 'aria-expanded': 'false', title: '네모, 화살표, 말풍선 같은 도형을 넣어요' });
   const shut = (focus = false) => { if (!menu) return; menu.remove(); menu = null; open.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', away, true); removeEventListener('resize', resized); if (focus) open.focus(); };
   const resized = () => shut(), away = (e) => { if (!menu?.contains(e.target) && e.target !== open) shut(); };
-  const add = (shape) => { shut(); tell('insert', { id: app.newId(), ...recipe(shape) }); app.focus(); };
+  const add = (shape) => { shut(); tell('insert', { id: app.newId(), ...recipe(shape), spare: COLORS }); app.focus(); };
   function show() {
     hideToast(); const tile = (s) => el('button', { type: 'button', dataset: { shape: s.id }, onClick: () => add(s) }, el('i', {}, shapeThumb(s.id)), el('span', { text: s.name }));
     menu = el('div', { class: 'cv-hx-shapes', role: 'group', 'aria-label': '도형 고르기', onFocusout: (e) => { if (e.relatedTarget && e.relatedTarget !== open && !menu?.contains(e.relatedTarget)) shut(); } }, ...GROUPS.flatMap((g) => [el('h3', { text: g.name }), el('div', { role: 'group', 'aria-label': g.name }, ...SHAPE_ASSETS.filter((s) => s.group === g.id).map(tile))]));
