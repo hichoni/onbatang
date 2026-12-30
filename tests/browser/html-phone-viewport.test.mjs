@@ -41,7 +41,9 @@ test('player: uploaded HTML draws at 1920 and scales down with the real sharpnes
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => new Promise(done => server.close(done)));
   const {chromium} = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH).href);
-  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true});
+  // 엣지와 크롬 159 는 화면 비율(deviceScaleFactor)을 흉내 낼 때, 따로 띄운 격리 틀(sandbox)의 innerWidth 를 그 비율로 나눠 알려 준다. 우리 코드가 없는 쪽에서도 그렇고, 실제 배율(1.25, 1.5, 3)에서는 바르다.
+  // 흉내의 오차가 끼지 않게 틀을 따로 띄우지 않고 잰다.
+  const browser = await chromium.launch({channel: process.env.MINICAN_BROWSER || 'msedge', headless: true, args: ['--disable-features=IsolateSandboxedIframes']});
   t.after(() => browser.close());
   const open = async (options, fixture = 'fixture') => {
     const page = await browser.newPage(options);
