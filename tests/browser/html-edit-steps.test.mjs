@@ -120,3 +120,49 @@ test('조각이 여럿인 장: 사람이 여는 것처럼 연 저장본에서 �
     assert.deepEqual(out, ['가을 소풍|가을 안내', '가을 소풍|가을 안내', '가을 소풍|가을 안내', '가을 소풍|가을 안내', '봄 소풍|봄 소풍 안내', '봄 소풍|봄 소풍 안내', '|봄 소풍 안내'], `${name} ${how}`); assert.deepEqual(errors, []); await close();
   }
 });
+
+// 조각마다 둘레의 글을 통째로 바꾸고, 장이 바뀌면 새 칸을 붙인 뒤 앞 칸을 0.4초 동안 밀어내는 발표. 진행자가 보는 메모는 숨겨 둔다. names: 장마다 붙인 이름(data-scene)
+const B = [['시작', '인사'], ['차례', '하나'], ['추진 방향', '첫째', '둘째', '셋째'], ['추진 방향', '넷째', '다섯째'], ['쉬어 가기', '잠깐'], ['추진 방향', '여섯째', '일곱째'], ['마침', '끝']], Q = B.flatMap((b, i) => b.slice(1).map((_, k) => [i, k]));      // 0 | 1 | 2 3 4 | 5 6 | 7 | 8 9 | 10
+const swapped = names => base(`<style>.scene{position:absolute;inset:0;background:#fff;transition:opacity .4s}text{font-size:80px}#memo{display:none}</style><div id="stage"></div><div id="memo"></div><script>const B=${JSON.stringify(B)},P=${JSON.stringify(Q)},N=${JSON.stringify(names)};let at=0,last=-1,box=null;
+const draw=()=>{const [i,k]=P[at],b=B[i];document.getElementById('memo').textContent='진행자 메모 '+b[k+1]+' 다음에 천천히 넘기기';if(i!==last){const old=box;box=document.createElement('div');box.className='scene';if(N)box.dataset.scene=N[i];box.innerHTML='<svg viewBox="0 0 1920 1080" width="100%" height="100%"><g><text class="t" x="100" y="200">'+b[0]+'</text></g><g><text class="a" x="100" y="400"></text><text class="b" x="100" y="600"></text></g></svg>';document.getElementById('stage').append(box);if(old){old.style.opacity=0;setTimeout(()=>old.remove(),400)}last=i}
+box.querySelector('.a').textContent=b[k+1];box.querySelector('.b').textContent=b[k+1]+' 약속을 지켜요';dispatchEvent(new Event('onbatang:change'))};window.onbatangPresentation={getState:()=>({index:at,total:P.length}),go:i=>{at=Math.max(0,Math.min(P.length-1,i));draw()}};draw();</script>`);
+/** 고치는 화면의 단추로 넘긴다. 누르면 멈춘 발표가 다시 흐른다. */
+const turn = async (page, doc, to, ms) => { const here = () => doc.evaluate(() => window.onbatangPresentation.getState().index); for (let i = await here(); i !== to; i = await here()) { await page.getByRole('button', {name: i < to ? '다음 장' : '이전 장'}).click(); await soon(page, ms); } };
+const latest = async (frame, order, ms = 550) => { const out = []; for (const i of order) { await frame.evaluate(n => window.onbatangPresentation.go(n), i); await new Promise(done => setTimeout(done, ms)); out.push(await frame.evaluate(() => [...document.querySelectorAll('.scene')].at(-1).querySelector('.t').textContent)); } return out; };
+
+test('조각이 여럿인 장: 조각마다 글이 통째로 바뀌어도, 고치면서 지나온 조각과 이름이 같은 장에서는 고친 대로 보인다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t, swapped(['open', 'toc', 'plan', 'way', 'rest', 'more', 'end'])), all = Q.map((_, i) => i), title = i => (Q[i][0] === 2 ? '나아갈 길' : B[Q[i][0]][0]);
+  await turn(page, doc, 3, 1300); await retype(page, at, '.scene:last-child .t', '나아갈 길'); const made = await save(page), kept = await page.evaluate(async html => { const {openSource} = await import('/app/html-edit/source.js'), [e] = openSource(html).edits; return [e.name, e.span, e.ctx.some(v => v.includes('메모'))]; }, made);
+  assert.deepEqual(kept, ['plan', [2, 3], false], '이름과 지나온 조각은 적고, 숨은 메모는 적지 않는다');
+  for (const order of [all, [...all].reverse(), [10, 4, 6, 2, 8, 3]]) { const shown = await alone(context, made); assert.deepEqual(await latest(shown, order), order.map(title), order.join()); await shown.close(); }
+  for (const [name, browser] of await engines(t)) { const v = await visit(t, browser, made, 'page'), order = [0, 2, 4, 5, 3, 9]; assert.deepEqual(await latest(v.frame, order), order.map(title), name); assert.deepEqual(v.errors, []); await v.close(); }
+  // 넣은 글은 무대에 놓여 장의 칸 안에 있지 않지만, 그 장의 모든 조각에서 보이고 다른 장에는 없다
+  await turn(page, doc, 8, 1300); await page.getByRole('button', {name: '글 넣기'}).click(); await soon(page, 200); await page.keyboard.press('Control+a'); await page.keyboard.type('새 글'); await page.keyboard.press('Escape'); await soon(page, 1300);
+  const two = await save(page), shown = await alone(context, two), put = []; for (const i of [...all, 9, 0, 9]) { await latest(shown, [i]); if (await shown.locator('[data-oe^="n"]').count()) put.push(i); } assert.deepEqual(put, [8, 9, 9, 9]); await shown.close();
+  // 고치는 화면에서 거꾸로 넘겨도 같고, 빠르게 오간 뒤에도 같다
+  await turn(page, doc, 4, 700); assert.equal(await doc.evaluate(() => [...document.querySelectorAll('.scene')].at(-1).querySelector('.t').textContent), '나아갈 길'); await turn(page, doc, 9, 30); await turn(page, doc, 2, 30); await soon(page, 700);
+  assert.equal(await doc.evaluate(() => [...document.querySelectorAll('.scene')].at(-1).querySelector('.t').textContent), '나아갈 길'); assert.deepEqual(errors, []);
+});
+
+test('조각이 여럿인 장: 이름이 장의 종류이거나 이름이 없으면, 글이 같은 다른 장에 번지지 않는다', options, async t => {
+  const all = Q.map((_, i) => i), {page, doc, at, context} = await setup(t, swapped(['cover', 'toc', 'content', 'content', 'section', 'content', 'end'])); await turn(page, doc, 5, 1300);
+  await retype(page, at, '.scene:last-child .t', '나아갈 길'); const made = await save(page), wrong = async (frame, order) => (await latest(frame, order)).filter((v, n) => v === '나아갈 길' && Q[order[n]][0] !== 3);
+  for (const order of [all, [...all].reverse(), [9, 2, 8, 4, 6, 3, 5]]) { const shown = await alone(context, made); assert.deepEqual(await wrong(shown, order), [], order.join()); assert.equal((await latest(shown, [5]))[0], '나아갈 길'); await shown.close(); }
+  assert.equal(await page.evaluate(async html => { const {openSource} = await import('/app/html-edit/source.js'); return openSource(html).edits[0].name; }, made), undefined, '종류의 이름은 적지 않는다');
+});
+
+test('조각이 여럿인 장: 요소는 그대로 두고 글만 다시 쓰는 발표에서 제목이 같은 다음 장에 번지지 않는다', options, async t => {
+  const T = [['시작'], ['추진 방향', '첫째 약속', '둘째 약속'], ['추진 방향', '셋째 약속', '넷째 약속'], ['끝']], R = T.flatMap((b, i) => b.map((_, k) => [i, k])), all = R.map((_, i) => i);      // 0 | 1 2 3 | 4 5 6 | 7
+  const kept = base(`<style>h1,p{width:max-content;min-height:60px;margin:0 0 20px 80px}</style><div id="stage"></div><script>const T=${JSON.stringify(T)},P=${JSON.stringify(R)};let at=0;document.getElementById('stage').innerHTML='<h1></h1><p></p><p></p>';const all=[...document.querySelectorAll('h1,p')];
+const draw=()=>{const [i,k]=P[at];all.forEach((n,m)=>{n.textContent=m<=k?T[i][m]||'':''});dispatchEvent(new Event('onbatang:change'))};window.onbatangPresentation={getState:()=>({index:at,total:P.length}),go:i=>{at=i;draw()}};draw();</script>`);
+  const {page, doc, at, context, errors} = await setup(t, kept); await go(page, doc, 3); await retype(page, at, 'h1', '나아갈 길'); const others = v => v.filter((_, i) => R[i][0] !== 1), want = others(all.map(i => T[R[i][0]][0])), got = await tour(doc, 'h1', all);
+  assert.deepEqual(others(got), want); assert.deepEqual([got[2], got[3]], ['나아갈 길', '나아갈 길']);
+  const made = await save(page); for (const order of [all, [...all].reverse()]) { const shown = await alone(context, made), seen = await tour(shown, 'h1', order), by = all.map(i => seen[order.indexOf(i)]); assert.deepEqual(others(by), want); assert.deepEqual([by[2], by[3]], ['나아갈 길', '나아갈 길']); await shown.close(); }
+  assert.deepEqual(errors, []);
+});
+
+test('조각이 여럿인 장: 멀리 떨어진 똑같은 장(차례를 되풀이하는 장)을 고쳐도 첫 장에 번지지 않는다', options, async t => {
+  const L = ['오늘의 차례', '인사', '오늘의 차례', '계획', '오늘의 차례'], all = L.map((_, i) => i), again = base(`<div id="stage"></div><script>const L=${JSON.stringify(L)};let at=0;const draw=()=>{document.getElementById('stage').innerHTML='<div class="s"><h1>'+L[at]+'</h1>'+(at%2?'':'<p>인사 나누기</p><p>계획 듣기</p>')+'</div>';dispatchEvent(new Event('onbatang:change'))};window.onbatangPresentation={getState:()=>({index:at,total:L.length}),go:i=>{at=i;draw()}};draw();</script>`);
+  const {page, doc, at, context, errors} = await setup(t, again); await go(page, doc, 4); await retype(page, at, 'h1', '끝내기 전에'); const want = [...L.slice(0, 4), '끝내기 전에'], made = await save(page); assert.deepEqual(await tour(doc, 'h1', all), want);
+  for (const order of [all, [...all].reverse(), [2, 0, 4, 1, 3]]) { const shown = await alone(context, made); assert.equal(await shown.evaluate(() => document.querySelector('h1').textContent), L[0], '열자마자 보이는 첫 장'); assert.deepEqual(await tour(shown, 'h1', order), order.map(i => want[i])); await shown.close(); } assert.deepEqual(errors, []);
+});

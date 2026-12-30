@@ -116,6 +116,7 @@ export function tidy(e) {
   if (Number.isInteger(e.scene)) out.scene = e.scene;
   if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 60);
   if (Array.isArray(e.span) && e.span.length === 2 && e.span.every(Number.isInteger)) out.span = [...e.span];
+  if (words(e.name) && e.name) out.name = e.name.slice(0, 80);
   if (/^(w|h|wh)$/.test(e.fit)) out.fit = e.fit;
   const path = route(e.path); if (path) out.path = path;
   if (e.add) { const to = route(e.add.path); if (!to || !words(e.add.tag) || !/^[a-z][\w-]*$/i.test(e.add.tag) || REFUSED.test(e.add.tag)) return null; out.add = { tag: e.add.tag, attrs: pairs(e.add.attrs, /^[a-z][\w:.-]*$/i), path: to }; }

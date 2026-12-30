@@ -220,6 +220,8 @@ export function openHtmlEdit({ html, filename = 'HTML 자료.html', save = null,
     ready: (m) => void start(m),
     palette: (m) => { if (!probing) stretch(m.long === true); colors = cleanPalette(m.palette); if (!info) paint(); },
     deck: (m) => { deck = cleanDeck(m.deck); paint(); },
+    // 고친 요소가 같은 장의 어느 조각까지 그대로 있었는지. 고친 것이 아니라서 실행 취소에 담지 않고 목록에 바로 적는다.
+    grown: (m) => { for (const v of Array.isArray(m.list) ? m.list.slice(0, 1000) : []) { const e = edits.find((e) => e.id === v?.id && Number.isInteger(e.scene)), more = e && tidy({ ...e, name: v.name, span: v.span }); if (more?.name) e.name = more.name; else if (more) delete e.name; if (more?.span && more.span[0] <= e.scene && more.span[1] >= e.scene) e.span = more.span; } },
     held: (m) => { held = m.held === true; paint(); },
     selected: (m) => { const old = info?.id; info = cleanInfo(m.info); many = cleanMany(m.many, info); paint(); if (info?.tag === 'iframe' && info.id !== old) toast('다른 화면을 통째로 넣어 둔 곳이라 안쪽은 고칠 수 없어요. 자리와 크기만 바꿀 수 있어요.', 5000); },
     focus: () => { if (panel.contains(document.activeElement)) document.activeElement.blur(); },

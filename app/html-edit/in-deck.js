@@ -108,7 +108,7 @@ export function htmlEditDeck(kit) {
     kit.pick([n]); kit.later(() => { if (mine() && kit.selected() === n) kit.hold(true); }, 1500);
   }
 
-  addEventListener('onbatang:change', tell); tell();
+  addEventListener('onbatang:change', tell); tell(); player.grown((list) => post('grown', { list }));
   return {
     hear: { goto, mode: tell, apply: tell },
     /** 차례를 바꾼 발표에서 아무것도 고르지 않고 화살표를 누르면 정한 차례로 간다. 어디로 갈지는 바깥이 정한다. */

@@ -35,8 +35,9 @@ test('자리(path)에 요소를 만들 수 없는 태그 이름이 있으면 버
   }
   for (const tag of ['h1', 'my-card', 'my-카드', 'foreignObject', 'svg:g', 'x.y_z']) assert.deepEqual(tidy({id: 'g1', sig: 'p|글', path: at(tag)}).path.steps, [['main', 1], [tag, 1]]);
 });
-test('같은 장의 조각을 가리는 것(ctx, span): 글만 60개까지 남기고, 번호 두 개가 아닌 것은 버린다', () => {
+test('같은 장의 조각을 가리는 것(ctx, span, name): 글만 60개까지 남기고, 번호 두 개가 아닌 것과 글이 아닌 이름은 버린다', () => {
   const path = {from: '', steps: [['p', 1]]}, made = v => tidy({id: 'g1', sig: 'p|글', scene: 3, path, ...v});
   assert.deepEqual([made({ctx: ['가', 5, null, '나'], span: [2, 4]}).ctx, made({ctx: Array(80).fill('글')}).ctx.length, made({span: [2, 4]}).span], [['가', '나'], 60, [2, 4]]);
+  assert.deepEqual(['plan', '가'.repeat(100), '', 3, null, {}].map(name => made({name}).name?.length), [4, 80, undefined, undefined, undefined, undefined]);
   for (const span of [undefined, 3, '2,4', [2], [2, 4, 6], [2, '4'], [0.5, 1]]) assert.equal('span' in made({span}), false, JSON.stringify(span));
 });
