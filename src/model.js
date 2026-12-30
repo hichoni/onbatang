@@ -17,7 +17,7 @@ import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset } from './shapes.js';
 import { isArtId, artColorable, artAspect, artPack, artName } from './art.js';
 import { isYouTubeId, ytStart, ytTime, YT_CC } from './youtube.js';
 import { ENTER_IDS, COMBO_IDS, TRANSITION_IDS, EMPHASIS_IDS, IDLE_IDS, EXIT_IDS, SPEED_IDS, DELAY_MAX, STILL } from './motion.js';
-import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanAlt, ALT_LIMIT, SLIDE_LIMITS } from './document.js';
+import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanAlt, cleanRoom, ROOM_TEXT, ALT_LIMIT, SLIDE_LIMITS } from './document.js';
 export { cleanAlt, ALT_LIMIT };
 import { cleanActivity } from './activity.js';
 import { cleanCrop } from './crop.js';
@@ -247,6 +247,24 @@ const num = (v, lo, hi, fallback, precision = 10) => {
   if (!Number.isFinite(n)) return fallback;
   return Math.round(Math.min(hi, Math.max(lo, n)) * precision) / precision;
 };
+/** 저절로 맞춰 둔 크기(document.js 의 cleanRoom) 그대로인 글이나 표인가. 지금 크기나 너비가 저절로 맞춘 값과 다르면 사람이 바꾼 것이라 다시 맞추지 않는다. */
+export const autoSized = (it) => !!it?.room && it.room.nowSize === it.size && it.room.nowW === it.w;
+/** 저절로 맞추기 전의 크기. 어느 글이 제목인지 크기로 가릴 때 쓴다(줄어든 제목이 본문보다 작을 수 있다). */
+export const firstSize = (it) => (autoSized(it) ? it.room.size : it.size);
+/** 너비를 바꿔도 글을 붙인 쪽(왼쪽 · 가운데 · 오른쪽)은 그 자리에 둔다. */
+export function widenSide(it, w, aspect) {
+  const d = (w - it.w) / 2 * (it.align === 'l' ? 1 : it.align === 'r' ? -1 : 0), a = it.rot * Math.PI / 180;
+  return { ...it, w, x: it.x + Math.cos(a) * d, y: it.y + Math.sin(a) * d * aspect };
+}
+/** 저절로 맞춘 글이나 표를 맞추기 전의 크기와 너비로 되돌린 것. 사람이 크기를 바꾼 것은 그대로. */
+export function unfitted(it, aspect = config.aspect) {
+  if (!autoSized(it)) return it;
+  const { room, ...own } = it, { size, w } = room;
+  if (it.t === 'table') { const h = it.h * size / it.size; return { ...own, size, h, y: it.y + (h - it.h) / 2 }; }      // 위쪽 변은 그 자리
+  return { ...widenSide(own, w, aspect), size, room: { ...room, nowSize: size, nowW: w } };
+}
+/** 큰 글을 저절로 줄일 때 멈추는 크기. 종이는 손에 들고 보므로 더 작아도 읽힌다. */
+export const calmSize = (aspect = config.aspect) => Math.min(4, 7 / aspect) * (paperWidth(aspect) ? .65 : 1);
 // 글자 크기: 종이 문서에서는 pt 로 맞출 수 있게 잘게 적는다
 const measureSize = (item, ...args) => num(...args, pptxItem(item) ? 10000 : paperWidth() ? 1000 : 10);
 const measure = (item, ...args) => num(...args, pptxItem(item) ? 10000 : 10);
@@ -346,6 +364,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
     return {
       t: 'text', ...base, ...(long ? { long: true } : {}), w: measure(base,it.w, widthMin(base), 100, 80), text,
       size: num(it.size, textMin(base), TEXT_SIZE.max, 7, pptxItem(base) ? 10000 : 1000),
+      ...cleanRoom(it),
       ...(typeof it.hangingPunct === 'boolean' ? {hangingPunct:it.hangingPunct} : {}),
       // 줄 간격(글자 크기의 배수). 가져온 PPT 의 값도, 도구 막대의 줄 간격 단계도 이것이다. 정하지 않으면 기본(1.3).
       ...(given(it.lh) ? {lh:measure(base,it.lh,0.5,4,1.25)} : {}),
@@ -438,7 +457,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       t: 'table', ...base, w: num(it.w, 4, SIZE.max, 80, 100), h: num(it.h, 1, TABLE_TALL, 30, 100),
       size: num(it.size, TABLE_SIZE.min, TABLE_SIZE.max, TABLE_SIZE.base, 1000), font: cleanFont(it.font), color: cleanColor(it.color),
       align: ALIGNS.includes(it.align) ? it.align : 'c', valign: ['top', 'middle', 'bottom'].includes(it.valign) ? it.valign : 'middle',
-      line: num(it.line, TABLE_LINE.min, TABLE_LINE.max, TABLE_LINE.base, 100), lc: cleanColor(it.lc, '#5a6376'), ...table,
+      line: num(it.line, TABLE_LINE.min, TABLE_LINE.max, TABLE_LINE.base, 100), lc: cleanColor(it.lc, '#5a6376'), ...table, ...cleanRoom(it),
     };
   }
   if (it.t === 'web') {
@@ -1095,14 +1114,15 @@ export function coverItem(item) {
  * 어느 쪽이든 카드에 꽉 차게 깔아 둔 사진은 새 모양에서도 꽉 차게 다시 깐다.
  * configure({ aspect: to }) 를 한 뒤에 부른다(크기의 한도가 지금 설정의 모양을 따르기 때문이다).
  */
-export function reshapeItems(items, from, to, { fit = false } = {}) {
+export function reshapeItems(items, from, to, { fit = false, least = 0 } = {}) {
   const a = Number(from);
   const b = Number(to);
   const list = Array.isArray(items) ? items : [];
   if (!(a > 0) || !(b > 0) || a === b) return list;
   const k = b / a;
   // 통째로 맞추기: 카드의 너비를 1 로 보면 옛 카드는 1 × (1 ÷ a), 새 카드는 1 × (1 ÷ b). 옛 카드가 새 카드 안에 들어가는 가장 큰 배율 s.
-  const s = fit ? Math.min(1, a / b) : 1;
+  // least: 이보다 작은 배율로는 줄이지 않는다(카드를 넘을 수 있다).
+  const s = fit ? Math.max(Math.min(1, least), Math.min(1, a / b)) : 1;
   const left = (1 - s) / 2;                 // 새 카드의 너비를 1 로 본 왼쪽 여백
   const top = (1 / b - s / a) / 2;          // 위쪽 여백(같은 단위)
   return list.map((it) => {
@@ -1127,6 +1147,7 @@ export function reshapeItems(items, from, to, { fit = false } = {}) {
       else if (it.t === 'art' && next.w < SIZE.min) next = { ...next, h: next.h * SIZE.min / next.w, w: SIZE.min };
     }
     const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
+    if (fit && it.room) clean.room = { ...it.room, size: it.room.size * s, w: it.room.w * s, ...(autoSized(it) ? { nowSize: clean.size, nowW: clean.w } : {}) };
     return covered ? coverItem(clean) : clean;
   });
 }
@@ -1219,16 +1240,31 @@ const layoutRaw = (layout) => {
   const raw = typeof layout?.items === 'function' ? layout.items(config.aspect) : layout?.items;
   return Array.isArray(raw) ? raw : [];
 };
+/** 한 글자씩 내려 쓴 세로 제목인가 */
+const upright = (text) => /^\S(?:\s*\n\s*\S){2,}$/.test(text.trim());
 /** 템플릿의 요소들(정리된 새 목록). 모르는 id 면 빈 목록. 도형의 높이는 너비 단위로 적혀 있어 카드 비율에 맞춘다. */
 export function layoutItems(id) {
   const layout = layoutList().find((l) => l.id === id);
   if (!layout) return [];
-  return layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : smallText(it), { keepSpaces: true })).filter(Boolean);
+  const items = layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : smallText(it), { keepSpaces: true })).filter(Boolean);
+  // 큰 글(제목처럼 짧고, 장에서 가장 크거나 본문보다 훨씬 큰 글)에 원래 자리를 적는다. 본문은 쓰는 만큼 아래로 길어지는 것이 맞아 적지 않는다.
+  const most = Math.max(0, ...items.filter((it) => it.t === 'text').map((it) => it.size));
+  return items.map((it) => {
+    const big = it.t === 'text' && (it.size === most || it.size >= calmSize() * 1.5) && it.text.length <= ROOM_TEXT && (it.text.split('\n').length < 4 || upright(it.text));
+    return big ? { ...it, room: { text: it.text, font: it.font, size: it.size, w: it.w, nowSize: it.size, nowW: it.w } } : it;
+  });
+}
+/** 한 글처럼 나란한 줄로 나뉜 제목을 첫 조각 하나에 쓸 때의 { y, room }: 빠진 조각의 자리까지 쓴다. 나란하지 않으면 null. */
+export function joinedPlace(pieces) {
+  const [slot, ...rest] = pieces;
+  if (!rest.length || !slot.room || !rest.every((it) => it.x === slot.x && it.w === slot.w && it.align === slot.align)) return null;
+  return { y: pieces.reduce((sum, it) => sum + it.y, 0) / pieces.length, room: { ...slot.room, text: pieces.map((it) => it.text.trim()).join('\n') } };
 }
 /**
  * 틀을 바꿀 때 이미 쓴 제목을 새 틀의 제목 자리로 옮긴다(틀을 고르느라 쓴 제목을 다시 쓰지 않게).
  * - 쓴 제목: 지금 장에서 안내 글이 아닌 글 가운데 가장 큰 글. 길거나(40자 넘게) 여러 줄(3줄 넘게)이면 제목이 아니라고 보고 옮기지 않는다.
- * - 제목 자리: 새 틀의 글 가운데 가장 큰 글(숫자 한 글자나 "?" 같은 꾸밈 글은 뺀다). 글꼴 · 색 · 자리는 새 틀의 것이다.
+ * - 제목 자리: 새 틀의 글 가운데 가장 큰 글(숫자 한 글자나 "?" 같은 꾸밈 글, "190일" 같은 큰 숫자, 날짜는 뺀다). 글꼴 · 색 · 자리는 새 틀의 것이다.
+ *   긴 설명(40자 넘게)뿐이거나 큰 숫자에 작은 설명만 딸린 쪽에는 제목 자리가 없다.
  * - 새 틀의 제목이 두 줄로 나뉜 두 조각이면(주제 표지: 첫 줄 · 색을 넣은 둘째 줄) 쓴 제목은 첫 조각에 넣고 둘째 조각은 뺀다.
  *   가장 큰 글이 멀리 떨어져 여럿이면(전 · 후를 견주는 장) 어느 것이 제목인지 알 수 없어 옮기지 않는다.
  * 쓴 글의 크기가 같으면 위에 있는 글이 제목이다. 돌려주는 것: { items, title }(옮긴 것이 없으면 title 은 '').
@@ -1236,11 +1272,14 @@ export function layoutItems(id) {
 export function carryTitle(from, to, placeholders = placeholderTexts()) {
   const words = (it) => String(it?.text || '').trim();
   const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text');
-  const biggest = (list) => { const size = Math.max(...list.map((it) => it.size)); return list.filter((it) => it.size === size).sort((a, b) => a.y - b.y); };
+  const biggest = (list) => { const size = Math.max(...list.map(firstSize)); return list.filter((it) => firstSize(it) === size).sort((a, b) => a.y - b.y); };
   const none = { items: to, title: '' };
   const known = new Set(placeholders.map((text) => String(text).trim()));
   const written = texts(from).filter((it) => words(it).length >= 2 && !known.has(words(it)));
-  const places = texts(to).filter((it) => words(it).length > 3);
+  // 큰 숫자("190일", "5.19")와 날짜는 아무리 커도 제목 자리가 아니다. 남는 글이 없고 짧은 낱말이 하나뿐이면("운동회") 그것이 제목이다
+  const figure = (it) => /^\d[\d.,:]*[^\s\d]{0,3}(?:\s원)?$|^\d{4}년\s|^\d{1,2}월\s\d{1,2}일/.test(words(it)), short = (it) => /^[\uac00-\ud7a3]{2,3}$/.test(words(it));
+  let places = texts(to).filter((it) => words(it).length > 3 && !figure(it));
+  if (!places.length) { places = texts(to).filter(short); if (places.length > 1) return none; }
   if (!written.length || !places.length) return none;
   const title = words(biggest(written)[0]);
   if (title.length > 40 || title.split('\n').length > 3) return none;
@@ -1249,14 +1288,21 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   const stacked = (list) => list.every((it, i) => { const gap = i ? (it.y - list[i - 1].y) / aspect / it.size : 1; return !/\n/.test(words(it)) && gap >= .5 && gap <= 1.6; });
   let pieces = biggest(places);
   // 두세 글자짜리 첫 줄("수업 / 나눔의 날")도 같은 크기로 이어지면 제목의 조각이다
-  const wider = texts(to).filter((it) => it.size === pieces[0].size && /^[\uac00-\ud7a3]{2,3}$/.test(words(it)) || pieces.includes(it)).sort((a, b) => a.y - b.y);
+  const wider = texts(to).filter((it) => it.size === pieces[0].size && short(it) || pieces.includes(it)).sort((a, b) => a.y - b.y);
   if (wider.length > pieces.length && stacked(wider)) pieces = wider;
   if (pieces.length > 1 && !stacked(pieces)) return none;
+  // 조각마다 옆에 다른 큰 글이 나란하면("번개" 처럼 달리고) 줄마다 따로인 글이지 나뉜 제목이 아니다
+  const beside = (it) => texts(to).some((o) => !pieces.includes(o) && o.size >= it.size / 2 && Math.abs(o.y - it.y) / aspect < it.size * .4);
+  if (pieces.length > 1 && pieces.every(beside)) return none;
   const [slot, ...rest] = pieces;
+  if (words(slot).length > 40) return none;
+  // 큰 숫자가 주인공이고 나머지는 본문만 한 작은 설명인 쪽
+  if (slot.size < 4.5 && texts(to).some((it) => words(it).length > 3 && figure(it) && it.size > slot.size)) return none;
   // 한 글자씩 내려 쓴 세로 제목 자리에는 가로로 쓴 제목이 들어가지 않는다
-  if (/^\S(?:\s*\n\s*\S){2,}$/.test(words(slot))) return none;
+  if (upright(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
-  return { items: to.filter((it) => !rest.includes(it)).map((it) => { if (it !== slot) return it; const { runs, ...kept } = it; return { ...kept, text: title }; }), title };
+  const { runs, ...kept } = slot;
+  return { items: to.filter((it) => !rest.includes(it)).map((it) => (it === slot ? { ...kept, ...joinedPlace(pieces), text: title } : it)), title };
 }
 /** 넣을 때 놓이는 안내 글들(템플릿·텍스트 종류·새 글상자). 숫자 한 글자 같은 것은 뺀다. "그대로 두었어요" 하고 알려 줄 때 쓴다. */
 export function placeholderTexts() {

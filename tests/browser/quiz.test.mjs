@@ -23,9 +23,9 @@ test('quiz slide: make it in the editor, then start, reveal and move on in the s
  await context.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
  const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/app/');
- // 행사·연수 틀은 한 장으로 시작한다(기본 틀은 여덟 장이 함께 들어간다)
+ // 행사·연수의 낱장 틀은 한 장으로 시작한다(한 벌로 된 틀은 여덟 장이 함께 들어간다)
  await page.locator('[data-starts="occasion"]').click();
- await page.locator('[data-layout]').first().click();
+ await page.locator('[data-layout="occasion-event-opening"]').click();
  await page.locator('.cv-tray-menu summary').click();
  await page.locator('[data-add-quiz]').click();
  const form=page.locator('.quiz-setup');await form.waitFor();

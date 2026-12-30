@@ -20,6 +20,7 @@ import { designWeb, embedOf, blockedSite, isYouTubePage, webHost } from './web.j
 import { styleRuns, runsAll, dropRunKey, shiftRuns } from './runs.js';
 import { CHART_KINDS } from './chart.js';
 import { createTableEditor, TABLE_STYLE_KEYS } from './table-edit.js';
+import { fitRooms } from './text-fit.js';
 import { TABLE_LIMITS, sampleTable, pastedTable } from './table.js';
 import { openChartDialog, chartKindIcon } from './chart-dialog.js';
 import { openTemplatePicker } from './template-picker.js';
@@ -37,7 +38,7 @@ import { TOLERANCE, colorAlpha, prepareAlpha, finishCutout, resizeMask, plainBor
 import { anchorResizedItem, resizeItemFromHandle, frameOf, setFrame, keepsRatio, handleAxes } from './resize.js';
 import { guideField, guideMarks, snapMove, snapReach, snapResize, visualBox, unionBox, shiftBox } from './guides.js';
 import {cleanPalettes,updatePalettes} from './palettes.js';
-import { clearPoint } from './alpha-hit.js';
+import { clearPoint, clearShare } from './alpha-hit.js';
 import { effectPicker } from './effect-picker.js';
 import { clueAnswer } from './clue-card.js';
 import { effectable, EFFECT_ASSETS } from './effect-assets.js';
@@ -185,7 +186,7 @@ export function createEditor({
   let drag = null;
   let tab = 'layout';         // 옆 메뉴에서 열려 있는 칸
   const lastTool = new Map();
-  let pop = null;             // 도구 막대 아래에 펼쳐진 칸: 'color' · 'bgc' · 'edge' · 'corner' · 'thick' · 'size' · 'op' · 'flip' · 'pos' · 'swap' · 'mask' · 'cut' · null
+  let pop = null;             // 도구 막대 아래에 펼쳐진 칸: 'color' · 'bgc' · 'edge' · 'corner' · 'thick' · 'size' · 'op' · 'flip' · 'pos' · 'swap' · 'mask' · 'cut' · 'cutask' · null
   let busy = false;           // 사진 올리는 중
   let cropJob = null;         // Preview only; Apply creates a single undo step.
   let cropTap = null;         // 자르는 사진 밖을 누르고 있는 손가락
@@ -525,6 +526,19 @@ export function createEditor({
     list[i] = cleanItem({ ...it, y: it.y + (after - before) / 2 }, { keepSpaces: true });
     placeItem(nodes[i], list[i]);
     card.items = list;
+    return true;
+  }
+  // 틀에서 온 큰 글은 글이나 글꼴이 바뀌면 원래 자리에 들어가게 크기를 다시 맞춘다(text-fit.js). 글자 자체는 건드리지 않아 한글을 짜 맞추는 중에도 커서가 그대로다.
+  // 글꼴 파일이 늦게 오면 글자 너비가 달라지므로 방금 맞춘 글은 받은 뒤에 한 번 더 맞춘다. 고친 적 없는 글은 열어 둔 그대로 둔다.
+  const refit = new WeakSet();
+  function fitBig(which) {
+    const was = items(), list = fitRooms(was, settings().aspect, which);
+    was.forEach((it, i) => { if (it.room && which(it)) refit.add(list[i]); });
+    if (list === was) return false;
+    list.forEach((it, i) => { if (it !== was[i] && nodes[i]) placeItem(nodes[i], it); });
+    card.items = list;
+    const size = bar.querySelector('.fe-size .fe-num');
+    if (size && cur()?.t === 'text') size.textContent = sizeText(cur().size);
     return true;
   }
   const boxNow = (i, rect) => visualBox({ x: items()[i].x, y: items()[i].y, rot: items()[i].rot, ...sizeNow(i, rect) }, rect);
@@ -1349,7 +1363,8 @@ export function createEditor({
     const tall = tallOf(sel);
     remember();
     put(next, { rebuild: true });
-    if (holdTop(sel, tall) || fitTable(sel)) syncSel();
+    const big = ['font', 'bold', 'italic', 'lh', 'bgc'].some((k) => k in patch) && fitBig((o) => o === next);
+    if (holdTop(sel, tall) || fitTable(sel) || big) syncSel();
     if (!keepPop) pop = null;
     renderUi();
     onChange();
@@ -2083,7 +2098,10 @@ export function createEditor({
     const small = over > 0 ? new Set(placed.items.filter((it) => it.t === 'shape' || it.t === 'art').sort((a, b) => a.w * a.h - b.w * b.h).slice(0, over)) : null;
     card.items = [...underLayout(placed.photos, placed.items.filter((it) => !small?.has(it))).slice(0, settings().maxItems - logos.length), ...logos];
     if (layout.bg) card.bg = layout.bg;
+    const moved = (it) => !!carried.title && it.text === carried.title;
+    card.items = fitRooms(card.items, settings().aspect, moved);
     listChanged(-1);
+    for (const it of items()) if (moved(it)) refit.add(it);
     // 배경이 바뀌어 묶음의 차례가 달라졌으면(그 테마가 맨 위로 온다) 칸을 맨 위부터 다시 그린다. 아니면 표시만 지운다.
     const reordered = layoutGroups()[0]?.name !== first;
     if (reordered) renderPanel({ top: true });
@@ -2129,7 +2147,10 @@ export function createEditor({
     closePicker = openTemplatePicker({
       order: layoutList(),
       groups: layoutGroups(), query: layoutQuery,
-      view: (l, mine) => designView({ bg: l.bg || card.bg, items: mine ? carryTitle(items(), layoutItems(l.id)).items : layoutItems(l.id) }),
+      view: (l, mine) => {
+        const carried = mine ? carryTitle(items(), layoutItems(l.id)) : { items: layoutItems(l.id) };
+        return designView({ bg: l.bg || card.bg, items: carried.title ? fitRooms(carried.items, settings().aspect, (it) => it.text === carried.title) : carried.items });
+      },
       note: (l) => (!decorated() ? '모든 글과 도형을 직접 고칠 수 있어요.'
         : `${carryTitle(items(), layoutItems(l.id)).title ? '쓴 제목과 사진은 남아요.' : '꾸며 둔 글과 조각이 틀로 바뀌어요(사진은 남아요).'} 바꾼 뒤에도 실행 취소로 되돌릴 수 있어요.`),
       applyText: decorated() ? '이 틀로 바꾸기' : '이 틀 쓰기',
@@ -2196,6 +2217,7 @@ export function createEditor({
     if (!file) { notify('클립보드에 그림이 없어요. 바꿀 그림을 복사(또는 화면 캡처)한 뒤 다시 해 봐요.', 4000); return; }
     await replaceWith(file, key);
   }
+  const SOLID_NOTE = '꽉 찬 사진이라 뒤에 있는 글을 가릴 수 있어요.';
   // 고른 사진 틀(key: 이름표, 없으면 번호)을 그림 파일로 바꾼다. 파일에서 고른 것 · 클립보드의 것이 함께 쓴다.
   async function replaceWith(file, key) {
     const target = card;
@@ -2214,6 +2236,7 @@ export function createEditor({
       const next = cleanItem({ ...rest, url: img.url, ...(img.path ? { path: img.path } : {}), ...(cleanCrop(coverCrop(picture, frame)) ? { crop: cleanCrop(coverCrop(picture, frame)) } : {}) }, { keepSpaces: true });
       if (!next) throw new Error('replace');
       if (libraryOn() && !library.some(sameUrl(img.url))) library.push(img.path ? { url: img.url, path: img.path } : { url: img.url });
+      const cutOut = clearShare(imgOf(nodes[i])) > .1;
       endEdit();
       stopDrag();
       sel = i;
@@ -2223,6 +2246,13 @@ export function createEditor({
       renderUi();
       onChange();
       focusStage();
+      // 배경을 오려 낸 그림이 있던 자리에 꽉 찬 사진이 들어오면 비치던 곳의 제목을 덮는다: 배경 제거를 권한다
+      if (!cutOut) return;
+      await imgOf(nodes[i])?.decode().catch(() => {});
+      if (card !== target || pop || cur()?.url !== next.url || clearShare(imgOf(nodes[i])) > .02) return;
+      pop = 'cutask';
+      renderBar();
+      if (!popBox.getClientRects().length) notify(`${SOLID_NOTE} 속성을 누르면 배경을 지울 수 있어요.`, 5000);      // 휴대폰에서는 속성 칸이 접혀 있다
     } catch (ex) {
       console.error(ex);
       notify('사진을 바꾸지 못했어요. PNG나 JPG 그림 파일인지 확인하고 다시 해 봐요.', 4000);
@@ -2402,7 +2432,7 @@ export function createEditor({
       const fresh = itemView(it);
       node.replaceWith(fresh);
       nodes[i] = fresh;
-      if (holdTop(i, editTall)) onChange();
+      if ((typed && fitBig((o) => o === items()[i])) || holdTop(i, editTall)) onChange();
     }
     syncSel();
     markEditing();
@@ -2420,6 +2450,7 @@ export function createEditor({
     const list = items().slice(), roomy = roomyText(it, text);
     list[editing] = cleanItem({ ...roomy, text, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
     card.items = list;
+    fitBig((o) => o === list[editing]);
     holdTop(editing, editTall, it.long || list[editing].long);
     editTall = tallOf(editing);
     if (textRange?.i === editing) textRange = { ...textRange, text: list[editing].text };
@@ -2495,18 +2526,38 @@ export function createEditor({
   // 속을 비운 도형(테두리만)은 테두리만 눌린다. 빈 속을 누르면 그 밑에 있는 것이 눌려서, 틀 안의 글이나 사진을 바로 고르고 고칠 수 있다.
   // 배경을 지운 그림도 같다: 투명한 곳을 누르면 그 밑의 글이 눌린다.
   // 밑에 아무것도 없으면 빈 도형이 눌린다(틀만 있을 때에는 속을 잡고 끌 수 있다). 손가락은 넉넉하게(slack) 본다.
+  // 글상자의 글이 없는 쪽도 비어 보인다: 그 밑에 그림이 보이면 그림이 눌린다. 글상자를 통째로 받친 사진 위에서는 지금까지처럼 글이 눌린다.
   function itemAt(x, y, touch = false) {
     const stack = [];
     for (const n of document.elementsFromPoint(x, y)) {
       const node = n.closest?.('.fi');
       if (node && nodes.includes(node) && !stack.includes(node)) stack.push(node);
     }
-    const solid = stack.find((node) => !inHole(node, x, y, touch ? 12 : 5));
-    return nodes.indexOf(solid || stack[0]);
+    const slack = touch ? 12 : 5, seen = stack.filter((node) => !inHole(node, x, y, slack));
+    const text = seen[0], under = text && besideText(text, x, y, slack) && seen.find((node) => !besideText(node, x, y, slack)), it = under && items()[nodes.indexOf(under)];
+    return nodes.indexOf(it?.t === 'image' && !it.lock && !holds(under, text) ? under : text || stack[0]);
   }
+  // 사진 조각의 그림(자른 사진은 상자 안에 들어 있다)
+  const imgOf = (node) => (node?.tagName === 'IMG' ? node : node?.querySelector('img'));
+  // 그 점이 글상자 안이지만 글에서 slack 보다 멀리 떨어진 빈 자리인가. 바탕색이 있거나 아직 글이 없는 글상자는 빈 자리가 없다.
+  function besideText(node, x, y, slack) {
+    const it = items()[nodes.indexOf(node)];
+    if (it?.t !== 'text' || it.bgc || !it.text.trim()) return false;
+    const walk = document.createTreeWalker(node, 4), range = document.createRange();
+    while (walk.nextNode()) {
+      range.selectNodeContents(walk.currentNode);
+      if ([...range.getClientRects()].some((r) => x > r.left - slack && x < r.right + slack && y > r.top - slack && y < r.bottom + slack)) return false;
+    }
+    return true;
+  }
+  // 카드에 보이는 만큼을 견주어 outer 가 inner 를 통째로 받치고 있는가
+  const holds = (outer, inner) => {
+    const [a, b, s] = [outer, inner, stage].map((n) => n.getBoundingClientRect());
+    return a.left <= Math.max(b.left, s.left) + 1 && a.right >= Math.min(b.right, s.right) - 1 && a.top <= Math.max(b.top, s.top) + 1 && a.bottom >= Math.min(b.bottom, s.bottom) - 1;
+  };
   // 그 점이 그림의 투명한 곳인가. 기울기와 뒤집기를 풀어 그림 안의 자리로 바꾼다.
   function clearAt(node, it, x, y, slack) {
-    const img = node.tagName === 'IMG' ? node : node.querySelector('img');
+    const img = imgOf(node);
     if (!img) return false;
     const box = node.getBoundingClientRect(), rad = -it.rot * Math.PI / 180;
     const dx = x - (box.left + box.width / 2), dy = y - (box.top + box.height / 2);
@@ -3008,7 +3059,7 @@ export function createEditor({
   watcher?.observe(stage);
   watcher?.observe(bar);
   // 글씨체 파일을 다 받으면 글상자 크기가 달라지므로 테두리를 다시 맞춘다.
-  const onFontsLoaded = () => { if (card) syncSel(); };
+  const onFontsLoaded = () => { if (!card) return; if (items().some((it) => refit.has(it)) && fitBig((it) => refit.has(it))) onChange(); syncSel(); };
   document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
   // ---------- 사진 넣기 ----------
@@ -3749,7 +3800,8 @@ export function createEditor({
     } else {
       own.push(
         tb(lab('crop', '자르기'), openCrop, {title:'사진 위에서 바로 잘라요 · 사진을 두 번 눌러도 열려요',name:'이미지 자르기',cls:'crop'}),
-        tb(lab('eraser', '배경 제거'), () => (pop === 'cut' ? toggle('cut') : openCut()), { on: pop === 'cut', title: '사진의 배경을 투명하게 지워요', name: '배경 제거', cls: 'has-pop cut' }),
+        tb(lab('swap', '사진 바꾸기'), replacePhoto, { title: '자리와 크기는 그대로 두고 다른 사진을 넣어요', name: '사진 바꾸기', cls: 'swap' }),
+        tb(lab('eraser', '배경 제거'), () => (pop === 'cut' ? toggle('cut') : openCut()), { on: pop === 'cut' || pop === 'cutask', title: '사진의 배경을 투명하게 지워요', name: '배경 제거', cls: 'has-pop cut' }),
         pick('mask', '모양', 'mask', { title: '사진의 테두리 모양(동그라미 · 둥근 네모 …)' }),
         pick('pencil', it.alt ? '설명 ✓' : '설명', 'alt', { title: '그림 설명: 화면을 읽어 주는 프로그램과 PPTX 에 쓰여요' }),
         tb(lab('cover', '배경으로'), toBackground, { title: '카드에 꽉 차게 키워 맨 뒤에 깔아요', name: '배경으로 깔기', cls: 'cover' }));
@@ -4055,6 +4107,9 @@ export function createEditor({
         class: `fe-chip${it.mask === m.id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(it.mask === m.id), onClick: () => change({ mask: m.id }),
       }, m.name)))];
     } else if (pop === 'cut' && it.t === 'image' && cut) body = cutBody();
+    else if (pop === 'cutask' && it.t === 'image') body = [el('div', { class: 'fe-cut-ask', role: 'status' },
+      el('p', { class: 'fe-note', text: `${SOLID_NOTE} 배경을 지우면 원래 그림처럼 둘레가 비쳐 보여요.` }),
+      el('div', { class: 'fe-row' }, el('button', { class: 'fe-btn primary', type: 'button', onClick: openCut }, '배경 제거'), pbtn('그대로 쓰기', () => toggle('cutask'))))];
     else if (pop === 'textfx' && it.t === 'text') {
       // 글 효과: 줄 간격 · 글 테두리 · 그림자. 사진 위에 놓은 제목이 잘 읽히게.
       const chip = (label, on, patch, data) => el('button', {
@@ -4905,7 +4960,7 @@ export function createEditor({
       const tile = (l) => el('button', {
         class: `fe-layout${armed === l.id ? ' armed' : ''}`, type: 'button', dataset: { layout: l.id }, onClick: () => applyLayout(l.id),
       },
-        el('span', { class: 'fe-layout-view', 'aria-hidden': 'true' }, designView({ bg: l.bg || card.bg, items: layoutItems(l.id) })),
+        el('span', { class: 'fe-layout-view', 'aria-hidden': 'true' }, designView({ bg: l.bg || card.bg, items: layoutItems(l.id) }, { lazy: true })),
         el('small', { text: armed === l.id ? '한 번 더 눌러요' : l.name }));
       // 개요로 여러 장 만들기(프로젝트가 outline 을 줄 때만): 틀 하나하나를 고르기 전에, 발표 차례를 적어 장들을 한꺼번에 만든다.
       const fromOutline = typeof outline?.open === 'function' ? [

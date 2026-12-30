@@ -21,7 +21,7 @@
 - 사진과 틀에 든 그림의 색은 바꾸지 않는다.
 - 잠근 조각도 색과 글꼴은 바꾼다(잠금은 자리를 지키는 것이다). 자리와 크기는 그대로다.
 - 글꼴은 제목과 본문을 따로 고른다. 글꼴이 넓어 줄이 늘어나면 글자 크기를 조금 줄인다.
-- 로고는 모든 장의 같은 구석에 놓는다. 다시 넣으면 앞에 넣은 로고를 바꾼다.
+- 로고는 되도록 모든 장의 같은 구석에 놓는다. "알아서"일 때 그 구석에 글이나 표, 차트가 있는 장에서는 빈 구석으로 옮기고, 네 구석이 다 차 있으면 조금 줄인다. 구석을 직접 고르면 그대로 둔다. 다시 넣으면 앞에 넣은 로고를 바꾼다.
 - 여러 파트로 된 자료는 지금 연 파트에만 입힌다(찾아 바꾸기와 같다).
 - 내 틀에는 영상 파일, 녹음, 퀴즈와 한바탕의 연결을 담지 않는다.
 - 저장은 IndexedDB `<저장소 이름>-shelf` 에 따로 둔다. 그림 저장소의 판 번호를 올리면 캐시에 남은 예전 화면이 열리지 않고, localStorage 는 한도가 작아 로고를 담기에 맞지 않는다.
@@ -55,7 +55,7 @@ prepareLogo(blob)            // Promise<{ url, ratio(세로 ÷ 가로), plate }>
 colorsFromPixels(data)       // RGBA 배열 → { main, accent } | null
 logoColors(url)              // Promise<{ main, accent } | null>
 placeLogo(slides, logo, { corner:'auto'|'tl'|'tr'|'bl'|'br', size, plate, skipFirst, aspect, at? })
-  // → { slides, placed, skipped, corner }  at 을 주면 그 장에만
+  // → { slides, placed, skipped, corner, moved(다른 구석으로 옮긴 장 수) }  at 을 주면 그 장에만
 removeLogo(slides)           // → { slides, removed }
 hasLogo(slides)
 

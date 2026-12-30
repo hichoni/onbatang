@@ -74,7 +74,9 @@ test('“크게 보기” opens a large window: kinds with counts, one tile per 
   // 주제 테마: 표지 · 내용 한 벌이 표지 하나로 보인다
   await dialog.locator('.fe-picker-kind[data-kind="주제 테마"]').click();
   const themes = await dialog.locator('.fe-picker-tile').evaluateAll(nodes => nodes.map(n => ({id: n.dataset.layout, name: n.querySelector('small').textContent, width: Math.round(n.getBoundingClientRect().width)})));
-  assert.equal(themes.length * 9, kinds[2][1], 'one tile for each set: a cover, seven pages and a blank page');
+  // 그림이 있는 네 벌(여덟 장)이 맨 앞에 있고, 그 뒤의 아홉 벌은 빈 내용 장까지 아홉 장이다
+  assert.deepEqual(themes.slice(0, 5).map(tile => tile.name), ['토기와 기와', '얕은 바다', '쌓고 펼치고', '한 끼의 여행', '인터넷 예절']);
+  assert.equal(4 * 8 + (themes.length - 4) * 9, kinds[2][1], 'one tile for each set');
   assert.ok(themes.every(tile => !tile.id.endsWith('-page')));
   assert.ok(themes.every(tile => tile.width >= 170), `tiles are about twice the strip thumbnails (94px): ${themes[0].width}px`);
   // 고르면 오른쪽에 크게: 내 제목이 들어가고, 둘로 나뉜 표지 제목은 하나가 된다

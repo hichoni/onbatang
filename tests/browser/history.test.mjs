@@ -29,9 +29,9 @@ test('version history: open and 10-minute versions, preview, restore (keeping th
  const count=()=>page.locator('.cv-slide-count').innerText();
  const saved=()=>page.locator('.cv-status.ok').waitFor();
  const addSlide=async n=>{await page.locator('.cv-strip .cv-slide.add').click();await page.waitForFunction(n=>document.querySelector('.cv-slide-count')?.textContent.endsWith(`/ ${n}장`),n);await saved();};
- // 행사·연수 틀은 한 장으로 시작한다(기본 틀은 여덟 장이 함께 들어간다)
+ // 행사·연수의 낱장 틀은 한 장으로 시작한다(한 벌로 된 틀은 여덟 장이 함께 들어간다)
  await page.locator('[data-starts="occasion"]').click();
- await page.locator('[data-layout]').first().click();
+ await page.locator('[data-layout="occasion-event-opening"]').click();
  await addSlide(2);
  // 새 그림은 처음 저장할 때 판이 남는다(2장). 내 그림으로 나갔다가 다시 열면 열 때의 판은 내용이 같아 더 남지 않는다
  await page.locator('.cv-back').click();

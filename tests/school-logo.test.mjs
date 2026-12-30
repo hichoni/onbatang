@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { configure, cleanDesign, layoutItems } from '../src/model.js';
 import { matchItems, hasMotion, planMotion } from '../src/motion.js';
 import { projectCamera } from '../src/slide-flow.js';
-import { SHARED_LAYOUTS, MAX_CARD_ITEMS } from '../app/layouts.js';
+import { SHARED_LAYOUTS, MAX_CARD_ITEMS, deckOf } from '../app/layouts.js';
 import { RATIOS, ratioOf, cleanRecord, newRecord, MAX_CARD_PHOTOS } from '../app/designs.js';
 import { isPlateFile } from '../app/plates/index.js';
 import { LOGO_ALT, isSchoolLogo, colorsFromPixels, contentBox, plateRatioOf, placeLogo, removeLogo, hasLogo } from '../app/school-logo.js';
@@ -102,6 +102,76 @@ test('구석 고르기: 글을 가장 적게 가리는 곳, 비기면 오른쪽 
   const placed = placeLogo([at()], logo(), { aspect: 16 / 9 }).slides;
   assert.equal(auto(placed), 'tr');
   assert.equal(auto([at(text(90, 10))], { corner: 'tr' }), 'tr', '고른 구석은 그대로 따른다');
+});
+
+test('알아서: 되도록 같은 구석에 놓고, 글이나 표, 차트를 가리는 장에서만 비어 있는 다른 구석으로 옮긴다', () => {
+  setup(16 / 9);
+  const page = (...items) => ({ bg: '#ffffff', items }), put = (slides, more) => placeLogo(slides, logo(), { aspect: 16 / 9, ...more });
+  const chart = { t: 'chart', kind: 'bar', labels: ['가'], series: [{ name: '수', values: [3] }], x: 80, y: 30, w: 40, h: 60 };
+  const table = { t: 'table', x: 80, y: 30, w: 40, h: 60, cols: [1], rows: [1], cells: [{ text: '가' }] };
+  const busy = () => page(text(10, 10), text(10, 90), text(90, 90)), blocked = [page(text(90, 10)), page(chart), page(text(90, 10), text(10, 10), text(90, 90)), page(table)];
+  const deck = [busy(), busy(), busy(), busy(), busy(), page(), ...blocked], got = put(deck);
+  assert.deepEqual(got.slides.map((s) => cornerOf(logoOf(s)[0])), [...Array(6).fill('tr'), 'tl', 'tl', 'bl', 'tl']);
+  assert.deepEqual([got.corner, got.moved, got.placed], ['tr', 4, 10]);
+  // 그림이나 도형, 바탕에 깐 모눈 위라면 자리를 옮기지 않는다
+  assert.equal(put([page(), page(), page({ ...image(1), x: 90, y: 12, w: 20, h: 24 }), page({ ...table, x: 50, y: 50, w: 100, h: 100, cells: [{ text: '' }] })]).moved, 0);
+  // 직접 고른 구석은 글을 가려도 그대로 따른다
+  const own = put(deck, { corner: 'tr' });
+  assert.deepEqual([own.moved, ...own.slides.map((s) => cornerOf(logoOf(s)[0]))], [0, ...Array(10).fill('tr')]);
+  // 다시 넣어도 자리가 바뀌지 않는다
+  assert.ok(put(got.slides).slides.every((s, i) => s === got.slides[i]));
+});
+
+test('알아서: 네 구석이 모두 막힌 장에서는 조금 줄여 넣고, 그래도 막히면 가장 덜 가리는 곳에 둔다', () => {
+  setup(16 / 9);
+  const page = (...items) => ({ bg: '#ffffff', items }), whole = logoOf(placeLogo([page()], logo(), { aspect: 16 / 9 }).slides[0])[0];
+  // 네 구석의 안쪽에 글이 바짝 붙어 있다: 제 크기로는 닿고, 줄이면 들어간다
+  const near = [[86, 21], [14, 21], [86, 79], [14, 79]].map(([x, y]) => text(x, y, 14, { text: '가나다', size: 3 }));
+  const [small] = logoOf(placeLogo([page(...near)], logo(), { aspect: 16 / 9 }).slides[0]);
+  assert.ok(small.w < whole.w && small.w >= whole.w * 0.6, `${small.w} ${whole.w}`);
+  const far = [[90, 10], [10, 10], [90, 90]].map(([x, y]) => text(x, y)), [least] = logoOf(placeLogo([page(...far, text(8, 93, 10, { size: 2.5, text: '글' }))], logo(), { aspect: 16 / 9 }).slides[0]);
+  assert.equal(cornerOf(least), 'bl');
+  // 작은 글은 통째로 가려지지만 아주 큰 글자의 한 귀퉁이나 빈 칸은 조금 가려도 읽을 수 있다
+  const at = (...items) => cornerOf(logoOf(placeLogo([page(...items)], logo(), { aspect: 16 / 9 }).slides[0])[0]);
+  const table = (text) => ({ t: 'table', x: 74, y: 51, w: 41, h: 92, size: 2.5, cols: [1, 1], rows: [1, 1], cells: Array.from({ length: 4 }, () => ({ text })) });
+  assert.equal(at(table('여덟'), text(18, 12, 30, { size: 5 }), text(12, 78, 20, { text: '2', size: 28 })), 'bl');
+  assert.equal(at(table(''), text(18, 12, 30, { size: 5 }), text(18, 90, 30, { size: 2.5, text: '아래에 쓴 작은 글' })), 'tr');
+});
+
+// 글자가 놓인 네모를 글자 수로 어림해 로고와 겹치는 것을 찾는다(장을 가득 채운 모눈은 빼고). room: 더 볼 거리. 비어 있는 구석인지 볼 때는 넉넉히 준다.
+const inked = (slide, aspect, room = -0.3) => {
+  const [mark] = logoOf(slide), half = [mark.w / 2, mark.h / aspect / 2];
+  return slide.items.filter((it) => {
+    if (it.rot && room < 0 || !['text', 'table', 'chart'].includes(it.t) || it.t === 'table' && it.w > 90 && it.h > 90) return false;
+    let hw = it.w / 2, hh = it.h / aspect / 2, cx = it.x;
+    if (it.t === 'text') {
+      const rows = it.text.split('\n').map((row) => [...row].reduce((n, c) => n + (c === ' ' ? 0.3 : /[ -~]/.test(c) ? 0.6 : room > 0 ? 1 : 0.9), 0) * it.size), wide = Math.min(it.w, Math.max(...rows));
+      cx = it.align === 'l' ? it.x - it.w / 2 + wide / 2 : it.align === 'r' ? it.x + it.w / 2 - wide / 2 : it.x;
+      hw = wide / 2; hh = ((rows.length - 1) * (it.lh || 1.3) + (room > 0 ? 1.05 : 0.8)) * it.size / 2;
+    }
+    const turn = (it.rot || 0) * Math.PI / 180, c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn));
+    [hw, hh] = [hw * c + hh * s, hw * s + hh * c];
+    return Math.abs(cx - mark.x) < hw + half[0] + room && Math.abs(it.y - mark.y) / aspect < hh + half[1] + room;
+  });
+};
+test('알아서: 한 벌로 쓰는 틀은 어느 모양에서도 비어 있는 구석이 있으면 로고가 글과 표, 차트를 가리지 않는다', () => {
+  let pages = 0; const hidden = [];
+  for (const ratio of RATIOS.filter((r) => !r.banner)) {
+    setup(ratio.aspect);
+    for (const cover of SHARED_LAYOUTS.filter((l) => l.set && l.cover)) {
+      const deck = deckOf(cover).map((l, i) => cleanDesign({ id: `pagelogo${i}`, bg: l.bg, items: layoutItems(l.id) }));
+      const spots = (more) => placeLogo(deck, logo(0.7), { aspect: ratio.aspect, ...more }).slides;
+      const free = ['tr', 'tl', 'br', 'bl'].map((corner) => spots({ corner, size: 9 * 0.65 }));
+      spots().forEach((slide, i) => {
+        if (!logoOf(slide).length) return;
+        pages++;
+        const under = inked(slide, ratio.aspect);
+        if (under.length && free.some((list) => !inked(list[i], ratio.aspect, 2.5).length)) hidden.push(`${ratio.id} ${cover.group} ${i + 1}쪽: ${under.map((it) => it.text || it.t).join(' / ')}`);
+      });
+    }
+  }
+  assert.ok(pages > 1500, String(pages));
+  assert.deepEqual(hidden, []);
 });
 
 test('첫 장 빼기, 한 장에만 넣기, 빼기', () => {

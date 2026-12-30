@@ -78,6 +78,10 @@ export function cleanAlt(value) {
   const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   return Array.from(text).slice(0, ALT_LIMIT).join('');
 }
+// 저절로 맞춘 크기(room): 원래 크기 size, 너비 w 와 지금 맞춰 둔 크기 nowSize, 너비 nowW. 틀에서 온 큰 글(text-fit.js)에는 틀에 적힌 글 text 와 그 글꼴 font 도 적고, 표(table-edit.js)에는 줄어 있을 때만 적는다.
+export const ROOM_TEXT = 40;
+export const cleanRoom = ({ t, room } = {}) => ((t === 'table' || (t === 'text' && typeof room?.text === 'string' && room.text.trim() && room.text.length <= ROOM_TEXT)) && ['size', 'w', 'nowSize', 'nowW'].every((k) => Number.isFinite(room?.[k]) && room[k] >= 0 && room[k] <= 200)
+  ? { room: { ...(t === 'text' ? { text: room.text, ...(typeof room.font === 'string' && /^[\w-]{1,64}$/.test(room.font) ? { font: room.font } : {}) } : {}), size: room.size, w: room.w, nowSize: room.nowSize, nowW: room.nowW } } : {});
 export const isSlideItem = item => item?.layout === 'slide' || item?.source?.kind === 'pptx';
 export const itemTextLimit = (item, ordinary = DOCUMENT_LIMITS.text) => isSlideItem(item) ? Math.max(ordinary, SLIDE_LIMITS.text) : ordinary;
 export function pageLimits(page, ordinary = DOCUMENT_LIMITS) {

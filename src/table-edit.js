@@ -5,8 +5,9 @@
 // 도구 막대를 누르면 글쓰기(live)는 끝나지만 고른 칸(pick)은 남아서, 색 · 정렬이 그 칸에 들어간다.
 import { el } from './dom.js';
 import { icon } from './icons.js';
-import { cleanItem } from './model.js';
+import { autoSized, cleanItem } from './model.js';
 import { placeItem } from './render.js';
+import { tableInPage, tableLow } from './table-fit.js';
 import { TABLE_LIMITS, TABLE_LINE, TABLE_HEAD, BORDER_KINDS, tableDims, tableOwners, cellAt, tableRange, wholeTable, nextCell, insertRows, insertCols, deleteRows, deleteCols,
   mergeCells, splitCells, patchCells, setCellText, tableLength, setBorders, dragCol, dragRow, rowHeights, withHeights, evenRows, evenCols, pastedTable, rangeText, fillCells, rangeLook, styleTable } from './table.js';
 
@@ -64,6 +65,7 @@ export function createTableEditor(host) {
     return hold ? topFixed(item, next) : next;
   }
   const tidy = (item) => cleanItem(item, { keepSpaces: true });
+  const OVER = '표가 장 아래로 넘어갔어요. ';
 
   // ---------- 칸에 글 쓰기 ----------
   const read = (td) => td.innerText.replace(/\u00a0/g, ' ');
@@ -130,7 +132,7 @@ export function createTableEditor(host) {
     const over = next.y + next.h / 2 > 100.5 && t.y + t.h / 2 <= 100.5 && !next.rot;
     host.put(next);
     host.onChange();
-    if (over) host.notify('표가 장 아래로 넘어갔어요. 글자를 줄이거나 줄을 나눠 다음 장에 옮겨 주세요.', 5000);
+    if (over) host.notify(`${OVER}글자를 줄이거나 줄을 나눠 다음 장에 옮겨 주세요.`, 5000);
   }
   cardEl.addEventListener('input', (e) => {
     if (!live || !live.td.contains(e.target)) return;
@@ -388,6 +390,11 @@ export function createTableEditor(host) {
     host.put(next, { rebuild: true });
     const grown = fit(next);
     if (grown !== next) host.put(tidy(grown));
+    const more = next.rows.length > t.rows.length || next.cols.length > t.cols.length;
+    if (!next.rot && (more || (autoSized(table()) && (next.rows.length < t.rows.length || next.cols.length < t.cols.length)))) {
+      host.put(tableInPage(table(), Math.max(97, Math.min(100, tableLow(t))), fit));
+      if (more && tableLow(table()) > 100.5) host.notify(`${OVER}더 줄이면 글자를 읽기 어려워요. 줄을 나눠 다음 장에 옮겨 주세요.`, 5000);
+    }
     host.renderUi();
     host.onChange();
     // 색 고르는 창처럼 값을 적는 칸에 있으면 그 자리를 뺏지 않는다

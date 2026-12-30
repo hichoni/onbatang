@@ -2,7 +2,7 @@
 // Package parts follow ISO/IEC 29500 PresentationML; ZIP creation stays dependency-free.
 import {projectCamera} from '../src/slide-flow.js';
 import {zipStore} from './zip.js';
-import {cleanDesign, settings, fontList, backgroundOf, hangsPunctuation} from '../src/model.js';
+import {autoSized, cleanDesign, settings, fontList, backgroundOf, hangsPunctuation} from '../src/model.js';
 import {designToBlob, designSheet} from '../src/export.js';
 import {itemView, paintCard} from '../src/render.js';
 import {sceneFrame} from '../src/scene.js';
@@ -135,7 +135,9 @@ function typeface(item, warn) {
   if (font?.id !== 'gothic' && !font?.exportFamily && (!font?.family || /^mc-|^gai-/.test(font.family))) warn('FONT_NAME_INFERRED', '글꼴의 표시 이름을 사용했어요. PowerPoint에서 글꼴 이름을 확인해 주세요.', {font: family});
   return family;
 }
-function nativeText(item, box, id, size, warn) {
+// 한 줄의 너비를 넓게 어림한 값(글자 크기의 배수). 제목 글꼴이 없는 PC 에서는 맑은 고딕, 굴림 같은 더 넓은 글꼴로 바뀐다: 한글 한 자가 글자 크기만 하다.
+const roomNeeded = text => Math.max(...text.split('\n').map(line => [...line].reduce((sum, ch) => sum + (ch < 'ᄀ' ? .7 : 1.05), 0)));
+function nativeText(item, box, id, size, warn, whole) {
   const requestedSize = item.size * size.width / 12700;
   if (!Number.isFinite(requestedSize) || requestedSize < 100 || requestedSize > 400000) fail('UNSUPPORTED_FONT_SIZE', 'PowerPoint에서 편집할 글자 크기는 1~4000pt여야 해요. 글자 크기를 바꾸거나 그림 PPTX로 내보내 주세요.', {elementId: item.id, pointSize: requestedSize / 100});
   const family = typeface(item, warn), fontSize = Math.round(requestedSize);
@@ -152,13 +154,16 @@ function nativeText(item, box, id, size, warn) {
   for (const piece of runPieces(item.text, item.runs)) piece.text.split('\n').forEach((part, k) => { if (k) lines.push([]); if (part) lines[lines.length - 1].push({ text: part, run: piece.run }); });
   const runsXml = (pieces) => (pieces.length ? pieces : [{ text: '', run: null }]).map(({ text, run }) => `<a:r>${run ? propsOf(run) : properties}<a:t xml:space="preserve">${xml(text)}</a:t></a:r>`).join('');
   const inset = item.bgc ? Math.round(item.size * size.width / 100 * .5) : 0;
+  // 화면에서 저절로 넘어간 줄이 없는 글(whole)은 글꼴이 바뀌어 넓어져도 줄이 넘어가지 않게 적는다. 칸은 그대로라 가운데와 오른쪽 맞춤의 자리도 그대로다.
+  // 칸이 넉넉한 글은 어떤 글꼴로도 넘어가지 않으니 그대로 둔다: PowerPoint 에서 길게 고치면 줄이 저절로 바뀐다.
+  const keep = item.nowrap || whole && item.size * roomNeeded(item.text) > item.w - (item.bgc ? item.size : 0);
   // CSS line-height multiplies the font size. DrawingML percentages multiply
   // the font's normal line metrics instead, making otherwise identical text taller.
   // Exact points preserve the authored baseline distance without shrinking text
   // to an explicit frame whose visible overflow may be intentional in the editor.
   const lineSpacing = Math.round(requestedSize * (item.lh || 1.25));
   const paragraphs = lines.map(pieces => `<a:p><a:pPr algn="${{l: 'l', c: 'ctr', r: 'r'}[item.align] || 'ctr'}" hangingPunct="${hangsPunctuation(item) ? 1 : 0}"><a:lnSpc><a:spcPts val="${lineSpacing}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft></a:pPr>${runsXml(pieces)}<a:endParaRPr ${style}/></a:p>`).join('');
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(item.id || `글상자 ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${item.bgc ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${item.bgc ? solid(item.bgc, item.op) : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="${item.nowrap ? 'none' : 'square'}" lIns="${inset}" rIns="${inset}" tIns="${Math.round(inset * .44)}" bIns="${Math.round(inset * .44)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[item.valign] || 't'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(item.id || `글상자 ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${item.bgc ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${item.bgc ? solid(item.bgc, item.op) : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="${keep ? 'none' : 'square'}" lIns="${inset}" rIns="${inset}" tIns="${Math.round(inset * .44)}" bIns="${Math.round(inset * .44)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[item.valign] || 't'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
 }
 // 표 → PowerPoint 표(고칠 수 있다). 줄 높이는 화면에서 잰 높이(heights: EMU)를 그대로 적는다. PowerPoint 는 맞닿은 두 칸에 같은 선이 적혀 있어야 그 선을 그린다.
 function nativeTable(item, box, id, size, heights, warn) {
@@ -174,6 +179,7 @@ function nativeTable(item, box, id, size, heights, warn) {
   const level = (r, c) => (r === 0 ? cellOf(0, c).bt ?? 1 : r === R ? cellOf(R - 1, c).bb ?? 1 : owners[(r - 1) * C + c] === owners[r * C + c] ? 0 : cellOf(r, c).bt ?? 1);
   const edge = (tag, k) => { const w = Math.round(k * item.line * cq); return w > 0 ? `<a:${tag} w="${w}" cap="flat" cmpd="sng" algn="ctr">${solid(item.lc)}<a:prstDash val="solid"/></a:${tag}>` : `<a:${tag} w="0"><a:noFill/></a:${tag}>`; };
   const pad = Math.round(item.size * cq);
+  // 옆 여백은 글이 붙는 쪽만 화면과 같게 둔다. PowerPoint 의 맑은 고딕은 화면의 본고딕보다 넓어서, 양쪽을 다 두면 한 줄이던 칸이 두 줄이 되고 표가 아래로 길어진다.
   const tc = (r, c) => {
     const at = r * C + c, own = owners[at], r0 = Math.floor(own / C), c0 = own % C, cell = item.cells[own], look = cellLook(item, r0, c0, cell), first = own === at;
     const sz = Math.round(item.size * look.z * size.width / 12700);
@@ -183,7 +189,7 @@ function nativeTable(item, box, id, size, heights, warn) {
     const para = `<a:pPr algn="${{l: 'l', c: 'ctr', r: 'r'}[look.align]}"><a:lnSpc><a:spcPts val="${Math.round(sz * TABLE_LEADING)}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr>`;
     const span = first ? `${cell.cs > 1 ? ` gridSpan="${cell.cs}"` : ''}${cell.rs > 1 ? ` rowSpan="${cell.rs}"` : ''}` : `${r0 !== r && cell.cs > 1 && c0 === c ? ` gridSpan="${cell.cs}"` : ''}${c0 !== c && cell.rs > 1 && r0 === r ? ` rowSpan="${cell.rs}"` : ''}${c0 !== c ? ' hMerge="1"' : ''}${r0 !== r ? ' vMerge="1"' : ''}`;
     return `<a:tc${span}><a:txBody><a:bodyPr/><a:lstStyle/>${lines.map(parts => `<a:p>${para}${parts.join('')}${parts.length ? '' : props('endParaRPr')}</a:p>`).join('')}</a:txBody>`
-      + `<a:tcPr marL="${Math.round(pad * .5)}" marR="${Math.round(pad * .5)}" marT="${Math.round(pad * .3)}" marB="${Math.round(pad * .3)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[look.valign]}">${edge('lnL', upright(r, c))}${edge('lnR', upright(r, c + 1))}${edge('lnT', level(r, c))}${edge('lnB', level(r + 1, c))}${look.bgc ? solid(look.bgc) : '<a:noFill/>'}</a:tcPr></a:tc>`;
+      + `<a:tcPr marL="${Math.round(pad * (look.align === 'l' ? .5 : .1))}" marR="${Math.round(pad * (look.align === 'r' ? .5 : .1))}" marT="${Math.round(pad * .3)}" marB="${Math.round(pad * .3)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[look.valign]}">${edge('lnL', upright(r, c))}${edge('lnR', upright(r, c + 1))}${edge('lnT', level(r, c))}${edge('lnB', level(r + 1, c))}${look.bgc ? solid(look.bgc) : '<a:noFill/>'}</a:tcPr></a:tc>`;
   };
   const rows = tall.map((h, r) => `<a:tr h="${h}">${widths.map((_, c) => tc(r, c)).join('')}</a:tr>`).join('');
   return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${xml(item.id || `표 ${id}`)}" descr="${xml(item.alt || tableSummary(item))}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
@@ -208,8 +214,8 @@ export function equationSize(item, box) {
   const em = Math.min(box.w / w, box.h / h) * 1000;   // EMU
   return Math.max(100, Math.min(400000, Math.round(em / 12700 * 100)));
 }
-function canvasBlob(canvas) {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new PptxExportError('RASTER_FAILED', '그림을 파일로 만들지 못했어요.')), 'image/png'));
+function canvasBlob(canvas, type = 'image/png') {
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new PptxExportError('RASTER_FAILED', '그림을 파일로 만들지 못했어요.')), type, .92));
 }
 async function imageElement(url, signal) {
   abort(signal);
@@ -229,7 +235,8 @@ async function imageElement(url, signal) {
   if (!image.naturalWidth || !image.naturalHeight) fail('IMAGE_UNAVAILABLE', '사진 크기를 읽지 못했어요.');
   return image;
 }
-async function photo(item, signal) {
+// PPTX 에 넣는 사진은 PNG 나 JPG 여야 해서 WebP 는 바꾼다: 비치는 곳이 있으면 PNG, 없으면 둘 가운데 작은 것(사진은 JPG 가 PNG 의 5분의 1쯤이다). 장을 그림으로 그릴 때(raster)는 WebP 그대로 쓴다: PNG 로 바꾸면 열 배 넘게 커져 사진 한 장의 한도(300만 글자)를 넘는다.
+async function photo(item, signal, {raster = false} = {}) {
   const response = await fetch(item.url, {signal, method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer'});
   if (!response.ok) fail('IMAGE_UNAVAILABLE', '사진 파일을 읽지 못했어요.');
   const blob = await response.blob(); abort(signal);
@@ -237,11 +244,14 @@ async function photo(item, signal) {
   const url = URL.createObjectURL(blob);
   try {
     const image = await imageElement(url, signal);
-    if (['image/png', 'image/jpeg'].includes(blob.type)) return {blob, width: image.naturalWidth, height: image.naturalHeight};
+    if (['image/png', 'image/jpeg', ...(raster ? ['image/webp'] : [])].includes(blob.type)) return {blob, width: image.naturalWidth, height: image.naturalHeight};
     const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
     if (canvas.width * canvas.height > 16777216) fail('IMAGE_SIZE_LIMIT', '사진 해상도가 너무 커요.');
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    return {blob: await canvasBlob(canvas), width: canvas.width, height: canvas.height};
+    const context = canvas.getContext('2d'); context.drawImage(image, 0, 0);
+    const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
+    let clear = false; for (let i = 3; i < data.length && !clear; i += 4) clear = data[i] < 255;
+    const png = await canvasBlob(canvas), jpeg = clear ? null : await canvasBlob(canvas, 'image/jpeg');
+    return {blob: jpeg && jpeg.size < png.size ? jpeg : png, width: canvas.width, height: canvas.height};
   } finally { URL.revokeObjectURL(url); }
 }
 async function prepareRaster(design, signal, aspect) {
@@ -249,7 +259,7 @@ async function prepareRaster(design, signal, aspect) {
   for (const item of prepared.items) {
     if (item.t === 'yt') fail('UNSUPPORTED_VIDEO', '연결한 동영상은 PPTX로 내보낼 수 없어요. 그림으로 바꾼 뒤 다시 저장해 주세요.');
     if (item.t !== 'image') continue;
-    const {blob} = await photo(item, signal);
+    const {blob} = await photo(item, signal, {raster: true});
     item.url = await new Promise((resolve, reject) => {
       const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob);
     });
@@ -313,18 +323,38 @@ async function tableHeights(item, size) {
   try { const list = [...node.querySelectorAll('tr')].map(tr => tr.getBoundingClientRect().height); return list.length === saved.length && list.every(h => h > 0) ? list.map(h => h / 960 * size.width) : saved; }
   finally { card.remove(); }
 }
-async function textHeight(item, size, warn) {
-  if (item.h) return item.h * size.height / 100;
+// 저절로 넘어간 줄을 화면과 같은 곳에서 나눈 글. 줄 앞의 빈칸을 줄 바꿈으로 바꾸어 글자 수가 같으니 부분 서식(runs)도 제자리다.
+// 낱말 가운데서 나뉜 줄이 있으면 나누지 않는다.
+function brokenText(node, text) {
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), range = document.createRange(), tops = [], out = text.split('');
+  for (let part = walk.nextNode(); part; part = walk.nextNode()) for (let k = 0; k < part.length; k++) { range.setStart(part, k); range.setEnd(part, k + 1); tops.push(range.getBoundingClientRect().top); }
+  if (tops.length !== text.length) return '';
+  for (let k = 1, last = 0; k < text.length; k++) {
+    if (/\s/.test(text[k])) continue;
+    if (tops[k] > tops[last] + 2 && !text.slice(last, k).includes('\n')) { if (last === k - 1) return ''; out[k - 1] = '\n'; }
+    last = k;
+  }
+  return out.join('');
+}
+// 글상자의 높이(EMU)와, 저절로 넘어간 줄이 없는지(whole: 화면이 없으면 모른다). 높이를 정한 글상자도 줄은 재어 본다.
+// 저절로 크기를 맞춘 제목은 자리에 빠듯해서, 넘어간 줄을 그 자리에서 나눈 글(text)을 함께 준다.
+async function textFrame(item, size, warn) {
+  const fixed = item.h ? item.h * size.height / 100 : 0;
   if (typeof document !== 'undefined' && document.body) {
-    await document.fonts?.ready;
     const card = paintCard(document.createElement('div'), 'paper'); card.className = 'fe-card';
     card.style.cssText = `position:fixed;left:-20000px;top:0;width:960px;height:${960 / size.aspect}px;visibility:hidden;pointer-events:none;`;
     card.style.setProperty('--fe-ratio', String(size.aspect));
-    const node = itemView({...item, rot: 0, fx: false, fy: false}); card.append(node); document.body.append(card);
-    try { const height = node.getBoundingClientRect().height; if (height > 0) return height / 960 * size.width; } finally { card.remove(); }
+    const node = itemView({...item, h: undefined, rot: 0, fx: false, fy: false}), tall = () => node.getBoundingClientRect().height; card.append(node); document.body.append(card);
+    try {
+      // 아직 보지 않은 장의 글꼴은 이때 처음 받는다: 한 번 재어 받기 시작하게 한 뒤 기다린다
+      tall(); await document.fonts?.ready;
+      const height = tall(), text = autoSized(item) ? brokenText(node, item.text) : ''; node.style.whiteSpace = 'pre';
+      if (height > 0) return {height: fixed || height / 960 * size.width, whole: !!text || Math.abs(tall() - height) < 1, text: text || item.text};
+    } finally { card.remove(); }
   }
+  if (fixed) return {height: fixed, whole: false};
   warn('TEXT_HEIGHT_APPROXIMATE', '글상자 높이를 줄 수로 계산했어요. PowerPoint에서 줄 바꿈을 확인해 주세요.');
-  return Math.max(1, item.text.split('\n').length) * item.size * size.width / 100 * (item.lh || 1.25) + (item.bgc ? item.size * size.width / 100 * .44 : 0);
+  return {height: Math.max(1, item.text.split('\n').length) * item.size * size.width / 100 * (item.lh || 1.25) + (item.bgc ? item.size * size.width / 100 * .44 : 0), whole: false};
 }
 
 /** Every slide is exported, or the operation rejects without a partial download.
@@ -352,6 +382,7 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
   if (typeof title !== 'string' || title.length > 1000) fail('INVALID_TITLE', '파일 제목을 확인해 주세요.');
   xml(title);
   const slideSize = dimensions(size, aspect), input = structuredClone(slides), warnings = [], files = [], media = [], content = [], slideIds = [];
+  const photos = new Map();   // 사진 주소 → 받아 둔 사진(media: 담은 파일 이름). 여러 장에 놓은 같은 사진은 한 번만 담는다
   const topics = [];   // 장마다 그 장에서 시작하는 주제 이름(PowerPoint 의 구역)
   let byteCount = 0, noted = false;
   const add = (name, value) => { const bytes = typeof value === 'string' ? encoder.encode(value) : value; byteCount += bytes.length + name.length * 2 + 100; if (byteCount > PPTX_MAX_BYTES) fail('PPTX_SIZE_LIMIT', 'PPTX 파일이 128MB를 넘어요. 자료를 나누어 내보내 주세요.'); files.push({name, bytes}); };
@@ -376,7 +407,7 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
     if (design.notes) relations.push([`rId${relations.length + 1}`, 'notesSlide', `../notesSlides/notesSlide${pageNumber}.xml`]);
     const full = {x: 0, y: 0, w: slideSize.width, h: slideSize.height};
     async function raster(result, name, item = {}, box = full, crop = '') {
-      const mediaName = await addImage(result, warn(pageNumber, item.id));
+      const mediaName = result?.media || await addImage(result, warn(pageNumber, item.id));
       const relation = `rId${relations.length + 1}`; relations.push([relation, 'image', `../media/${mediaName}`]);
       shapes.push(picture(box, shapes.length + 2, relation, name, item, crop));
     }
@@ -404,11 +435,14 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
       }
       for (let itemIndex = 0; itemIndex < design.items.length; itemIndex += 1) {
         abort(signal); const item = design.items[itemIndex], itemWarn = warn(pageNumber, item.id), id = shapes.length + 2;
-        if (item.t === 'text') shapes.push(nativeText(item, itemBox(item, slideSize, await cancellable(textHeight(item, slideSize, itemWarn), signal)), id, slideSize, itemWarn));
-        else if (item.t === 'shape' && nativeShapes.has(item.shape)) shapes.push(nativeShape(item, itemBox(item, slideSize), id, slideSize));
+        if (item.t === 'text') {
+          const frame = await cancellable(textFrame(item, slideSize, itemWarn), signal);
+          shapes.push(nativeText({...item, text: frame.text ?? item.text}, itemBox(item, slideSize, frame.height), id, slideSize, itemWarn, frame.whole));
+        } else if (item.t === 'shape' && nativeShapes.has(item.shape)) shapes.push(nativeShape(item, itemBox(item, slideSize), id, slideSize));
         else if (item.t === 'link') { shapes.push(nativeLink(item, id, slideSize)); if (item.label) shapes.push(nativeLinkLabel(item, shapes.length + 2, slideSize)); }
         else if (item.t === 'image' && item.mask === 'none') {
-          const loaded = await photo(item, signal), box = itemBox(item, slideSize), sourceAspect = loaded.width / loaded.height, targetAspect = box.w / box.h;
+          const loaded = photos.get(item.url) || await photo(item, signal); photos.set(item.url, loaded); loaded.media ||= await addImage(loaded, itemWarn);
+          const box = itemBox(item, slideSize), sourceAspect = loaded.width / loaded.height, targetAspect = box.w / box.h;
           const horizontal = sourceAspect > targetAspect, crop = Math.max(0, Math.round((1 - (horizontal ? targetAspect / sourceAspect : sourceAspect / targetAspect)) * 50000));
           const c=item.crop,explicit=c?`<a:srcRect l="${Math.round(c.x*100000)}" t="${Math.round(c.y*100000)}" r="${Math.round((1-c.x-c.w)*100000)}" b="${Math.round((1-c.y-c.h)*100000)}"/>`:null;
           await raster(loaded, item.id || `사진 ${id}`, item, box, explicit??(crop ? `<a:srcRect ${horizontal ? `l="${crop}" r="${crop}"` : `t="${crop}" b="${crop}"`}/>` : ''));

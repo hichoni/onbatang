@@ -135,57 +135,74 @@ const wide = (line) => Array.from(line).reduce((n, c) => n + (/\s/.test(c) ? 0.3
 function inkBox(it, a) {
   const box = boxOfItem(it, a);
   if (it.t !== 'text') return box;
-  const lines = String(it.text || '').split('\n').map((l) => wide(l) * it.size), inner = Math.max(it.w, 0.1);
-  const tall = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l / inner - 0.02)), 0) * it.size * (it.lh || 1.3) / 2;
-  const hw = it.bgc ? box.hw : Math.min(box.hw, Math.max(...lines) / 2 + it.size * 0.2);
+  const em = it.size * (it.bold ? 1.05 : 1), lines = String(it.text || '').split('\n').map((l) => wide(l) * em), inner = Math.max(it.w, 0.1), lh = it.lh || 1.3;
+  // 줄은 낱말 사이에서 바뀌고, 상자보다 긴 낱말만 가운데에서 끊긴다
+  const rows = String(it.text || '').split('\n').reduce((n, l) => {
+    let used = 0;
+    for (const word of l.split(' ')) {
+      const long = wide(word) * em, next = used ? used + em * 0.32 + long : long;
+      if (used && next > inner * 1.02) { n++; used = long; } else used = next;
+      while (used > inner * 1.02) { n++; used -= inner; }
+    }
+    return n + 1;
+  }, 0);
+  const tall = (rows * lh - (it.bgc ? 0 : Math.max(0, lh - 1.05))) * it.size / 2;          // 첫 줄 위와 끝 줄 아래의 줄 사이는 빈 곳이다
+  const hw = it.bgc ? box.hw : Math.min(box.hw, Math.max(...lines) / 2 + it.size * (it.align === 'c' ? 0.2 : 0.1));
   const cx = it.align === 'l' ? box.cx - box.hw + hw : it.align === 'r' ? box.cx + box.hw - hw : box.cx;
   if (!good(it.h)) return { ...box, cx, hw, hh: tall };
   const hh = Math.min(box.hh, tall), up = it.valign === 'middle' ? 0 : it.valign === 'bottom' ? 1 : -1;
   return { ...box, cx, cy: box.cy + up * (box.hh - hh), hw, hh };
 }
-// 돌린 조각은 돌린 뒤에 감싸는 네모로 본다.
-function extent(it, a) {
+/** 조각이 실제로 보이는 네모 [왼쪽, 위, 오른쪽, 아래](장 너비의 % 단위). 돌린 조각은 돌린 뒤에 감싸는 네모로 본다. */
+export function inkExtent(it, a) {
   const { cx, cy, hw, hh } = inkBox(it, a), t = (Number(it.rot) || 0) * Math.PI / 180, c = Math.abs(Math.cos(t)), s = Math.abs(Math.sin(t));
   const turnX = it.x + (cx - it.x) * Math.cos(t) - (cy - it.y / a) * Math.sin(t), turnY = it.y / a + (cx - it.x) * Math.sin(t) + (cy - it.y / a) * Math.cos(t);
   const w = hw * c + hh * s, h = hw * s + hh * c;
   return [turnX - w, turnY - h, turnX + w, turnY + h];
 }
-// 로고를 그 네모(장 너비의 % 단위)에 놓을 때 가리는 정도. 글과 표는 조금만 닿아도 크게, 꾸밈은 작게 센다.
+// 로고를 그 네모(장 너비의 % 단위)에 놓을 때 가리는 정도 { sum, hits, lost }. 글과 표는 조금만 닿아도 크게, 꾸밈은 작게 센다.
+// hits 는 가려지는 글과 표, 차트의 수이고 lost 는 가려지는 글자 수의 어림이다. 아주 큰 글자의 귀퉁이나 표의 빈 칸은 가려도 읽을 수 있어 작게 나온다.
 function cost(items, spot, a) {
   const area = (spot[2] - spot[0]) * (spot[3] - spot[1]);
-  let sum = 0;
+  let sum = 0, hits = 0, lost = 0;
   for (const it of items) {
     if (!it || isSchoolLogo(it) || it.op === 0) continue;
-    if (['shape', 'image', 'art'].includes(it.t) && full(it)) continue;             // 장을 가득 채운 바탕
-    const b = extent(it, a), ox = Math.min(b[2], spot[2]) - Math.max(b[0], spot[0]), oy = Math.min(b[3], spot[3]) - Math.max(b[1], spot[1]);
+    const empty = it.t === 'table' && !it.cells?.some((cell) => cell?.text);
+    if (full(it) && (empty || ['shape', 'image', 'art'].includes(it.t))) continue;  // 장을 가득 채운 바탕(모눈으로 깐 빈 표도)
+    const b = inkExtent(it, a), ox = Math.min(b[2], spot[2]) - Math.max(b[0], spot[0]), oy = Math.min(b[3], spot[3]) - Math.max(b[1], spot[1]);
     if (!(ox > 0 && oy > 0)) continue;
     const part = ox * oy / area;
     if (it.t === 'shape') sum += part > 0.98 ? 0.05 : 0.4 * part;                   // 색을 깐 면 위에 통째로 올라가는 것은 괜찮다
     else if (it.t === 'image') sum += part;
     else if (it.t === 'art' || it.t === 'emoji') sum += 0.7 * part;
     else if (it.t === 'link') sum += 0.2 * part;
-    else sum += part > 0.01 ? 1 + part : 0;
+    else if (part > 0.01) { sum += 1 + part; hits++; if (!empty) lost += ox * oy / (it.size || 3) ** 2; }
   }
-  return sum;
+  return { sum, hits, lost };
 }
+// 네 구석이 모두 막힌 장에서 차례로 해 보는 [크기, 글과 띄울 틈]
+const TRIES = [[1, 0.6], [0.8, 0.6], [0.65, 0.6], [0.65, 0]];
 
 /**
  * 로고를 모든 장의 같은 구석에 놓는다. 앞에 놓은 로고가 있으면 바꾼다. 받은 목록과 장은 고치지 않는다.
  * - corner: 'auto' 면 글과 그림을 가장 적게 가리는 구석을 고른다(비기면 오른쪽 위, 왼쪽 위, 오른쪽 아래, 왼쪽 아래 차례).
+ *   그 구석에 글이나 표, 차트가 있는 장에서만 비어 있는 다른 구석으로 옮기고, 모두 막혔으면 조금 줄인다. 구석을 골라 주면 모든 장이 그대로 따른다.
+ * - home: 'auto' 에서 되도록 쓸 구석을 미리 정한다.
  * - at: 그 장에만 놓는다. 콕 집어 고른 것이므로 skipFirst 보다 먼저다.
- * 돌려주는 것: { slides, placed(놓은 장 수), skipped(자리가 없거나 장 전체가 웹사이트나 활동이라 건너뛴 장 수), corner(놓은 구석) }
+ * 돌려주는 것: { slides, placed(놓은 장 수), skipped(자리가 없거나 장 전체가 웹사이트나 활동이라 건너뛴 장 수), corner(놓은 구석), moved(다른 구석으로 옮긴 장 수) }
  */
-export function placeLogo(slides, logo, { corner = 'auto', size = LOGO_SIZE.base, plate = false, skipFirst = false, aspect, at } = {}) {
+export function placeLogo(slides, logo, { corner = 'auto', home = '', size = LOGO_SIZE.base, plate = false, skipFirst = false, aspect, at } = {}) {
   const list = Array.isArray(slides) ? slides : [], a = aspectOf(aspect), one = at !== undefined && at !== null;
   const onPlate = !!plate && !!logo?.plate, url = onPlate ? logo.plate : logo?.url, raw = good(logo?.ratio) ? logo.ratio : 1;
   const fixed = LOGO_CORNERS.includes(corner) ? corner : null;
-  if (typeof url !== 'string' || !url) return { slides, placed: 0, skipped: 0, corner: fixed || LOGO_CORNERS[0] };
+  if (typeof url !== 'string' || !url) return { slides, placed: 0, skipped: 0, corner: fixed || LOGO_CORNERS[0], moved: 0 };
   const ratio = onPlate ? (good(logo.plateRatio) ? logo.plateRatio : plateRatioOf(raw)) : raw;
-  const box = logoBox(ratio, clamp(Number.isFinite(Number(size)) && size !== null ? Number(size) : LOGO_SIZE.base, LOGO_SIZE.min, LOGO_SIZE.max), a);
-  const spotOf = (c) => ({ x: c[1] === 'r' ? 100 - box.mx - box.w / 2 : box.mx + box.w / 2, y: c[0] === 'b' ? 100 - box.my - box.h / 2 : box.my + box.h / 2 });
-  const itemFor = (slide, where) => {
+  const whole = clamp(Number.isFinite(Number(size)) && size !== null ? Number(size) : LOGO_SIZE.base, LOGO_SIZE.min, LOGO_SIZE.max);
+  const base = logoBox(ratio, whole, a);
+  const spotOf = (c, box = base) => ({ x: c[1] === 'r' ? 100 - box.mx - box.w / 2 : box.mx + box.w / 2, y: c[0] === 'b' ? 100 - box.my - box.h / 2 : box.my + box.h / 2 });
+  const itemFor = (slide, where, box = base) => {
     // 장을 확대해 보여 주는 화면(camera)이 있으면 그 화면의 구석에 온다.
-    const cam = cameraAllowed(slide) && cleanCamera(slide.camera) || { x: 50, y: 50, z: 1 }, spot = spotOf(where);
+    const cam = cameraAllowed(slide) && cleanCamera(slide.camera) || { x: 50, y: 50, z: 1 }, spot = spotOf(where, box);
     const { w, h, layout } = stored(box.w / cam.z, box.h / cam.z);
     return {
       t: 'image', ...(layout ? { layout } : {}), x: round(cam.x + (spot.x - 50) / cam.z, 1e4), y: round(cam.y + (spot.y - 50) / cam.z, 1e4), rot: 0, op: 100, lock: false,
@@ -202,33 +219,63 @@ export function placeLogo(slides, logo, { corner = 'auto', size = LOGO_SIZE.base
   const wanted = (i) => (one ? i === at : !(skipFirst && i === 0));
   const able = list.map((slide, i) => wanted(i) && !!slide && !covered(slide) && roomFor(slide));
 
-  let where = fixed;
+  const shown = (i) => projectCamera({ ...list[i], items: Array.isArray(list[i].items) ? list[i].items : [] }).items;
+  const costOf = (items, c, box = base, gap = TRIES[0][1]) => { const { x, y } = spotOf(c, box); return cost(items, [x - box.w / 2 - gap, (y - box.h / 2) / a - gap, x + box.w / 2 + gap, (y + box.h / 2) / a + gap], a); };
+  const views = fixed ? [] : list.map((slide, i) => able[i] && shown(i));
+  let where = fixed || home;
   if (!where) {
-    const gap = 0.6;
-    const costs = LOGO_CORNERS.map((c, order) => {
-      const { x, y } = spotOf(c), spot = [x - box.w / 2 - gap, (y - box.h / 2) / a - gap, x + box.w / 2 + gap, (y + box.h / 2) / a + gap];
-      let sum = 0, n = 0;
-      list.forEach((slide, i) => { if (able[i]) { n++; sum += cost(projectCamera({ ...slide, items: Array.isArray(slide.items) ? slide.items : [] }).items, spot, a); } });
-      return sum + order * n * 0.01;       // 거의 비기면 앞의 구석
-    });
+    const costs = LOGO_CORNERS.map((c, order) => views.reduce((sum, items) => sum + (items ? costOf(items, c).sum + order * 0.01 : 0), 0));       // 거의 비기면 앞의 구석
     where = LOGO_CORNERS[costs.indexOf(Math.min(...costs))];
   }
+  // 그 장에서 놓을 [구석, 크기]
+  const placeOf = (i) => {
+    if (fixed || !costOf(views[i], where).hits) return [where, base];
+    let best = null;
+    for (const [k, gap] of TRIES) {
+      const box = logoBox(ratio, whole * k, a);
+      best = LOGO_CORNERS.map((c) => ({ c, box, ...costOf(views[i], c, box, gap) })).sort((p, q) => !!p.hits - !!q.hits || p.lost - q.lost || p.sum - q.sum)[0];
+      if (!best.hits) break;
+    }
+    return [best.c, best.box];
+  };
 
-  let placed = 0, skipped = 0;
+  let placed = 0, skipped = 0, moved = 0;
   const next = list.map((slide, i) => {
     if (!wanted(i)) return !one && i === 0 && slide ? without(slide) : slide;
     if (!able[i]) { skipped++; return without(slide); }      // 옛 로고가 남아 두 가지 로고가 섞이지 않게
     placed++;
-    const items = Array.isArray(slide.items) ? slide.items : [], old = items.filter(isSchoolLogo), fresh = itemFor(slide, where);
+    const items = Array.isArray(slide.items) ? slide.items : [], old = items.filter(isSchoolLogo), [corner, box] = placeOf(i), fresh = itemFor(slide, corner, box);
+    if (corner !== where) moved++;
     // 앞에 놓은 로고의 이름표를 물려받아야 그 로고에 이은 연결선이 끊기지 않는다.
     const id = old.find((it) => it.id)?.id || newId('e');
     if (old.length === 1 && items[items.length - 1] === old[0] && old[0].id && same(old[0], { ...fresh, id })) return slide;
     return { ...slide, items: [...items.filter((it) => !isSchoolLogo(it)), { ...fresh, id }] };
   });
-  return { slides: next, placed, skipped, corner: where };
+  return { slides: next, placed, skipped, corner: where, moved };
 }
 const same = (a, b) => { const keys = Object.keys(b); return Object.keys(a).length === keys.length && keys.every((k) => a[k] === b[k]); };
 const without = (slide) => (slide?.items?.some?.(isSchoolLogo) ? { ...slide, items: slide.items.filter((it) => !isSchoolLogo(it)) } : slide);
+
+/**
+ * 모양을 바꾼 장들(slides)의 로고를 새 모양의 구석에 다시 놓는다. before: 바꾸기 전의 장들, from · to: 장의 가로 ÷ 세로.
+ * 자료에서 가장 많이 쓴 구석을 그대로 쓰고, 글을 가리면 '알아서'처럼 비어 있는 구석으로 옮긴다.
+ * 글을 가려도 모든 장이 한 구석이었으면 직접 고른 구석이니 그대로 따르고, 구석에 없던 로고(손으로 옮긴 것)는 건드리지 않는다.
+ */
+export function reseatLogos(slides, before, from, to) {
+  const spots = before.map((slide) => {
+    const old = slide.items.find(isSchoolLogo);
+    if (!old) return null;
+    const corner = (old.y < 50 ? 't' : 'b') + (old.x < 50 ? 'l' : 'r'), logo = { url: old.url, ratio: old.h / old.w / from }, { z } = cameraAllowed(slide) && cleanCamera(slide.camera) || { z: 1 };
+    const size = old.w * z / logoBox(logo.ratio, 10, from).w * 10, put = placeLogo([slide], logo, { corner, size, aspect: from }).slides[0].items.find(isSchoolLogo);
+    return put && Math.abs(put.x - old.x) < 1 && Math.abs(put.y - old.y) < 1 ? { corner, logo, size } : null;
+  });
+  const found = spots.filter(Boolean), most = (c) => found.filter((v) => v.corner === c).length;
+  if (!found.length) return slides;
+  const home = LOGO_CORNERS.reduce((a, b) => (most(b) > most(a) ? b : a)), size = Math.max(...found.map((v) => v.size));
+  const put = (slide, i, aspect, corner) => placeLogo([slide], spots[i].logo, { corner, home, size, aspect });
+  const corner = most(home) === found.length && before.some((slide, i) => spots[i] && put(slide, i, from, 'auto').moved) ? home : 'auto';
+  return slides.map((slide, i) => (spots[i] ? put(slide, i, to, corner).slides[0] : slide));
+}
 
 /** 우리가 놓은 로고를 모두 뺀다. removed 는 로고를 뺀 장의 수이고, 로고가 없던 장은 같은 객체로 남는다. */
 export function removeLogo(slides) {

@@ -251,6 +251,8 @@ export async function renameTemplate(id, name) {
     give(row);
   }));
 }
+/** 내 틀과 우리 학교 묶음을 모두 지운다. 여럿이 돌려 쓰는 기기에서 다음 사람에게 넘기기 전에 쓴다. */
+export const clearShelf = () => run([KITS, TEMPLATES, PAGES], 'readwrite', (store) => { for (const name of [KITS, TEMPLATES, PAGES]) store(name).clear(); });
 /** 틀과 그 장들을 함께 지운다. */
 export const removeTemplate = (id) => run([TEMPLATES, PAGES], 'readwrite', (store) => {
   store(TEMPLATES).delete(String(id));
