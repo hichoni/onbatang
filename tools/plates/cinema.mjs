@@ -106,7 +106,7 @@ const CUTS = {
 const base = { film: 0.35, exposure: 1, bounces: 4, spp: 260, quality: 0.84, far: 90 };
 
 // 표지의 주인공: 벽에 비친 손 그림자가 지우개를 잡으려 한다
-const star = { ...base, w: 1200, h: 1200, cam: [0, 1.7, 17], at: [0, 2.42, 0], fov: 20.6, post: flatPost(1200), glsl: `${LIB}${ERASER}
+const star = { ...base, quality: 0.62, w: 1200, h: 1200, cam: [0, 1.7, 17], at: [0, 2.42, 0], fov: 20.6, post: flatPost(1200), glsl: `${LIB}${ERASER}
 float c2(vec2 p,vec2 a,vec2 b,float r1,float r2){ vec2 pa=p-a,ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.); return length(pa-ba*h)-mix(r1,r2,h); }
 float hand(vec2 p){ p.x-=.42; float d=smin(c2(p,vec2(6.4,5.3),vec2(3.55,3.72),.70,.36),c2(p,vec2(3.55,3.72),vec2(2.75,3.24),.36,.50),.2); d=smin(d,c2(p,vec2(2.62,3.18),vec2(2.12,3.0),.50,.44),.35);
  float f=1e3;
@@ -123,7 +123,7 @@ M mat(float id,vec3 p,vec3 n){ PW=p; if(id<.5){ vec3 c=p.y<.01&&n.y>.5?RED*.75*(
 
 
 // 나오는 사람: 돋보기, 전화기, 몽당연필, 자명종. 네 칸을 나란히 찍고, 쪽에서는 한 칸씩 동그랗게 잘라 쓴다(칸의 가운데는 가로 1/8, 3/8, 5/8, 7/8)
-const cast = { ...base, w: 2200, h: 550, cam: [0, 5.2, 70], at: [0, 1.95, 0], fov: 4.18, spp: 160, quality: 0.84, post: flatPost(550, { grain: 0.06 }), glsl: `${LIB}${LENS}${PHONE}${PENCIL}${CLOCK}
+const cast = { ...base, w: 2200, h: 550, cam: [0, 5.2, 70], at: [0, 1.95, 0], fov: 4.18, spp: 160, quality: 0.6, post: flatPost(550, { grain: 0.06 }), glsl: `${LIB}${LENS}${PHONE}${PENCIL}${CLOCK}
 float cell(float x){ return clamp(floor(x/5.1)+2.,0.,3.); }
 float mid(float c){ return (c-1.5)*5.1; }
 float gate(vec3 p){ float c=cell(p.x); return mix(.30,1.,smoothstep(2.9,1.5,length((p-vec3(mid(c)+.1,1.9,-.6)).xy))); }

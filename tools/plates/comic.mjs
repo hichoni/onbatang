@@ -258,13 +258,13 @@ function goggles(ctx, w, h, x, y, k, line = 8, gap = 12) {
 
 const plate = (w, h, k, draw, more) => ({ w: Math.round(w * k), h: Math.round(h * k), quality: 0.62, ...more, draw: (ctx) => { ctx.scale(Math.round(w * k) / w, Math.round(h * k) / h); draw(ctx, w, h); } });
 export default {
-  'comic-burst': plate(1600, 1600, 1, burst, { quality: 0.4 }),
+  'comic-burst': plate(1600, 1600, 0.75, burst, { quality: 0.4 }),
   'comic-erupt': plate(1100, 1000, 1, erupt, { cut: true }),
   'comic-stopper': plate(620, 620, 0.9, flying, { cut: true, quality: 0.8 }),
   'comic-pour': plate(900, 1300, 0.9, pour),
   'comic-press': plate(1080, 1340, 0.9, press, { cut: true }),
-  'comic-neck': plate(1600, 1100, 1, neck, { quality: 0.56 }),
-  'comic-fly': plate(1100, 1240, 0.9, fly, { quality: 0.55 }),
+  'comic-neck': plate(1600, 1100, 0.8, neck, { quality: 0.56 }),
+  'comic-fly': plate(1100, 1240, 0.75, fly, { quality: 0.55 }),
   'comic-balloon': plate(760, 1500, 0.86, balloon, { cut: true }),
   'comic-tap': plate(960, 1340, 0.8, tap, { quality: 0.55 }),
   'comic-smash': plate(1200, 1100, 0.86, smash, { cut: true }),
