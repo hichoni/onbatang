@@ -123,6 +123,20 @@ test('먼저 넣은 도형이 새 도형을 다 담을 만큼 크면 그것도 �
   await nothing(page); await put(page, 'rect'); await paint(page, '도형 색', '#ffd43b'); await field(page, '크기').fill('300'); await soon(page, 250); await nothing(page); await put(page, 'star'); assert.equal(await lastShape(doc), 'rgb(224, 49, 49)'); assert.deepEqual(errors, []);
 });
 
+test('겹쳐 넣은 것의 앞뒤는 지웠다 되돌리거나 글이 바뀌는 장을 다녀와도 넣은 차례 그대로이고, 저장본도 같다', options, async t => {
+  // 둘째 장의 숫자는 별을 넣은 뒤에 바뀐다. 넣은 때와 글이 달라진 별만 다른 장에서 빠졌다가 다시 들어온다.
+  const count = pages('', ['#ffffff', '#ffffff']).replace('go(0)</script>', "go(0);let k=0;addEventListener('onbatang:change',()=>{all[1].querySelector('h1').textContent=k++?'책 9권':'책 1권'})</script>"), {page, doc, context, errors} = await setup(t, count), turn = async name => { await button(page, name).click(); await soon(page, 250); };
+  const order = f => f.evaluate(() => [...document.querySelectorAll('[data-onba-shape]')].filter(n => n.getBoundingClientRect().width).map(n => n.dataset.onbaShape).join()), top = f => f.evaluate(() => document.elementsFromPoint(innerWidth / 2, innerHeight / 2).find(n => n.closest('[data-onba-shape]')).closest('[data-onba-shape]').dataset.onbaShape);
+  await turn('다음 장'); await put(page, 'star'); await turn('이전 장'); await turn('다음 장'); await nothing(page); await put(page, 'rect'); await nothing(page); await put(page, 'circle'); assert.equal(await order(doc), 'star,rect,circle');
+  for (let i = 0; i < 2; i++) { await turn('이전 장'); await turn('다음 장'); assert.equal(await order(doc), 'star,rect,circle', '장을 다녀온 뒤'); }
+  await page.keyboard.press('Control+z'); await soon(page); await page.keyboard.press('Control+z'); await soon(page); assert.equal(await order(doc), 'star');
+  await page.keyboard.press('Control+y'); await page.keyboard.press('Control+y'); await soon(page); assert.equal(await order(doc), 'star,rect,circle'); const front = await top(doc);
+  // 맨 뒤의 별을 지우고 되돌린다
+  await nothing(page); await page.locator('.cv-hx-frame').focus(); for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); await soon(page); if (/별/.test(await picked(page))) break; } assert.match(await picked(page), /별/);
+  await page.keyboard.press('Delete'); await soon(page); assert.equal(await order(doc), 'rect,circle'); await undo(page); assert.equal(await order(doc), 'star,rect,circle', '지운 것을 되돌린 뒤'); assert.equal(await top(doc), front);
+  const shown = await alone(context, await save(page)); await shown.evaluate(() => window.onbatangPresentation.go(1)); await soon(shown, 300); assert.equal(await order(shown), 'star,rect,circle'); assert.equal(await top(shown), front); assert.deepEqual(errors, []);
+});
+
 test('긴 쪽에 넣거나 붙인 것은 위에 붙는 머리줄을 덮지 않고, 저장본도 같다', options, async t => {
   const long = base(`<style>header{position:sticky;top:0;z-index:10;height:90px;background:#123}section{height:900px;background:#fff}.made{position:relative}</style><header id="head"></header><section id="a"></section><section id="b" class="made"></section><section id="c"><a id="float" style="position:fixed;right:20px;bottom:20px;z-index:20;width:120px;height:120px;background:#c33"></a><i style="position:absolute;z-index:-1;width:300px;height:300px;background:#0a0"></i></section><section></section>`), {page, doc, at, context, errors} = await setup(t, long);
   const top = f => f.evaluate(() => { const n = document.querySelector('[data-oe^="n"]'), r = n.getBoundingClientRect(); scrollBy({top: r.top - 40, behavior: 'instant'}); const v = n.getBoundingClientRect(), hit = document.elementsFromPoint(v.left + v.width / 2, 60).filter(n => n.localName !== 'onba-edit-ui')[0]; return [v.top < 60 && v.bottom > 60, hit.id]; });

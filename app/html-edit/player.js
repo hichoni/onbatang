@@ -192,8 +192,9 @@ export function installEdits(first) {
     }
     return state.before.get(node);
   };
-  function busy(node) {
-    const t = clock(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000) { r.t = t; r.n = 0; } r.n++; rate.set(node, r);
+  /** 발표의 스크립트가 자꾸 다시 쓰는 글이면 1초 쉰다. 새 글(key)을 잇달아 친 것은 세지 않는다. 세면 빨리 친 글이 화면에 늦게 나오고, 고치는 칸에는 덜 친 글이 남는다. */
+  function busy(node, key) {
+    const t = clock(), r = rate.get(node) || { t, n: 0 }; if (t - r.t > 1000 || r.key !== key) { r.t = t; r.n = 0; r.key = key; } r.n++; rate.set(node, r);
     if (r.n <= 20) return false; if (!resting) resting = wait(() => { resting = 0; later(); }, 1000); return true;
   }
   const note = (list) => { for (const { target, addedNodes } of list) { stirred.add(target); for (const n of addedNodes) joined.add(n); } };
@@ -209,7 +210,7 @@ export function installEdits(first) {
   function content(node, edit, mine = true) {
     let was = state.before.get(node); const key = edit.html ?? edit.text;
     if (key !== undefined) {
-      if (mine && !(was?.touched && was.last === key) && !busy(node)) {
+      if (mine && !(was?.touched && was.last === key) && !busy(node, key)) {
         // 쪼갠 글을 이어서 고치면 앞에 나누어 담은 것을 먼저 거둔다. 그 위에 또 나누면 비운 조각이 빠져 빈칸이 사라진다.
         was = keep(node, edit); if (edit.split) for (const undo of (was.log || []).splice(0).reverse()) undo(); log = was.log ||= [];
         if (edit.text !== undefined) { lines(node, edit.text); was.want = flat(edit.text); } else {
@@ -242,6 +243,8 @@ export function installEdits(first) {
     if (id !== edit.id) node.setAttribute(ATTR, edit.id);
     state.nodes.set(edit.id, node);
   }
+  /** 이 칸에서 바로 위에 놓일 것: 고친 목록에서 뒤에 있는 것 가운데 맨 앞의 것. 빼 두었거나 지웠던 것이 다시 들어올 때 뒤에 넣은 것 위로 올라오면 저장본과 앞뒤가 달라진다. */
+  function above(edit, home) { const next = new Set(state.edits.slice(state.edits.indexOf(edit) + 1).filter((e) => e.add).map((e) => e.id)); return [...home.children].find((n) => next.has(n.getAttribute(ATTR))) || null; }
   function place() {
     note(observer.takeRecords()); const now = scene(), parsing = document.readyState === 'loading', mine = new Map(), todo = [];
     // 1. 스크립트가 다른 글로 바꾼 요소에서 물러난다. 같은 요소를 장마다 다시 쓰는 발표에서 고친 것이 다른 장에 남지 않게 한다.
@@ -269,7 +272,7 @@ export function installEdits(first) {
         // 문서를 아직 읽는 중이면 뒤에 올 형제들보다 앞에 놓인다. 다 읽은 뒤에 넣는다.
         if (!node && parsing) continue;
         // 빼 두었던 것은 새로 만들어 넣는다. 문서에서 한 번 빠진 영상은 저절로 돌지 않는다.
-        const fresh = !node && !aside.has(edit.id); node ||= aside.get(edit.id)?.cloneNode(true) || made(edit, home); aside.delete(edit.id); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.append(node);
+        const fresh = !node && !aside.has(edit.id); node ||= aside.get(edit.id)?.cloneNode(true) || made(edit, home); aside.delete(edit.id); state.nodes.set(edit.id, node); if (node.parentElement !== home) home.insertBefore(node, above(edit, home));
         if (fresh) content(node, edit);      // 속을 먼저 채워야, 그 안에서 바꾼 그림(번호에 하이픈이 있는 것)이 이번에 제자리를 찾는다
         if (!parsing) check(node); mine.set(edit, true); continue;
       }

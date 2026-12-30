@@ -1,5 +1,5 @@
 // 고치던 것을 이 기기(브라우저의 IndexedDB '<저장소 이름>-html-edit')에 임시로 적어 두고 되살린다. 서버로는 보내지 않는다.
-//   files    칸: 처음 연 HTML. 열쇠는 그 글의 SHA-256
+//   files    칸: 처음 연 HTML(파일로, 파일을 적지 못하는 창에서는 글로). 열쇠는 그 글의 SHA-256
 //   pictures 칸: 고치면서 넣은 큰 그림의 자료. 열쇠는 그 자료의 SHA-256(창이 닫히는 때에 적으면 임의의 이름). 있는 것은 다시 쓰지 않는다.
 //   jobs     칸: 고치던 것 { name, updated, count, edits }. 열쇠는 파일과 같다. 큰 그림이 있던 자리에는 그림의 열쇠(picture)를 적는다.
 // 치는 중인 글은 담지 않는다. 치기를 마쳐야 고친 목록에 들어온다.
@@ -58,7 +58,7 @@ export async function listDrafts() {
     return (await sweep()).map(({ key, name, updated, count }) => ({
       key, name, updated, count, drop: () => sweep((k) => k === key),
       async html() {
-        try { return await (await run('readonly', ({ files }) => files.get(key))).text(); }
+        try { const file = await run('readonly', ({ files }) => files.get(key)); return typeof file === 'string' ? file : await file.text(); }
         catch (error) { console.warn(error); throw Error('고치던 파일을 이 기기에서 읽지 못했어요. 처음에 연 HTML 파일을 다시 열면 이어서 고칠 수 있어요.'); }
       },
     }));
@@ -85,8 +85,8 @@ export async function moveDrafts(from, to) {
 
 /** 파일 하나의 임시 저장. 연 뒤에 저장소 이름이 바뀌면(계정이 바뀜) 더 적지도 지우지도 않는다. */
 export async function openDraft(html, name) {
-  const space = storageName(), file = new Blob([html]), key = await sum(file), sums = new Map(), written = new Set();
-  let turn = 0;
+  const space = storageName(), blob = new Blob([html]), key = await sum(blob), sums = new Map(), written = new Set();
+  let turn = 0, file = blob;
   const here = () => space === storageName();
   return {
     /** 고치던 것 { name, updated, count, edits }. 없거나 읽지 못하면 null */
@@ -110,7 +110,7 @@ export async function openDraft(html, name) {
         big.set(picture, src); light.push({ ...rest, picture });
       }
       if (mine !== turn || !here()) return;      // 그림을 재는 사이에 더 새 것을 적었거나 지웠다
-      await run('readwrite', ({ files, pictures, jobs }) => {
+      const save = () => run('readwrite', ({ files, pictures, jobs }) => {
         // 다른 창이 치웠을 수 있어 있는지 보고 쓴다. 급할 때는 묻지 않고 처음 쓰는 것만 쓴다.
         const put = (store, id, value) => {
           if (hurry) { if (!written.has(id)) store.put(value, id); return; }
@@ -119,6 +119,7 @@ export async function openDraft(html, name) {
         put(files, key, file); for (const [id, src] of big) put(pictures, id, src);
         return jobs.put({ name, updated: Date.now(), count: edits.length, edits: light }, key);
       }, hurry);
+      try { await save(); } catch (error) { if (file !== blob || error?.name !== 'UnknownError') throw error; file = html; await save(); }      // 사파리의 개인 정보 보호 창은 파일을 적지 못한다. 글로 적는다.
       for (const id of [key, ...big.keys()]) written.add(id);
     },
     async drop() { turn++; written.clear(); if (here()) await sweep((k) => k === key); },
