@@ -114,7 +114,8 @@ export function tidy(e) {
   for (const key of ['split', 'live', 'svg', 'same']) if (e[key] === true) out[key] = true;
   if (words(e.sig) && e.sig.includes('|')) out.sig = e.sig;
   if (Number.isInteger(e.scene)) out.scene = e.scene;
-  if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 12);
+  if (Array.isArray(e.ctx)) out.ctx = e.ctx.filter(words).slice(0, 60);
+  if (Array.isArray(e.span) && e.span.length === 2 && e.span.every(Number.isInteger)) out.span = [...e.span];
   if (/^(w|h|wh)$/.test(e.fit)) out.fit = e.fit;
   const path = route(e.path); if (path) out.path = path;
   if (e.add) { const to = route(e.add.path); if (!to || !words(e.add.tag) || !/^[a-z][\w-]*$/i.test(e.add.tag) || REFUSED.test(e.add.tag)) return null; out.add = { tag: e.add.tag, attrs: pairs(e.add.attrs, /^[a-z][\w:.-]*$/i), path: to }; }
@@ -141,7 +142,44 @@ export function followEdits(doc) { const list = listOf(doc); if (list.length) do
 /** 새로 넣은 그림의 자료가 적히는 속성. 문서에 자리 잡은 그림은 요소에만 자료를 두고 목록에는 담지 않는다. */
 const PICTURE = { img: 'src', image: 'href' };
 
+/** 겉에 있는 틀이 화면을 다 채우는지. 스크립트를 막은 빈 틀에 겉만 놓고 재 본다. */
+function fills(doc) {
+  const room = document.createElement('iframe'), copy = doc.cloneNode(true); copy.querySelectorAll('link').forEach((n) => n.remove()); for (const name of ['src', 'srcdoc']) copy.querySelector('iframe').removeAttribute(name);
+  room.setAttribute('sandbox', 'allow-same-origin'); room.style.cssText = 'position:fixed;left:-2000px;top:0;width:1280px;height:720px;border:0;visibility:hidden'; document.body.append(room);
+  try { const page = room.contentDocument; page.write((doc.compatMode === 'CSS1Compat' ? '<!doctype html>' : '') + copy.documentElement.outerHTML); page.close(); const r = page.querySelector('iframe').getBoundingClientRect(); return r.width > 1200 && r.height > 680; } finally { room.remove(); }
+}
+/**
+ * 문서 전체를 화면을 채우는 틀 하나(iframe srcdoc)에 담아 둔 HTML 이면 안쪽 문서(html)와, 그 자리에 고친 문서를 넣는 함수(wrap)를 준다. 겉은 글자 하나까지 그대로 둔다. old: 겉에 utf-8 이 아닌 글자 모음이 적혀 있어 그 이름만 바꾸었는지.
+ * 겉에 다른 것이 보이거나 돌아가는 코드가 있으면 null. 틀에서 스크립트를 막아 두었으면(sandbox) 고친 모양을 입히지 못하므로 그때도 꺼내지 않는다.
+ */
+function framed(input) {
+  const find = /<iframe(?=[\s/])/gi, part = /[\s/]*([^\s"'>/=][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|[^\s"'>]+))?/y, MARK = 'onba-html-inside';
+  const only = (doc) => {
+    const node = doc.querySelector('iframe'), shut = node?.getAttribute('sandbox') ?? null; if (node?.getAttribute('srcdoc') !== MARK || node.parentNode !== doc.body || (shut !== null && !/(^|\s)allow-scripts(\s|$)/i.test(shut))) return false;
+    if ([...doc.body.childNodes].some((n) => n !== node && n.nodeType !== 8 && !(n.nodeType === 3 && !n.data.trim())) || [...doc.querySelectorAll('*')].some((n) => [...n.attributes].some((a) => /^on/i.test(a.name)))) return false;
+    return [...doc.head.children].every((n) => n.matches('title,meta,style,link') && /^(|content-type|content-language|x-ua-compatible)$/i.test(n.httpEquiv || '')) && fills(doc);
+  };
+  for (let i = 0, m; i < 3 && (m = find.exec(input)); i++) {      // 주석이나 제목에 적힌 글일 수 있어 다음 것도 본다
+    let at = find.lastIndex, spot = null;
+    for (let a; part.lastIndex = at, a = part.exec(input); at = part.lastIndex) { const value = a[2] ?? a[3]; if (!spot && value && /^srcdoc$/i.test(a[1])) spot = [part.lastIndex - 1 - value.length, part.lastIndex - 1, value]; }
+    find.lastIndex = at; if (!spot) continue;
+    const [from, to, value] = spot, quote = input[to], read = (head) => new DOMParser().parseFromString(head + MARK + input.slice(to), 'text/html'); let head = input.slice(0, from), doc = read(head); if (!only(doc)) continue;
+    const old = foreign(doc); if (old) { head = head.replace(/(<meta\b[^>]*?charset\s*=\s*["']?\s*)[\w-]+/i, '$1utf-8'); if (foreign(read(head))) continue; }
+    const hold = doc.createElement('div'); hold.innerHTML = `<p title=${quote}${value}${quote}>`; const html = hold.firstChild.title; if (!html.trim()) continue;
+    return { html, old, wrap: (made) => head + made.replace(/&/g, '&amp;').replace(quote === '"' ? /"/g : /'/g, quote === '"' ? '&quot;' : '&#39;').replace(/\r/g, '&#13;') + input.slice(to) };
+  }
+  return null;
+}
 export function openSource(input) {
+  const box = framed(input); if (!box) return openWhole(input);
+  const source = openSource(box.html);
+  return { ...source, build(list, ...more) {
+    if (!list.length && !source.edits.length) return box.old ? box.wrap(box.html) : input;
+    const inner = source.build(list, ...more), made = box.wrap(inner); if (framed(made)?.html !== inner) throw Error('고친 것이 파일에 다 담기지 않아 저장을 멈췄어요. 마지막에 고친 것을 실행 취소하고 다시 저장해 주세요.');
+    return made;
+  } };
+}
+function openWhole(input) {
   const doc = new DOMParser().parseFromString(sealed(input), 'text/html'), long = !!doc.getElementById(DATA)?.dataset.long;
   // 속이 큰 것은 본문에만 적어 두었다(build). 목록에 다시 채운다.
   const edits = follow(doc, listOf(doc).map((e) => { const node = e.add && e.html === undefined && nodeAt(doc, e.id), html = node && padded(own(node)).innerHTML; return html ? { ...e, html } : e; }));
@@ -222,7 +260,7 @@ export function openSource(input) {
       out.head.append(data, player);
       const made = write(utf8(out));
       // 내보내기 전에 다시 읽어 본다. 고친 것이나 원본의 스크립트가 빠졌거나 원본의 짜임이 달라졌으면 망가진 파일을 주지 않는다.
-      const again = openSource(made), old = [...doc.scripts], now = [...again.inside.doc.scripts];
+      const again = openWhole(made), old = [...doc.scripts], now = [...again.inside.doc.scripts];
       // 처음 글을 담지 못한 긴 칸의 속은 고친 대로 남으므로 견주지 않는다.
       const open = new Set(light.filter((e) => /^\d+$/.test(e.id) && !e.path && e.orig === undefined && list.some((v) => v.id === e.id && (v.html ?? v.text) !== undefined)).map((e) => e.id)), same = (d) => shape(d, open) === shape(again.inside.doc, open);
       // 읽고 적기만 해도 짜임이 달라지는 원본(잘못 겹친 태그)은 그렇게 달라진 모습과 견준다.

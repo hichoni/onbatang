@@ -204,6 +204,8 @@ export function htmlEditClip(kit) {
   const jobs = { copy: take, cut, paste: (m) => kit.calm(() => paste(m.id)), given, pictures };
   return {
     key, press, clip: (e) => !!signals[e.type]?.(e),
+    // 안에 든 틀(iframe)을 누르면 그 문서가 눌림을 가져가고, 여기에는 초점이 그 틀로 옮겨 간 것만 남는다. 그 틀을 고르고 글쇠를 다시 받는다. 사람이 누르지 않았는데 안쪽 코드가 가져간 초점은 그냥 둔다.
+    draw() { const n = document.activeElement; if (n?.localName !== 'iframe' || !kit.editing() || !navigator.userActivation?.isActive) return; kit.finish(); n.blur(); window.focus(); post('focus'); kit.pick([n]); },
     hear: { clip: (m) => { if (kit.editing()) jobs[m.what]?.(m); }, brush: (m) => { if (m.what) style(m.what); else brush(m.on, m.keep); }, mode: () => { if (mine.brush) brush(false); } },
   };
 }

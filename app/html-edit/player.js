@@ -1,10 +1,11 @@
 // 고친 내용을 HTML 위에 다시 입히는 부분. 고치는 화면(runtime.js)과 저장한 파일이 같은 함수를 쓴다: 고칠 때 본 모습이 그대로 저장된다.
 // 문서 안에 글자로 넣어 돌리므로(toString) 바깥 것을 쓰지 않는다.
 //
-// 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, cls, live, path, add, orig, svg, fit }
+// 고친 것 하나: { id, css, html, text, src, split, sig, scene, ctx, span, cls, live, path, add, orig, svg, fit }
 // - id: 원본에 있던 요소는 숫자(원본에 data-oe 로 적어 둔다), 스크립트가 만든 요소는 'g…'(path 와 sig 로 찾는다),
 //   새로 넣은 요소는 'n…'(add), 그 안의 요소는 'n…-1' 꼴, 문서 전체의 색은 'root'. 'all-…'(장 차례, 메모, 글꼴)는 요소가 아니라서 자리와 모양을 입힐 때 건너뛴다
 // - sig · scene · ctx: 고칠 때의 글, 장 번호, 그 장에 있던 다른 글들. 한 요소를 장마다 다시 쓰는 발표에서 다른 장에 번지지 않게 한다.
+//   장 하나를 여러 조각으로 나누어 보이는 발표는 조각마다 번호가 다르다. 번호가 달라도 같은 장의 조각이면 입힌다(akin). span 은 고칠 때까지 같은 장으로 지나온 번호의 처음과 끝이다
 // - fit: 창 크기에 맞춰 커지고 작아지는 발표(w 너비, h 높이, wh 둘 가운데 작은 쪽). 고칠 때의 화면(1920x1080)에서 잰 px 를 지금 화면에 맞춰 늘이고 줄인다.
 // - css 는 스타일 시트의 !important 규칙으로 입힌다. 발표의 스크립트가 요소의 style 을 다시 써도 남는다. 움직임(transform)은 건드리지 않고 translate · rotate · scale 만 쓴다.
 // - 글은 요소를 새로 만들지 않고 글자만 바꾼다. 발표의 스크립트가 쥐고 있는 조각이 떨어져 나가면 다음 장에서 오류가 난다.
@@ -91,9 +92,9 @@ export function installEdits(first) {
   const signature = (node) => node.localName + '|' + (flat(say(node, true)).slice(0, 60) || (node.getAttribute('src') || node.getAttribute('href') || '').slice(-60));
   /** 시계나 쪽 번호처럼 숫자가 거의 전부인 글은 숫자가 달라도 같은 것으로 본다. */
   const soft = (sig = '') => ((sig.slice(sig.indexOf('|') + 1).match(/\p{L}/gu) || []).length <= 3 ? sig.replace(/\d+/g, '#') : sig);
-  /** 그 자리에 있는 글 조각들. 장 번호를 알려 주지 않는 발표에서 같은 장인지 가린다. */
+  /** 그 자리에 있는 글 조각들. 장 번호를 알려 주지 않는 발표에서 같은 장인지 가린다. 번호를 알려 주면 그림까지 적는다(marks). */
   function chunks(root) {
-    const out = [];
+    const out = []; if (scene() !== null) { for (const c of root.children) marks(c, out); return out; }
     for (const n of root.querySelectorAll('*')) {
       if (out.length >= 60) break;
       if (skip(n) || added(n) || n.closest(`[${OFF}]`) || ![...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim())) continue;
@@ -101,7 +102,7 @@ export function installEdits(first) {
     }
     return out;
   }
-  const here = (list, root, exact = false) => { if (!list?.length) return true; const as = exact ? (v) => v : (v) => soft('|' + v), now = new Set(chunks(root).map(as)); const kept = list.filter((v) => now.has(as(v))).length; return exact ? kept === list.length : kept * 2 >= list.length; };
+  const here = (list, root, exact = false) => { if (!list?.length) return true; const as = exact ? (v) => v.trim() : (v) => soft('|' + v), now = new Set(chunks(root).map(as)); const kept = list.filter((v) => now.has(as(v))).length; return exact ? kept === list.length : kept * 2 >= list.length; };
 
   // ---------- 자리 ----------
   const idAt = (n) => { for (const id of [n.getAttribute(ATTR), n.getAttribute(AWAY)]) if (id && /^(\d+|n.+)$/.test(id)) return id; return ''; };
@@ -126,14 +127,72 @@ export function installEdits(first) {
     return null;
   }
   const walk = (path) => { let node = anchor(path); for (const [tag, nth] of path.steps) if (!(node = same(node, tag)[nth - 1])) return null; return node || null; };
+
+  // ---------- 조각이 여럿인 장 ----------
+  const PEERS = 60, seen = new Map(), proven = new Set();      // seen: 지나온 조각의 번호 → 그때 화면에 있던 것. proven: 같은 장으로 본 것(고친 것과 두 조각의 번호)
+  const faint = (n) => !n.closest('h1,h2,h3,h4,h5,h6') && !!n.closest('button,nav,header,footer');
+  const told = (n) => ([...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) ? flat(say(n, true)).slice(0, 24) : '');
+  /** 요소와 그 안에 있는 글과 그림을 차례로 적는다. 고치기 전의 것으로 적는다. 앞에 빈칸이 있는 것(그림, 단추, 머리글과 꼬리글)은 장마다 되풀이되기 쉬워 다른 장을 가려낼 때만 쓴다. */
+  function marks(node, out = [], dim = faint(node)) {
+    if (out.length >= 300 || skip(node) || apart(node)) return out;
+    const was = state.before.get(node), inner = was?.touched ? (was.inner ||= parsed(node, was.html)) : node, name = node.localName, text = told(inner), back = /url\(([^)]+)/.exec(node.getAttribute('style'))?.[1];
+    const low = !/^h[1-6]$/.test(name) && (dim || /^(button|nav|header|footer)$/.test(name)); if (text) out.push(low ? ` ${text}` : text);
+    if (back || /^(img|image|video|canvas|svg|iframe)$/.test(name)) out.push(` ${name}|${(back || (was?.swapped ? was.src ?? was.href : node.getAttribute('src') ?? node.getAttribute('href')) || `${node.getAttribute('viewBox')}${node.querySelector('[d]')?.getAttribute('d')}`).slice(-60)}`);
+    for (const c of inner.children) marks(c, out, low); return out;
+  }
+  /** 요소의 둘레에 있는 것을 가까운 것부터 적는다. 자기 글은 뺀다. */
+  function around(node) {
+    const out = [];
+    for (let n = node; n.parentElement && n !== document.body; n = n.parentElement) { const words = told(n.parentElement); if (words) out.push(words); for (const c of n.parentElement.children) if (c !== n) marks(c, out); }
+    return out;
+  }
+  const inside = (a, b) => [...a].every((v) => b.has(v)), rough = (list) => new Set(list.filter((v) => /\p{L}/u.test(v)).map((v) => (v.includes('|') ? v.trim() : v.trim().replace(/\d+/g, '#'))));
+  const remember = (now) => { const all = rough(marks(document.body)); seen.set(now, [...seen.values()].find((v) => v.size === all.size && inside(v, all)) || all); };
+  /** 이것이 모두 들어 있는 화면 가운데 서로 다른 장이 있는지(머리글과 꼬리글만 남은 화면) */
+  const common = (list) => { const it = rough(list), all = [...new Set(seen.values())].filter((v) => inside(it, v)); return all.some((a) => all.some((b) => !inside(a, b) && !inside(b, a))); };
+  /** 이 조각에서 앞뒤로, 지나오면서 하나씩 늘어난 것을 본 데까지의 번호 */
+  function span(now) {
+    const grows = (k) => seen.has(k) && seen.has(k + 1) && inside(seen.get(k), seen.get(k + 1)); let from = now, to = now;
+    while (grows(from - 1)) from--; while (grows(to)) to++; return [from, to];
+  }
+  /**
+   * 고칠 때의 조각(edit.scene)과 지금 조각(now)이 같은 장인지. list 는 지금 둘레에 있는 것, own 은 고친 요소의 글이다.
+   * 조각은 차례로 늘어나므로 앞 조각에 있던 것은 뒤 조각에 모두 있어야 한다. 함께 있는 것이 장마다 되풀이되는 것뿐이어도 같은 장으로 보지 않는다.
+   */
+  function akin(edit, now, list, own = '') {
+    const key = `${edit.id} ${edit.scene} ${now}`; if (!edit.ctx) return false; if (proven.has(key)) return true;      // 둘레를 적지 않던 옛 저장본은 고친 조각에서만 입힌다
+    // 쪽 번호처럼 조각의 번호를 따라가는 숫자는 그만큼 옮겨서 견준다.
+    const from = edit.scene, { ctx } = edit, moved = (v, a, b) => v.trim().replace(/\d+/g, (x) => (x - a === 0 || x - a === 1 ? String(x - a + b).padStart(x.length, '0') : x));
+    const set = (l) => new Set(l.map((v) => v.trim())), was = set(ctx), is = set(list), both = list.filter((v) => was.has(v.trim()) || was.has(moved(v, now, from))), fresh = list.filter((v) => !both.includes(v)), lost = ctx.filter((v) => !is.has(v.trim()) && !is.has(moved(v, from, now)));
+    // 적어 둔 것이 많아 뒤를 자른 목록이면, 적어 둔 데까지만 견준다.
+    const end = ctx.length >= (edit.add ? 12 : PEERS) && both.length * 2 >= was.size ? list.lastIndexOf(both.at(-1)) : list.length;
+    if (now > from ? lost.length : list.slice(0, end).some((v) => fresh.includes(v))) return false;
+    const more = set(now > from ? fresh : lost).size, clue = (v) => !v.startsWith(' ') && (v.match(/\p{L}/gu) || []).length > 1, clues = set(both.filter(clue)).size;
+    if (!(clues || (more && clue(own))) || common([...both, own])) return false;
+    // 두 조각 사이는 지나오면서 본 대로 하나씩 늘어났어야 한다. 보지 못한 데가 있으면 달라진 개수(그대로면 함께 있는 글의 절반)보다 멀리 떨어진 것은 받지 않는다.
+    const a = Math.min(from, now), b = Math.max(from, now), trip = [...seen.keys()].filter((k) => k >= a && k <= b).sort((x, y) => x - y), [first, last] = edit.span || [];
+    if (trip.some((k, i) => i && !inside(seen.get(trip[i - 1]), seen.get(k)))) return false;
+    for (let k = a; k < b; k++) if (!(seen.has(k) && seen.has(k + 1)) && !(k >= first && k < last) && b - a > (more || clues / 2)) return false;
+    proven.add(key); return true;
+  }
+  /** 칸이 지금 화면에 보이지 않는 것이 분명한지. 속이 모두 절대 위치라 높이가 0 인 칸이나 상자를 만들지 않는 칸은 보이는 것으로 친다. */
+  const unseen = (n) => { const r = n.getBoundingClientRect(); return getComputedStyle(n).display !== 'contents' && (n.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false || (r.width > 0 && r.height > 0 && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight))); };
+  /** 넣은 것을 놓을 때 둘레에 있던 글과 그림(seats)이 아직 그 칸에 있는지. 발표가 칸의 속을 새로 그렸으면 글이 같아도 다른 장일 수 있다. */
+  const seats = new Map(), settled = (id, home) => { const all = seats.get(id) || []; return all.filter((n) => home.contains(n)).length * 2 > all.length; };
+  const off = (edit, now) => Number.isInteger(edit.scene) && now !== null && edit.scene !== now;
   function fits(edit, now) {
     if (Number.isInteger(edit.scene) && now !== null) return edit.scene === now;
     const root = anchor(edit.path || edit.add.path); return !!root && here(edit.ctx, root);
   }
   /** 스크립트가 만든 요소를 다시 찾는다. */
   function locate(edit, now = scene()) {
-    if (!edit.path || !fits(edit, now)) return null;
+    if (!edit.path) return null;
     const free = (n) => { const id = n.getAttribute(ATTR); return !id || id === edit.id || !state.edits.some((e) => e.id === id); };
+    if (off(edit, now)) {      // 다른 조각에서는 자리와 글이 꼭 같은 것만 찾는다. 이 조각에서 따로 고친 것이 있으면 그것에 내준다.
+      const n = walk(edit.path); if (!n || !free(n) || signature(n) !== edit.sig || state.edits.some((e) => e.path && e.scene === now && e.sig === edit.sig && walk(e.path) === n)) return null;
+      return akin(edit, now, around(n), faint(n) ? '' : flat(say(n, true)).slice(0, 24)) ? n : null;
+    }
+    if (!fits(edit, now)) return null;
     return find(edit.path, (n) => free(n) && signature(n) === edit.sig) || find(edit.path, (n) => free(n) && soft(signature(n)) === soft(edit.sig))
       || ((edit.live || (Number.isInteger(edit.scene) && now !== null)) && ((n) => (n && free(n) && n.localName === edit.path.steps.at(-1)?.[0] && (n.getAttribute('class') || '') === (edit.cls || '') ? n : null))(walk(edit.path))) || null;
   }
@@ -256,16 +315,18 @@ export function installEdits(first) {
       const sig = signature(node), strict = !edit.sig || sig === edit.sig || (edit.src !== undefined && node.getAttribute(node.namespaceURI === NS ? 'href' : 'src') === edit.src), other = Number.isInteger(edit.scene) && now !== null ? now !== edit.scene : !!edit.path && !edit.live;
       if (!strict && soft(sig) !== soft(edit.sig) && other) { node.removeAttribute(ATTR); if (/^\d+$/.test(edit.id)) { node.setAttribute(AWAY, edit.id); gone.set(edit.id, node); } state.nodes.delete(edit.id); state.before.delete(node); } else mine.set(edit, strict);
     }
+    if (now !== null && (!state.edits.length || state.edits.some((e) => e.ctx && e.scene !== undefined)) && (!seen.has(now) || stirred.size || joined.size)) remember(now);
     // 2. 아직 자리를 못 찾은 것을 찾는다.
     for (const edit of todo) {
       if (edit.add) {
         let node = state.nodes.get(edit.id); if (node && held(node)) continue;
         if (late.has(edit.id)) { node = !aside.has(edit.id) && document.querySelector(`[${ATTR}="${edit.id}"]`); if (node) { node.remove(); aside.set(edit.id, node); } continue; }
         const home = anchor(edit.add.path) && walk(edit.add.path); if (!node && home) node = document.querySelector(`[${ATTR}="${edit.id}"]`);
-        const off = Number.isInteger(edit.scene) && now !== null && edit.scene !== now;
-        // 그 장의 글이 그대로 남아 있으면(장마다 칸이 따로 있는 발표) 넘어가는 동안에도 둔다.
-        const stays = home && (!off && now !== null || (edit.ctx?.length ? here(edit.ctx, home, off) : !off));
+        // 그 장의 글이 그대로 남아 있으면(장마다 칸이 따로 있는 발표) 넘어가는 동안에도 둔다. 아직 가지 않아 보이지 않는 장에도 미리 놓는다. 모든 장을 한꺼번에 인쇄하는 발표가 있다.
+        const away = off(edit, now), rests = node?.isConnected && node.parentElement === home && settled(edit.id, home);
+        const stays = home && (away ? (!!edit.ctx?.length && here(edit.ctx, home, true) && (rests || unseen(home))) || akin(edit, now, chunks(home)) : now !== null || !edit.ctx?.length || here(edit.ctx, home));
         if (!stays) { if (node?.isConnected && home) node.remove(); if (node) state.nodes.set(edit.id, node); continue; }
+        if (!rests) seats.set(edit.id, [...home.querySelectorAll('*')].filter((n) => !skip(n) && !added(n) && (told(n) || n.localName === 'img')));
         // 문서를 아직 읽는 중이면 뒤에 올 형제들보다 앞에 놓인다. 다 읽은 뒤에 넣는다.
         if (!node && parsing) continue;
         // 빼 두었던 것은 새로 만들어 넣는다. 문서에서 한 번 빠진 영상은 저절로 돌지 않는다.
@@ -335,7 +396,8 @@ export function installEdits(first) {
   function describe(node, id) {
     const now = scene(), meta = { sig: signature(node), cls: node.getAttribute('class') || '' };
     if (node.namespaceURI === NS && node.localName !== 'svg') meta.svg = true;
-    if (/^g/.test(id)) meta.path = pathOf(node); if (now !== null) meta.scene = now; else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
+    if (/^g/.test(id)) meta.path = pathOf(node);
+    if (now !== null) { const old = state.edits.find((e) => e.id === id); meta.scene = now; if (meta.path && !(old && old.scene !== now)) { meta.ctx = around(node).slice(0, PEERS); meta.span = span(now); } } else if (meta.path) { const me = new Set([node, ...node.querySelectorAll('*')].map((n) => flat(say(n, true)).slice(0, 24))); meta.ctx = chunks(anchor(meta.path)).filter((v) => !me.has(v)).slice(0, 12); }
     return meta;
   }
   /** 정한 장 차례와 숨기기를 넘길 때도 쓸지. 고치는 동안에는 숨긴 장도 볼 수 있게 끈다. 켜도 지금 장에 그대로 있는다. */
