@@ -16,7 +16,7 @@ import { editContext, checkEdits, applyEdits, motionCatalog, titleOf, EDIT_LIMIT
 import { polishMotion } from './motion-polish.js';
 import {createAiCompose} from './ai-compose.js';
 import {emptyAiPage} from './ai-insert.js';
-import {settings} from '../src/model.js';
+import {autoSized,settings} from '../src/model.js';
 import {fitRooms} from '../src/text-fit.js';
 import {nativeComposeCatalog} from '../src/ai-compose.js';
 import {readStoryPhoto,ACCEPT_IMAGES} from './story-photos.js';
@@ -152,14 +152,16 @@ export function createAiHelper(host) {
     return picks.length <= 4 ? `${picks.map((i) => i + 1).join(' · ')}장` : `${first} ~ ${last}장 가운데 ${picks.length}장`;
   };
 
-  // 다듬은 글이 틀의 큰 글 자리에 들어가면 그 자리에 맞게 크기를 맞춘다(text-fit.js)
-  function applyFitted(list, ...rest) {
-    const made = applyEdits(list, ...rest);
-    return { ...made, slides: made.slides.map((slide, i) => {
-      if (slide === list[i]) return slide;
-      const was = new Map(list[i].items.map((it) => [it.id, it]));
-      return { ...slide, items: fitRooms(slide.items, host.aspect(), (it) => ['text', 'font', 'bold'].some((k) => was.get(it.id)?.[k] !== it[k])) };
-    }) };
+  // 다듬은 글이 틀의 큰 글 자리에 들어가면 그 자리에 맞게 크기를 맞춘다(text-fit.js).
+  // 크기나 너비도 함께 바꾸라는 지시면 그 값을 새 자리로 적어 두고, 넘치지 않을 만큼만 줄인다.
+  function fitBig(items, before) {
+    const was = new Map(before.map((it) => [it.id, it]));
+    const changed = (it) => ['text', 'font', 'bold'].some((k) => was.get(it.id)?.[k] !== it[k]);
+    return fitRooms(items.map((it) => {
+      const old = was.get(it.id);
+      if (it.t !== 'text' || !old || !autoSized(old) || autoSized(it) || !changed(it)) return it;
+      return { ...it, room: { ...it.room, ...(it.size === old.size ? {} : { size: it.size }), ...(it.w === old.w ? {} : { w: it.w }), nowSize: it.size, nowW: it.w } };
+    }), host.aspect(), changed);
   }
 
   // ---------- 결과 카드(미리 보기 → 적용) ----------
@@ -173,7 +175,7 @@ export function createAiHelper(host) {
     const notes = el('p', { class: 'cv-down-note cv-assist-note' });
     const actions = el('div', { class: 'cv-assist-actions' });
     const stopPlays = () => { for (const stop of box._stops || []) { stop(); stops.delete(stop); } box._stops = []; };
-    const preview = () => applyFitted(base, checked.ops, ctx, { limits, skip });
+    const preview = () => applyEdits(base, checked.ops, ctx, { limits, skip, fitBig });
     const full = applyEdits(base, checked.ops, ctx, { limits });
     const extra = [...note];
     if (checked.dropped.length) extra.push(`지시 ${checked.dropped.length}개는 온바탕이 쓸 수 없는 것이라 뺐어요.`);
@@ -248,7 +250,7 @@ export function createAiHelper(host) {
       const blocked = host.blocked();
       if (blocked) { notes.hidden = false; notes.textContent = blocked; return; }
       const current = host.slides();
-      const done = applyFitted(current, checked.ops, ctx, { limits, skip });
+      const done = applyEdits(current, checked.ops, ctx, { limits, skip, fitBig });
       if (!done.count) {
         notes.hidden = false;
         notes.textContent = done.stale.length ? '부탁한 뒤에 그 장을 고치셔서 적용하지 않았어요. 다시 부탁해 주세요.' : '바꿀 것이 없어요.';

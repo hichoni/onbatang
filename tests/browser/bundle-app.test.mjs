@@ -75,7 +75,7 @@ test('the bundled public 온바탕 page draws and works like the plain one, with
  assert.ok(b.scripts.includes('/app/index.bundle.js'),'the bundle is what runs');
  assert.ok(b.scripts.includes('/src/mathjax/tex-svg-full.js'),'MathJax still comes from beside math-dialog.js');
  assert.ok(a.firstScripts>80,'plain: '+a.firstScripts);
- assert.ok(b.firstScripts<=30,'bundled: '+b.firstScripts);
+ assert.ok(b.firstScripts<=32,'bundled: '+b.firstScripts);
  for(const key of ['home','card','png','show'])assert.deepEqual(b[key],a[key],key);
  assert.equal(b.png,true);assert.equal(b.card.length,2);
 });

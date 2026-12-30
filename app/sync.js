@@ -137,20 +137,24 @@ export function createPusher(sync, { delay = 1500, retry = 20000, onDone = () =>
     const job = waiting.get(id);
     if (!job) return;
     waiting.delete(id);
-    await running.get(id);
+    const before = running.get(id);
     const go = (async () => {
+      await before;
       try {
         await sync.push(job.record);
         onDone(id, true);
+        return true;
       } catch (ex) {
         console.warn(ex);
         onDone(id, false);
         if (!waiting.has(id) && !job.retried) waiting.set(id, { record: job.record, retried: true, timer: setTimeout(() => send(id), retry) });
+        return false;
       }
     })();
     running.set(id, go);
-    await go;
+    const ok = await go;
     if (running.get(id) === go) running.delete(id);
+    return ok;
   }
   return {
     /** 그 그림을 곧 올린다(delay 안에 또 부르면 마지막 것만). */
@@ -160,10 +164,11 @@ export function createPusher(sync, { delay = 1500, retry = 20000, onDone = () =>
       if (old) clearTimeout(old.timer);
       waiting.set(record.id, { record, timer: setTimeout(() => send(record.id), delay) });
     },
-    /** 기다리는 올리기를 바로 한다(꾸미는 화면을 나갈 때). */
+    /** 기다리는 올리기를 바로 한다(꾸미는 화면을 나갈 때). 올렸으면 참, 올리지 못했으면 거짓, 올릴 것이 없었으면 undefined */
     async flush(id) {
       const job = waiting.get(id);
-      if (job) { clearTimeout(job.timer); await send(id); } else await running.get(id);
+      if (job) { clearTimeout(job.timer); return send(id); }
+      return running.get(id);
     },
     /** 지운 그림: 기다리던 올리기를 그만둔다(지운 뒤에 다시 올라가지 않게). */
     cancel(id) {

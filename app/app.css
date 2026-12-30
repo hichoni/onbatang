@@ -2047,6 +2047,100 @@ body.cv-file-drag iframe:not(.fe-web-frame[srcdoc]) { pointer-events: none !impo
 @media(min-width:900px) and (max-height:560px) and (pointer:coarse){
  .cv-page-workspace .cv-tray-grip{top:-4px;height:14px}      /* 장 아래쪽 손잡이를 가리지 않게 */
 }
+
+/* HTML 고치기(시험판, app/html-edit): 꾸미는 화면 위에 따로 여는 모드. 위 한 줄, 가운데 화면, 오른쪽 모양 칸 */
+body.cv-hx-open{overflow:hidden}
+.cv-hx{position:fixed;inset:0;z-index:900;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 300px;background:#e9ecf3;color:var(--text)}
+.cv-hx-bar{grid-column:1/-1;display:flex;align-items:flex-start;gap:6px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.cv-hx-tools{flex:1;min-width:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}      /* 좁아서 두 줄이 되어도 저장은 첫 줄 오른쪽 끝에 남는다 */
+.cv-hx-bar .btn,.cv-hx-panel .btn{min-height:36px;padding:6px 12px;font-size:.9rem;white-space:nowrap}
+.cv-hx .cv-seg{background:var(--bg)}.cv-hx .cv-seg-btn{min-height:32px;color:var(--muted);font-size:.88rem}.cv-hx .cv-seg-btn:hover{color:var(--text)}.cv-hx .cv-seg-btn.on{background:#fff;color:var(--text);box-shadow:0 1px 3px #171c4424}
+.cv-hx-name{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-hx-beta{padding:2px 8px;border-radius:99px;background:var(--warn-soft);color:var(--warn);font-size:.78rem;font-weight:700}
+.cv-hx-space{flex:1 1 0}.cv-hx-page{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}.cv-hx-page:empty,.cv-hx-state:empty{display:none}
+.cv-hx-desk{position:relative;overflow:hidden;margin:14px}
+.cv-hx-frame{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff;box-shadow:0 6px 30px #1d243326}
+.cv-hx-foot{grid-area:3/1;min-width:0}      /* 비어 있으면 높이가 없다 */
+.cv-hx-wait{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;background:#e9ecf3}
+.cv-hx-panel{grid-area:2/2/4/3;overflow:auto;padding:4px 16px 24px;background:var(--card);border-left:1px solid var(--line);overscroll-behavior:contain}
+.cv-hx-group{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}.cv-hx-group:last-child{border:0}
+.cv-hx-group h3{margin:0;font-size:.92rem}.cv-hx-group p{margin:0;font-size:.9rem}
+.cv-hx-adds{display:flex;gap:inherit}      /* 넣기 단추들은 좁아도 떨어지지 않는다 */
+.cv-hx-picked{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}.cv-hx-picked span{order:1;width:100%;color:var(--muted);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-hx-picked>div{display:flex;gap:2px;margin:0 -4px 0 auto}.cv-hx-picked .btn{min-height:28px;padding:2px 4px;border:0;background:none;color:var(--muted);font-size:.8rem;font-weight:600}.cv-hx-picked .btn:hover{color:var(--text);text-decoration:underline}
+.cv-hx-row{display:flex;flex-wrap:wrap;gap:6px}.cv-hx-even .btn{flex:1 1 auto;padding:6px}.cv-hx-row .btn[aria-pressed=true]{background:var(--soft);border-color:var(--primary);color:var(--primary)}
+.cv-hx-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.cv-hx-two.cv-hx-three{grid-template-columns:repeat(3,minmax(0,1fr))}.cv-hx-two>p{grid-column:1/-1}
+.cv-hx-field{display:grid;gap:4px;font-size:.84rem;color:var(--muted);min-width:0}
+.cv-hx-field :is(input[type=number],select),.cv-hx-group textarea{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:.95rem}
+.cv-hx-color{display:flex;gap:6px;align-items:center}.cv-hx-color input,.cv-hx-swatches input{width:44px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+.cv-hx-swatches{display:flex;flex-wrap:wrap;gap:6px}
+.cv-hx-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}.cv-hx-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.88rem}.cv-hx-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:899px){.cv-hx{grid-template:auto minmax(0,1fr) auto minmax(150px,38%)/minmax(0,1fr)}.cv-hx-panel{grid-area:4/1;border-left:0;border-top:1px solid var(--line)}.cv-hx-desk{margin:6px}.cv-hx-bar{align-items:center;flex-wrap:wrap;gap:5px;padding:6px 8px}.cv-hx-tools{display:contents}.cv-hx-tools>*{order:3}.cv-hx-bar .btn{padding:6px 9px;font-size:.84rem}.cv-hx-tools>.btn:first-child,.cv-hx-tools>.cv-seg{order:0}.cv-hx-bar>.btn-primary{order:1;margin-left:auto}.cv-hx-name,.cv-hx-beta,.cv-hx-space{display:none}}
+.cv-hx-tries{margin:0;padding-left:1.3em;display:grid;gap:6px;font-size:.9rem}
+.cv-hx-pick{display:grid;gap:14px}.cv-hx-pick h2,.cv-hx-pick p{margin:0}.cv-hx-pick p{color:var(--muted)}
+.cv-hx-samples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.cv-hx-samples button{display:grid;gap:3px;align-content:start;padding:0;border:0;background:none;color:var(--text);text-align:left;cursor:pointer;border-radius:10px}
+.cv-hx-samples img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;object-position:top;border-radius:10px;border:1px solid var(--line);background:var(--bg);margin-bottom:6px;transition:transform .16s,box-shadow .16s}
+.cv-hx-samples button:is(:hover,:focus-visible) img{transform:translateY(-2px);box-shadow:0 8px 20px #171c442e}
+.cv-hx-samples span,.cv-hx-pick-foot span{color:var(--muted);font-size:.88rem}
+.cv-hx-pick-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:640px){.cv-hx-samples{grid-template-columns:minmax(0,1fr)}.cv-hx-samples button{grid-template-columns:42% minmax(0,1fr);column-gap:12px;align-content:center}.cv-hx-samples img{grid-row:1/3;margin:0}.cv-hx-samples b{align-self:end}.cv-hx-samples span{align-self:start}}
+/* hx-saving */
+body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이게 */
+@media(min-width:900px){body.cv-hx-open .toast{left:calc(50% - 150px);bottom:58px;max-width:calc(100% - 340px)}}      /* 오른쪽 칸과 아래 장 목록을 가리지 않고 화면 가운데에 */
+/* 저장한 형편은 파일 이름 바로 밑에 적는다. 글이 나타나고 바뀌어도 막대의 단추가 밀리지 않는다. */
+.cv-hx-state{display:contents;color:var(--muted);font-size:.8rem;font-weight:600;line-height:1.2;white-space:nowrap}.cv-hx-kept.bad{color:var(--bad)}.cv-hx-note{color:var(--warn)}
+@media(min-width:900px){.cv-hx-bar{position:relative}.cv-hx-name{min-width:104px}.cv-hx-state:not(:empty){position:absolute;left:86px;top:31px;display:flex;gap:6px}.cv-hx-kept.bad+.cv-hx-note{display:none}.cv-hx-bar:has(.cv-hx-state:not(:empty)) :is(.cv-hx-name,.cv-hx-beta){translate:0 -8px}}
+@media(min-width:900px) and (max-width:1479px){.cv-hx-name{max-width:112px}.cv-hx-bar .btn{padding:6px 9px}.cv-hx-state:not(:empty){left:80px}}      /* 1280 너비에서 막대가 한 줄에 들어가게 */
+/* hx-arrange */
+.cv-hx-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.cv-hx-tiles.two{grid-template-columns:1fr 1fr}
+.cv-hx-tiles .btn{display:grid;justify-items:center;gap:3px;padding:7px 4px;font-size:.84rem;line-height:1.2}.cv-hx-tiles .fe-ic{width:20px;height:20px}
+/* hx-deck */
+.cv-hx-deck{position:relative;display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;background:var(--card);border-top:1px solid var(--line)}
+.cv-hx-deck.folded{height:26px}.cv-hx-deck.folded .cv-hx-chips{display:none}
+.cv-hx-fold,.cv-hx-more{flex:none;padding:3px 8px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:.84rem;white-space:nowrap;cursor:pointer}
+.cv-hx-fold:hover,.cv-hx-more:hover{background:var(--soft);color:var(--text)}
+.cv-hx-chips{flex:1;min-width:0;display:flex;align-items:center;gap:4px;height:100%;margin:0;padding:0 28px 0 0;list-style:none;overflow:auto hidden;scrollbar-width:none;mask-image:linear-gradient(to left,#0000,#000 28px);overscroll-behavior:contain;user-select:none}
+.cv-hx-chips li{position:relative;flex:none;display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:#fff}
+.cv-hx-chips li.on{border-color:var(--primary);background:var(--soft)}
+.cv-hx-chip{display:flex;align-items:center;gap:6px;max-width:150px;height:30px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--text);font:inherit;font-size:.86rem;cursor:pointer}
+.on>.cv-hx-chip{max-width:240px;font-weight:700}.cv-hx-chip:not(:last-child){padding-right:2px}.cv-hx-chip:not(:disabled):hover{background:var(--soft)}.cv-hx-chip:disabled{cursor:default}
+.cv-hx-chip b{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.on>.cv-hx-chip b{color:var(--primary)}.cv-hx-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-hx-chips .off{border-style:dashed;background:var(--bg)}.cv-hx-chips .off .cv-hx-chip span{opacity:.6}.off>.cv-hx-chip b{font-size:.78rem}
+.cv-hx-more{padding:0 7px;height:30px;font-weight:700}.cv-hx-chips button:focus-visible{outline-offset:-3px}
+.cv-hx-chips .moving{opacity:.4}.cv-hx-chips :is(.before,.after)::before{content:"";position:absolute;top:-3px;bottom:-3px;left:-4px;width:3px;border-radius:2px;background:var(--primary)}.cv-hx-chips .after::before{left:auto;right:-4px}
+.cv-hx-menu{position:absolute;bottom:calc(100% + 6px);z-index:2;display:grid;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 8px 24px #171c442e}
+.cv-hx-menu .btn{justify-content:flex-start;min-height:36px;padding:6px 14px;border:0;font-size:.9rem;white-space:nowrap}
+.cv-hx-go{min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;display:grid}.cv-hx-go:hover{color:var(--primary);text-decoration:underline}
+/* hx-words */
+.cv-hx-words input[type=text]{width:100%;min-height:36px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);font-size:.95rem}
+.cv-hx-places{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr)}.cv-hx-places:empty{display:none}
+.cv-hx-places li{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start;border-top:1px solid var(--line)}.cv-hx-places li.muted{display:block;padding:8px 0;font-size:.86rem}
+.cv-hx-places input{width:18px;height:18px;margin:10px 0 0;accent-color:var(--primary)}
+.cv-hx-places button{padding:8px 6px;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:.88rem;line-height:1.45;text-align:left;overflow-wrap:anywhere;cursor:pointer}.cv-hx-places button:hover{background:var(--soft)}
+.cv-hx-places mark{padding:0 1px;border-radius:3px;background:#ffe58a;color:inherit}.cv-hx-places small{color:var(--muted);white-space:nowrap}
+/* hx-drafts */
+.cv-hx-drafts{display:grid;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.cv-hx-drafts-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.cv-hx-drafts-head h3{margin:0;font-size:1rem}.cv-hx-drafts-head .btn{margin-left:auto}
+.cv-hx-drafts .btn{min-height:36px;padding:6px 14px;font-size:.9rem;white-space:nowrap}.cv-hx-drafts span{color:var(--muted);font-size:.88rem}
+/* 여러 개여도 아래의 예시와 '내 HTML 파일 고르기'가 화면에 남게 이 목록만 따로 민다 */
+.cv-hx-drafts ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;max-height:max(130px,calc(92vh - 498px));overflow:auto}.cv-hx-drafts li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:7px 8px 7px 14px;border-radius:10px;background:var(--card)}
+.cv-hx-drafts li>div{display:grid;gap:1px}.cv-hx-drafts li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px){.cv-hx-drafts ul{max-height:none}.cv-hx-drafts li{grid-template-columns:1fr 1fr;padding:12px}.cv-hx-drafts li>div{grid-column:1/-1}}
+/* hx-clip */
+.cv-hx-brush{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--soft)}
+/* hx-shape */
+.cv-hx-shapes{position:fixed;z-index:3;width:min(476px,calc(100vw - 16px));overflow:auto;padding:6px 12px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px #171c442e;overscroll-behavior:contain}
+.cv-hx-shapes h3{margin:10px 4px 4px;font-size:.88rem;color:var(--muted)}.cv-hx-shapes>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px}
+.cv-hx-shapes button{display:grid;grid-template-rows:34px auto;justify-items:center;gap:4px;padding:7px 2px 6px;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);font:inherit;font-size:.78rem;line-height:1.2;white-space:nowrap;cursor:pointer}
+.cv-hx-shapes button:hover{background:var(--soft)}.cv-hx-shapes button:focus-visible{outline-offset:-2px}.cv-hx-shapes i{display:grid;place-items:center;width:100%;height:100%}
+@media(min-width:900px) and (max-width:1479px){.cv-hx-tools{gap:4px}.cv-hx-bar .btn{padding:6px 7px}.cv-hx-state:not(:empty){left:76px}}      /* 도형 넣기까지 한 줄에 들어가게 */
+/* hx-fit */
+.cv-hx-over{position:sticky;top:8px;bottom:8px;z-index:1;margin:14px -4px;padding:12px 10px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-soft);box-shadow:0 4px 14px #171c4422}.cv-hx-over p{overflow-wrap:anywhere}.cv-hx-over .btn{padding:6px 10px}      /* 목록을 내려도 보이게 붙어 있는다 */
+/* hx-picture */
+.cv-hx-spot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;color:var(--muted);font-size:.84rem}
+.cv-hx-spot input{width:100%;height:32px;margin:0;accent-color:var(--primary);cursor:pointer}
+
 /* 모양 한 번에 바꾸기 */
 .modal-panel:has(.cv-style-box) { width: min(100%, 1080px); max-height: calc(100dvh - 24px); overflow: hidden; display: flex; padding: 0; }
 .cv-style-box { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; flex: 1; min-width: 0; min-height: 0; }

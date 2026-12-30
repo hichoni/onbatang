@@ -93,6 +93,18 @@ test('올리기 줄: 짧은 사이의 저장은 마지막 것만 올리고, 실�
   assert.equal(p.pending(), false);
 });
 
+test('올리기 줄: 바로 올린 결과를 돌려준다', async () => {
+  let ok = true;
+  const p = createPusher({ push: async () => { await null; if (!ok) throw new Error('net'); } }, { delay: 10000, retry: 10000 });
+  const id = newDesignId(1700000000004, 0.4);
+  assert.equal(await p.flush(id), undefined);
+  p.queue(rec(id, 1, '하나'));
+  assert.deepEqual(await Promise.all([p.flush(id), p.flush(id)]), [true, true], '올리는 중에 또 부르면 그 결과를 함께 기다린다');
+  ok = false; p.queue(rec(id, 2, '둘'));
+  assert.equal(await p.flush(id), false);
+  p.cancel(id);
+});
+
 test('앱은 sync 가 있으면 저장 뒤에 계정으로 올리고, 지울 때 계정에서도 지우고, 시작할 때 맞춘다', () => {
   const app = readFileSync(new URL('../app/app.js', import.meta.url), 'utf8');
   assert.match(app, /if \(accountFor\(kept\)\) pusher\.queue\(kept\);/);

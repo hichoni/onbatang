@@ -13,7 +13,8 @@ export function stylePatch(raw,item,aspect=16/9,fonts=[]){
   else if(k==='font'){if(!fonts.some(f=>f[0]===v))return null;out[k]=v;}
  }
  const next={...item,...out};
- if(next.x-next.w/2<-.01||next.x+next.w/2>100.01)return null;
- if(Number.isFinite(next.h)&&(next.y-next.h/2<-.01||next.y+next.h/2>100.01))return null;
+ // 틀에는 장 밖으로 조금 나가게 놓은 조각이 있다. 지금보다 더 나가지만 않으면 받는다(색만 바꾸는 지시까지 버리지 않게).
+ const past=(at,size)=>Math.min(at(next)-size(next)/2,0)<Math.min(at(item)-size(item)/2,0)-.01||Math.max(at(next)+size(next)/2,100)>Math.max(at(item)+size(item)/2,100)+.01;
+ if(past(o=>o.x,o=>o.w)||Number.isFinite(next.h)&&past(o=>o.y,o=>o.h))return null;
  return Object.keys(out).length?out:null;
 }
