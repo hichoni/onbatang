@@ -290,13 +290,26 @@ test('두 기기: 이 판을 처음 쓰는 날(장부가 없다) 예전 판으�
   assert.deepEqual(errors, []);
 });
 
+const openFile = (page, record) => page.evaluate(async r => {
+  const {packOnbatang} = await import('/app/onbatang-file.js'), input = document.querySelector('[data-onbatang-file-input]'), dt = new DataTransfer();
+  dt.items.add(new File([await packOnbatang({title: r.name, records: [r], app: 'test'})], '월요일.onbatang')); input.files = dt.files; input.dispatchEvent(new Event('change', {bubbles: true}));
+}, record);
+test('첫 화면을 띄워 둔 사이에 다른 탭에서 저장한 자료를 그 탭에서 파일로 열면, 묻고 나서 바꾸고 바꾸기 전 글은 기록에 남는다', options, async t => {
+  const {errors, device, page} = await setup(t), ctx = await device(), a = await page(ctx), b = await page(ctx);
+  await b.evaluate(r => window.api.putDesign(r), make('다른 탭에서 쓴 글', AT + 5000));                  // a 의 첫 화면 목록에는 없다
+  await openFile(a, make('월요일 파일의 글'));
+  await a.locator('[data-file-choice=replace]').click();
+  await shows(a, '월요일 파일의 글');
+  await a.waitForFunction(() => document.querySelector('#toast.show')?.textContent.includes('바꾸기 전 내용은 "기록"에 있어요'));
+  const kept = await a.evaluate(async id => { const {listVersions, readVersion} = await import('/app/history.js'); const v = (await listVersions(id)).find(x => x.reason === 'file'); return v && (await readVersion(v.key)).record.slides[0].items[0].text; }, ID);
+  assert.equal(kept, '다른 탭에서 쓴 글'); assert.equal((await all(a)).length, 1);
+  assert.deepEqual(errors, []);
+});
+
 test('두 기기: 계정에 더 새것이 있는 자료를 예전 온바탕 파일에서 열어도, 계정에 있던 것은 사본으로 남는다', options, async t => {
   const {cloud, errors, device, page} = await setup(t), a = await page(await device(), '?acct=1');
   cloud.set(ID, make('화요일에 집에서 고친 글', AT + 86400000));                  // 이 기기는 아직 모르는 자료다
-  await a.evaluate(async r => {
-    const {packOnbatang} = await import('/app/onbatang-file.js'), input = document.querySelector('[data-onbatang-file-input]'), dt = new DataTransfer();
-    dt.items.add(new File([await packOnbatang({title: r.name, records: [r], app: 'test'})], '월요일.onbatang')); input.files = dt.files; input.dispatchEvent(new Event('change', {bubbles: true}));
-  }, make('월요일 파일의 글'));
+  await openFile(a, make('월요일 파일의 글'));
   await shows(a, '월요일 파일의 글');
   await until(() => cloud.size === 2 && words(cloud.get(ID)) === '월요일 파일의 글', '파일의 것과 사본 올리기');
   assert.equal([...cloud.values()].filter(r => r.id !== ID).map(r => `${r.name}: ${words(r)}`).join(), '수업 자료 (다른 기기 것): 화요일에 집에서 고친 글');

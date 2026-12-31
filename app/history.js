@@ -10,7 +10,7 @@ import { storageName } from './store.js';
 export const HISTORY_LIMIT = 30;                 // 그림 한 편에 두는 판 수
 export const HISTORY_RECENT = 20;                // 그 가운데 최근 판(나머지는 그 앞 날마다 한 판)
 export const HISTORY_GAP = 10 * 60 * 1000;       // 고치는 동안 판을 남기는 간격
-export const HISTORY_REASONS = { open: '열었을 때', auto: '고치는 중 자동 기록', before: '되돌리기 전', pulled: '계정에서 받기 전', window: '다른 창의 것을 받기 전', restored: '되돌린 판' };
+export const HISTORY_REASONS = { open: '열었을 때', auto: '고치는 중 자동 기록', before: '되돌리기 전', pulled: '계정에서 받기 전', window: '다른 창의 것을 받기 전', file: '파일 것으로 바꾸기 전', restored: '되돌린 판' };
 const ASSET = 'onbatang-history-asset:';
 const ASSET_RULE = /^onbatang-history-asset:([a-f0-9]{64})$/;
 const BIG = 512;                                  // 이만큼 긴 data 주소만 따로 둔다

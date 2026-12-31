@@ -163,16 +163,17 @@ export function openAccountBridge({ bridge, store, onChanged = () => {} }) {
       const ids = rows.map((r) => r.id);
       const here = await store.list(), fresh = ids.filter((id) => !here.some((r) => r.id === id)).length;
       if (here.length + fresh > MAX_DESIGNS) { status.textContent = `이 기기에는 그림을 ${MAX_DESIGNS}장까지 둘 수 있어요. 안 쓰는 그림을 지우고 다시 해 주세요.`; return; }
-      let got = 0;
+      let got = 0; const missed = [];
       for (const raw of await bridge.get(ids)) {
         let record = null;
         try { record = cleanRecord(raw); } catch (error) { console.warn(error); }
         if (!record) continue;
-        await store.put(record); got++;
+        // 하나를 적지 못해도 나머지는 가져온다
+        try { await store.put(record); got++; } catch (error) { console.warn(error); missed.push(record.name); }
       }
       onChanged();
       await paint();
-      status.textContent = `${got}개를 이 기기로 가져왔어요. 첫 화면의 내 그림에서 열어요(PPT는 한 칸으로 묶여 모든 쪽이 이어져요).`;
+      status.textContent = missed.length ? `${got}개를 가져왔고 ${missed.length}개는 못 가져왔어요: ${missed[0]}${missed.length > 1 ? ' 등' : ''}. 저장 공간을 비우고 다시 해 주세요.` : `${got}개를 이 기기로 가져왔어요. 첫 화면의 내 그림에서 열어요(PPT는 한 칸으로 묶여 모든 쪽이 이어져요).`;
     }) });
     const send = pick(ups, '올릴 그림', UP_TEXT, { label: (n) => n ? `고른 ${n}개 계정에 올리기` : '올릴 것을 골라 주세요', empty: '이 기기에 그림이 없어요.', go: (rows) => busy(async () => {
       const ids = rows.map((r) => r.id);

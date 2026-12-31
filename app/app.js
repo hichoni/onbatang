@@ -381,10 +381,10 @@ function swapOpen(O, record, why, logged = false) {
   setupApp(fresh); markRatio(O, O.shapes); O.editor.setUploads(libraryOf(fresh.uploads, fresh.slides)); showSlide(O);
   upsert(fresh); renderStrip(O); drafts.stored(fresh);
   setStatus(O, why === 'device' ? '다른 기기에서 고친 것을 받았어요' : '다른 창에서 고친 것을 받았어요', 'ok');
-  if (why === 'device' || logged) toast(`${why === 'device' ? '다른 기기에서' : '다른 창에서'} 고친 것을 받아 왔어요. 받기 전 모습은 "기록"에 있어요.`, 5000);
+  if (why === 'device' || logged) toast(`${why === 'device' ? '다른 기기에서' : '다른 창에서'} 고친 것을 받아 왔어요.${logged ? ' 받기 전 모습은 "기록"에 있어요.' : ''}`, 5000);
 }
 /** 양쪽에서 고쳐 사본을 남겼다고 알린다. 그 그림을 꾸미는 중이면 위에 띠로(닫을 때까지), 아니면 잠깐 알린다.
- *  why: 'window' · 'device' · 'here'(이 기기의 것이 사본이 되었다) · 'own'(이 창의 것이 사본이 되었다) */
+ *  why: 'window' · 'device' · 'here'(이 기기의 것이 사본이 되었다) · 'own'(이 창의 것이 사본이 되었다) · 'before'(파일이나 계정의 것으로 바꾸기 전 모습) */
 function tellTwin(twin, why, id = '') {
   const O = S.open, where = ['window', 'own'].includes(why) ? '다른 창에서도' : '다른 기기에서도';
   const left = `${why === 'own' ? '이 창에서' : why === 'here' ? '이 기기에서' : '그쪽에서'} 고친 것은 "${twin.name}"에 따로 남겨 두었어요.`;
@@ -397,7 +397,7 @@ function tellTwin(twin, why, id = '') {
     O.notice.hidden = false;
     return;
   }
-  toast(`${where} 고친 자료예요. ${left}`, 8000);
+  toast(why === 'before' ? `바꾸기 전 모습은 "${twin.name}"에 따로 남겨 두었어요.` : `${where} 고친 자료예요. ${left}`, 8000);
 }
 async function openTwin(O, id) {
   if (S.open !== O || O.closed || O.leaving || moving || app.inert || videoBusy(O) || O.inlineImport) return;
@@ -4200,11 +4200,7 @@ async function importFromEditor(O) {
 /** The host owns conversion; the editor owns its shell and the saved drawing.
  * No navigation/home render occurs while a host imports inside My materials. */
 /** 가져온 그림을 적는다. 이 기기에 있던 것은 버전 기록에 남기고 덮는다(그 그림을 열어 둔 다른 창이 있으면 거기서 저장한 글이 들어 있다). */
-async function putBridged(record) {
-  const before = await getDesign(record.id).catch(() => null);
-  if (before && !sameContent(before, record) && !await keepPulled(before)) throw Error('이 기기에 있던 모습을 남길 자리가 없어 가져오지 않았어요. 저장 공간을 비우고 다시 해 주세요.');
-  return putAfter(record, before);
-}
+const putBridged = (record) => places.replace(record);
 // GBE-AI Lab 계정으로 이어 쓰기(공용 온바탕): 첫 화면에서만. 가져오면 첫 화면 목록을 다시 읽는다.
 async function openBridgeFromHome() {
   if (!accountBridge || S.open || S.phase !== 'home') return;
@@ -5455,7 +5451,7 @@ function askFileClash(title, count) {
         el('button', { class: 'btn btn-primary', type: 'button', dataset: { fileChoice: 'replace' }, onClick: () => pickAnswer('replace') }, '파일 것으로 바꾸기'),
         el('button', { class: 'btn', type: 'button', dataset: { fileChoice: 'copy' }, onClick: () => pickAnswer('copy') }, '사본으로 따로 열기'),
         el('button', { class: 'btn btn-ghost', type: 'button', onClick: () => pickAnswer('') }, '그만두기')),
-      el('p', { class: 'muted', text: '바꾸면 이 기기의 그 자료가 파일에 담긴 모습으로 돌아가요. 사본으로 열면 둘 다 남아요.' }));
+      el('p', { class: 'muted', text: '바꾸면 이 기기의 그 자료가 파일에 담긴 모습으로 돌아가고, 바꾸기 전 내용은 따로 남겨 둬요. 사본으로 열면 둘 다 남아요.' }));
     openModal(box, { onClose: () => resolve(answer) });
     box.querySelector('[data-file-choice]')?.focus();
   });
@@ -5473,7 +5469,7 @@ async function openOnbatangFile(file) {
   catch (error) { console.warn(error); loading.node.remove(); app.inert = wasInert; toast(FILE_ERRORS[error?.code] || '온바탕 파일을 열지 못했어요. 다시 해 주세요.', 7000); return false; }
   loading.node.remove(); app.inert = wasInert;
   try {
-    const list = S.list || await listCards(), here = new Set(list.map((r) => r.id));
+    const list = await listCards(), here = new Set(list.map((r) => r.id));          // 첫 화면의 목록(S.list)은 다른 창에서 저장한 것을 모른다
     const clash = got.records.filter((r) => here.has(r.id)).length;
     const title = got.deck?.title || got.title || got.records[0].name;
     if (clash) {
@@ -5487,6 +5483,12 @@ async function openOnbatangFile(file) {
     }
     document.body.append(loading.node); app.inert = true;
     loading.update({ detail: '이 브라우저에 저장하고 있어요' });
+    // 이 기기의 것을 파일 것으로 바꾼다: 바꾸기 전 모습부터 모두 남긴다(파일을 받은 뒤에 다른 기기에서 고친 것일 수 있다). 하나라도 남기지 못하면 아무것도 바꾸지 않는다.
+    const twins = new Set(), aside = (twin) => { upsert(twin); twins.add(twin.name); };
+    for (const record of got.records) {
+      const there = await getDesign(record.id).catch(() => null);
+      if (there) await places.saveBefore(there, record, 'before', 'file', aside);
+    }
     // 이 온바탕에 없는 글꼴은 이 기기에 두고 목록에 더한다(그 글꼴로 쓴 글이 같은 모습이고, 고쳐도 글꼴이 바뀌지 않게).
     const have = new Set(fontList().map((f) => f.id)), fonts = got.fonts.filter((f) => !have.has(f.id));
     for (const font of fonts) await putFileFont(font);
@@ -5501,7 +5503,7 @@ async function openOnbatangFile(file) {
     // 여러 파트 묶음: 이 기기(localStorage)와 함께 파트 기록마다 적어 계정을 거쳐 다른 기기에서도 한 자료로 보이게 한다.
     const deck = got.deck && got.records.length > 1 ? { id: `f${got.records[0].id}`, title: got.deck.title || title, documents: got.records.map((r) => r.id), ...(got.deck.pageOrder ? { pageOrder: got.deck.pageOrder } : {}), createdAt: Date.now() } : null;
     for (const [part, record] of got.records.entries()) {
-      const saved = await putDesign({ ...record, ...(stamp ? { updatedAt: stamp } : {}), ...(deck ? { fileDeck: fileDeckFor(deck, part) } : {}) });
+      const saved = await places.replace({ ...record, ...(stamp ? { updatedAt: stamp } : {}), ...(deck ? { fileDeck: fileDeckFor(deck, part) } : {}) }, 'file', aside);
       made.push(saved); upsert(saved);
       if (!accountFor(saved)) continue;
       // 이 기기에서 계정과 맞춘 적이 없는 자료: 파일에 적힌 때까지가 이 파일이 이어 쓴 판이다. 받은 때로 두면 계정에 있는 더 새것까지 이 파일보다 앞의 것으로 보고 덮는다.
@@ -5514,7 +5516,7 @@ async function openOnbatangFile(file) {
     if (S.open) return true;
     openDesign(made[0], false);
     const pages = made.reduce((n, r) => n + r.slides.length, 0);
-    toast(`'${title}' ${pages}쪽을 고친 그대로 열었어요${got.videos.length ? `(바탕 영상 ${got.videos.length}개 포함)` : ''}.`, 6000);
+    toast(`'${title}' ${pages}쪽을 고친 그대로 열었어요${got.videos.length ? `(바탕 영상 ${got.videos.length}개 포함)` : ''}.${twins.size ? ` 바꾸기 전 내용은 "${[...twins].join('", "')}"에 따로 남겨 두었어요.` : clash && made.some((r) => here.has(r.id)) ? ' 바꾸기 전 내용은 "기록"에 있어요.' : ''}`, 6000);
     return true;
   } catch (error) {
     console.warn(error);

@@ -55,13 +55,13 @@ let made = 0;
 const stampAfter = (last, now, tag) => { const at = now > last ? now : last + 1 + Math.floor(Math.random() * 1000); return at + ((tag - (at % 64)) + 64) % 64; };
 function makeWindow(device, { account = null, skew = 0, windows = true, most = Infinity, holdFor } = {}) {
   const tag = made++ % 64;
-  let end, stamped = 0; const life = { dead: false, gone: new Promise((r) => { end = r; }) }, store = device.window(life), ledger = store.ledger, kept = [], told = [], swaps = [], held = { now: 0, times: 0 };
+  let end, stamped = 0; const life = { dead: false, gone: new Promise((r) => { end = r; }) }, store = device.window(life), ledger = store.ledger, kept = [], told = [], swaps = [], logs = [], held = { now: 0, times: 0 };
   const sync = account?.sync;
   if (account) account = { ...account, sync: Object.fromEntries(Object.keys(account.sync).map((k) => [k, store.gate((...args) => sync[k](...args))])) };
   let places = null, pusher = null, ready = true, home = true;
   let O = { id: ID, record: null, persistedRecord: null, slides: null, behind: '', saved: true, dirty: false, closed: false, timer: 0 };
   const host = { current: () => (home ? null : O), free: () => ready && !O.dirty && !O.keeping,
-    swap: (_, r, why) => { swaps.push([words(r), why]); show(r); }, hold: () => { held.now++; held.times++; let on = true; return () => { if (on) { on = false; held.now--; } }; }, sync: () => account?.sync || null, ledger: () => (account ? ledger : null), gap: () => 0,
+    swap: (_, r, why, logged) => { swaps.push([words(r), why]); logs.push(!!logged); show(r); }, hold: () => { held.now++; held.times++; let on = true; return () => { if (on) { on = false; held.now--; } }; }, sync: () => account?.sync || null, ledger: () => (account ? ledger : null), gap: () => 0,
     mine: () => !!account, queue: (r) => pusher?.queue(r), cancel: (id) => pusher?.cancel(id), holds: (id) => !!pusher?.holds(id),
     sent: async (r) => { if (!pusher) return true; pusher.queue(r); return await pusher.flush(r.id) !== false || (pusher.refused(r.id) ? 'refused' : false); },
     keep: async (r) => { if (device.m.noLog) return false; kept.push(structuredClone(r)); await device.line(() => {}); }, took: () => {}, told: (id, twin, why) => told.push([twin.name, why]) };
@@ -75,7 +75,7 @@ function makeWindow(device, { account = null, skew = 0, windows = true, most = I
     O.dirty = false;
     try { const r = await places.write(O, record); pusher?.queue(r); return true; } catch { O.dirty = true; return false; }
   };
-  return { gone: life.gone, get O() { return O; }, get home() { return home; }, places, kept, told, swaps, held, store, pusher, ledger, save, show, busy: (v) => { ready = !v; }, screen: () => words({ slides: O.slides }),
+  return { gone: life.gone, get O() { return O; }, get home() { return home; }, places, kept, told, swaps, logs, held, store, pusher, ledger, save, show, busy: (v) => { ready = !v; }, screen: () => words({ slides: O.slides }),
     /** 그림을 연다. gap: 읽은 뒤 화면이 열릴 때까지(화면 전환). */
     open: async (gap = null) => { const r = await store.getDesign(ID); await gap?.(); if (life.dead) return; O = { id: ID, behind: '', saved: true, dirty: false, closed: false, timer: 0 }; home = false; show(r); places.opened(O); },
     leave: async () => { while (O.dirty) { if (!await save()) return false; } await O.putting; if (O.dirty) return false; O.closed = true; home = true; return true; },
@@ -85,6 +85,8 @@ function makeWindow(device, { account = null, skew = 0, windows = true, most = I
     close: () => { O.closed = true; places.stop(); } };
 }
 const slow = (ms) => () => pause(ms);
+// 될 때까지 지켜본다(PC가 바쁘면 정해 둔 시간 안에 끝나지 않는다)
+const until = async (fn) => { for (let i = 0; i < 1500 && !fn(); i++) await pause(2); assert.ok(fn(), String(fn)); };
 
 test('사본을 남기는 저장이 끝나기 전에 또 저장해도 마지막에 쓴 글이 남는다', async () => {
   const device = makeDevice(slow(4)), a = makeWindow(device), b = makeWindow(device);
@@ -215,8 +217,6 @@ test('받는 데 오래 걸려 화면을 풀어 준 사이에 퀴즈 넣기 같�
   a.close();
 });
 
-// 될 때까지 지켜본다(PC가 바쁘면 정해 둔 시간 안에 끝나지 않는다)
-const until = async (fn) => { for (let i = 0; i < 1500 && !fn(); i++) await pause(2); assert.ok(fn(), String(fn)); };
 test('어디에서 이어진 것인지 모르는 판이 들어와 바꿔 끼울 때, 이 창에서 저장한 글은 사본이나 버전 기록에 남는다', async () => {
   for (const [revision, twin] of [[2, true], [40, false]]) {       // 다른 PC 에서 센 번호라 이 창의 것보다 클 수도 작을 수도 있다
     const device = makeDevice(slow(1)), a = makeWindow(device), other = device.window();
@@ -240,6 +240,75 @@ test('어디에서 이어진 것인지 모르는 판이 들어왔는데 버전 �
     assert.equal(device.all().some((r) => words(r) === '하나 이 창의 글|둘'), !full);
     a.close();
   }
+});
+
+test('계정에서 받을 때 버전 기록에 남기지 못하면: 맞춘 적이 있는 그림은 그냥 받되 남겼다고 하지 않고, 맞춘 적이 없으면 사본으로 남긴다', async () => {
+  for (const noLog of [false, true]) {
+    const account = makeAccount(), device = makeDevice(slow(1), `known${noLog}`), a = makeWindow(device, { account });
+    device.m.set(ID, rec()); account.m.set(ID, rec()); await a.merge(); await a.open();
+    account.m.set(ID, rec('하나 집', '둘', 3000)); device.m.noLog = noLog; await a.look();
+    assert.deepEqual([a.swaps, a.logs, a.told, device.m.size], [[['하나 집|둘', 'device']], [!noLog], [], 1]); a.close();
+  }
+  for (const noLog of [false, true]) {
+    const account = makeAccount(), device = makeDevice(slow(1), `first${noLog}`), a = makeWindow(device, { account });
+    device.m.set(ID, rec('이 기기에서만 고친 글', '둘', 2000)); account.m.set(ID, rec('다른 기기 글', '둘', 5000)); device.m.noLog = noLog;
+    await a.merge();
+    assert.equal(words(device.m.get(ID)), '다른 기기 글|둘');
+    assert.deepEqual(device.all().filter((r) => r.id !== ID).map((r) => `${r.name}: ${words(r)}`), noLog ? ['수업 자료 (이 기기 것): 이 기기에서만 고친 글|둘'] : []);
+    assert.deepEqual(a.told.map(([, why]) => why), noLog ? ['here'] : []); a.close();
+    // 사본도 남길 자리가 없으면 받지 않는다
+    if (!noLog) continue;
+    const tight = makeDevice(slow(1), 'tight'), b = makeWindow(tight, { account });
+    tight.m.set(ID, rec('이 기기에서만 고친 글', '둘', 2000)); tight.m.noLog = tight.m.full = true;
+    await assert.rejects(b.merge()); assert.equal(words(tight.m.get(ID)), '이 기기에서만 고친 글|둘'); b.close();
+  }
+});
+
+test('이름만 고친 창의 자료가 출처를 모르는 판으로 바뀌면, 고친 이름은 사본에 남는다(버전 기록은 이름을 되돌리지 못한다)', async () => {
+  const device = makeDevice(slow(1)), a = makeWindow(device), other = device.window();
+  device.m.set(ID, rec()); await a.open(); a.O.record.name = '새 제목'; a.O.dirty = true; await a.save();
+  await other.putDesign({ ...rec('하나', '둘', 900000), revision: 40 });
+  await until(() => a.swaps.length);
+  assert.ok(device.all().some((r) => r.name === '새 제목 (이 창 것)')); assert.deepEqual(a.logs, [false]); a.close();
+});
+
+test('다른 것으로 덮기 전에: 기록에 남기고, 못 하면 사본으로, 그것도 못 하면 오류를 낸다. 내용이 같으면 막지 않는다', async () => {
+  const device = makeDevice(slow(1)), a = makeWindow(device), mine = rec('이 기기 글'), by = rec('파일 글');
+  device.m.set(ID, mine);
+  assert.equal(await a.places.saveBefore(mine, by), true); assert.equal(a.kept.length, 1); assert.equal(device.m.size, 1);
+  device.m.noLog = device.m.full = true;
+  await assert.rejects(a.places.saveBefore(mine, by)); assert.equal(await a.places.saveBefore(mine, structuredClone(mine)), false);
+  device.m.full = false;
+  assert.equal(await a.places.saveBefore(mine, by), false);
+  assert.deepEqual(device.all().map((r) => `${r.name}: ${words(r)}`), ['수업 자료: 이 기기 글|둘', '수업 자료 (바꾸기 전 것): 이 기기 글|둘']); a.close();
+});
+
+test('고른 것으로 바꿔 적는 사이에 계정이나 다른 창의 것이 들어오면 그것도 남기고 덮는다', async () => {
+  const device = makeDevice(slow(1)), a = makeWindow(device), other = device.window(), mine = rec('이 기기 글'), by = rec('파일 글', '둘', 9000);
+  device.m.set(ID, mine);
+  const { putDesignIf } = a.store; let late = false;
+  a.store.putDesignIf = async (r, basis) => { if (!late) { late = true; await other.putDesign(rec('집에서 고친 글', '둘', 8000)); } return putDesignIf(r, basis); };
+  await a.places.replace(by, 'file');
+  assert.equal(words(device.m.get(ID)), '파일 글|둘'); assert.deepEqual(a.kept.map(words), ['이 기기 글|둘', '집에서 고친 글|둘']); assert.equal(device.m.size, 1);
+  // 없던 것이면 그냥 적고, 저장소의 파일이 망가져 읽을 수 없으면 되살린다
+  device.m.clear(); await a.places.replace(by); assert.equal(words(device.m.get(ID)), '파일 글|둘'); assert.equal(a.kept.length, 2);
+  device.m.broken = true; await a.places.replace(rec('파일로 되살린 글', '둘', 9500)); device.m.broken = false; assert.equal(words(device.m.get(ID)), '파일로 되살린 글|둘'); a.close();
+});
+
+test('다른 기기에서 이름만 바꾼 자료를 새 판을 처음 쓰는 날(장부가 없다) 받을 때 필요 없는 사본을 만들지 않는다', async () => {
+  const account = makeAccount(), device = makeDevice(slow(1), 'name'), a = makeWindow(device, { account });
+  device.m.set(ID, rec('하나', '둘', 2000)); account.m.set(ID, { ...rec('하나', '둘', 5000), name: '집에서 고친 제목' }); await a.merge();
+  assert.deepEqual(device.all().map((r) => r.name), ['집에서 고친 제목']); assert.deepEqual([a.kept.length, a.told], [1, []]); a.close();
+});
+
+test('버전 기록이 고장 나 있어도, 두 창에서 이어 고치는 동안 사본이 저장할 때마다 늘지 않는다', async () => {
+  const count = async (noLog) => {
+    const device = makeDevice(slow(1)), a = makeWindow(device, { most: 3 }), b = makeWindow(device, { most: 3 });
+    device.m.set(ID, rec()); device.m.noLog = noLog; await a.open(); await b.open(); a.busy(true); b.busy(true);
+    for (let i = 0; i < 8; i++) { a.write(` a${i}`); await a.save(); await a.idle(); b.write(` b${i}`, 1); await b.save(); await b.idle(); await pause(4); }
+    a.close(); b.close(); return device.m.size;
+  };
+  assert.equal(await count(true), await count(false));
 });
 
 test('장부가 없는 그림을 예전 판으로 되돌려 적어도(저장을 거치지 않는 고침) 다른 기기의 것을 덮지 않는다', async () => {
@@ -291,7 +360,7 @@ test('저장하고 곧바로 나간 창의 글을 다른 창이 모르고 덮고
   device.m.set(ID, rec()); await a.open(); await b.open();
   a.write(' a1'); b.write(' b1', 1);
   const first = a.save(), second = b.save(); await first; b.crash(); await a.leave(); void second;      // b 의 저장은 적히지만 덮은 것을 남길 틈이 없다
-  await pause(120);
+  await until(() => device.m.size === 2);
   assert.deepEqual(device.all().map(words).sort(), ['하나 a1|둘', '하나|둘 b1'].sort()); a.close();
 });
 

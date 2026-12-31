@@ -19,13 +19,14 @@ import { getDesign, putDesign, putDesignIf, readRaw, onStored, tellAgain, sameSt
 import { twinOf, sameContent, apartOf, follows, knownIn } from './sync.js';
 import { cleanRecord } from './designs.js';
 
-const LABEL = { window: '다른 창 것', device: '다른 기기 것', here: '이 창 것' };
+const LABEL = { window: '다른 창 것', device: '다른 기기 것', here: '이 창 것', mine: '이 기기 것', before: '바꾸기 전 것' };
 const TWIN_FOR = 10 * 60 * 1000;       // 두 곳에서 함께 고치는 동안 이만큼은 사본 하나를 고쳐 쓴다(사본이 쌓이지 않게)
 const TWINS = 3;                       // 그동안 새로 만드는 사본의 수. 넘으면 마지막 사본에 이어 적고, 앞의 모습은 그 사본의 버전 기록에 남긴다
 const HOLD_FOR = 8000;                 // 받는 데 이보다 오래 걸리면 화면을 풀어 준다(그사이 고치면 받은 것으로 바꾸지 않는다)
 const AGAIN = 700;                     // 지금 바꿔 끼울 수 없으면(창을 열었거나 발표 중) 이만큼 뒤에 다시 본다
 const TRIES = 6;                       // 적으려는 동안 다른 창이 또 저장하면 이만큼까지 다시 읽고 적는다
 const HERE = { getDesign, putDesign, putDesignIf, readRaw, onStored, tellAgain };
+const sameName = (a, b) => a?.name === b?.name;
 const keyOf = (r) => `${r?.updatedAt || 0}:${r?.revision || 0}`;
 const LINE_MAX = 2000;                 // 기억하는 판의 수
 const LATELY = 5000;                   // 방금 적은 것을 이만큼 쥐고 있는다: 그 그림을 열어 두지 않았는데 다른 창이 모르고 덮으면 사본으로 남긴다
@@ -41,7 +42,7 @@ const LATELY = 5000;                   // 방금 적은 것을 이만큼 쥐고 
  *   mine(record)            계정에 저장하는 그림인가
  *   queue(record)           계정에 올리기를 줄 세운다 · cancel(id) 기다리던 올리기를 그만둔다 · holds(id) 올리는 중인가
  *   sent(record)            지금 올린다(끝날 때까지 기다린다). 올렸으면 참, 계정이 받아 주지 않으면 'refused'
- *   keep(record, reason)    버전 기록에 받기 전 판을 남긴다(오류를 내지 않고, 남기지 못했으면 false 를 돌려준다). reason: 'pulled'(계정에서, 기본) · 'window'(다른 창의 것을)
+ *   keep(record, reason)    버전 기록에 받기 전 판을 남긴다(오류를 내지 않고, 남기지 못했으면 false 를 돌려준다). reason: 'pulled'(계정에서, 기본) · 'window'(다른 창의 것을) · 'file'(파일 것으로)
  *   took(record)            받은 것을 목록에 넣는다
  *   told(id, twin, why)     사본을 남겼다고 알린다. why: 'window' · 'device' · 'own'(이 창의 것이 사본이 되었다)
  * }
@@ -99,10 +100,10 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     const whole = there && there.updatedAt === last.updatedAt;                 // 그 사본을 사람이 고치지 않았다
     if (whole && last.of === record.updatedAt) return there;                   // 방금 남긴 바로 그것이다
     const count = last && now - last.at < TWIN_FOR ? last.count : 0;
-    let made = twinOf(record, LABEL[why]), reuse = whole && (count >= most || follows(record, last.apart));
-    if (reuse) {
-      reuse = await host.keep(there) !== false;          // 앞의 모습은 그 사본의 버전 기록에 남는다. 남기지 못하면 새 사본을 만든다
-    }
+    const goesOn = whole && follows(record, last.apart);                       // 이 글이 그 사본의 글을 이어 쓴 것이다
+    let made = twinOf(record, LABEL[why]), reuse = goesOn || (whole && count >= most);
+    // 앞의 모습은 그 사본의 버전 기록에 남는다. 남기지 못했는데 이어 쓴 것도 아니면 새 사본을 만든다.
+    if (reuse) reuse = await host.keep(there) !== false || goesOn;
     if (reuse) {
       made = { ...made, id: there.id, revision: (there.revision || 0) + 1, updatedAt: Math.max(made.updatedAt, there.updatedAt + 1) };
       reuse = await store.putDesignIf(made, there);
@@ -112,6 +113,28 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     host.took(twin);
     if (host.mine(twin)) owed.set(record.id, twin.id);
     return twin;
+  }
+  /**
+   * 이 기기의 것(record)을 다른 것(by)으로 덮기 전에 부른다: 버전 기록에 남기고, 남기지 못하면 사본으로 남긴다. 그것도 못 하면 오류를 낸다(그러면 덮지 않는다).
+   * 기록에 남겼으면 참. why: 사본에 붙일 이름 · reason: 버전 기록에 적을 까닭 · told(사본): 사본으로 남겼다고 알린다
+   */
+  async function saveBefore(record, by, why = 'before', reason = 'pulled', told = (twin) => host.told(record.id, twin, why === 'mine' ? 'here' : why)) {
+    if (await host.keep(record, reason) !== false) return true;
+    if (!sameContent(record, by)) told(await aside(record, why, by));
+    return false;
+  }
+  /**
+   * 사람이 고른 것(온바탕 파일 · 계정에서 가져온 것)으로 이 기기의 것을 바꿔 적는다. 없던 것이면 새로 적는다.
+   * 저장소의 것이 방금 남긴 바로 그 판일 때만 덮는다. 그사이 바뀌었으면(계정에서 받았다 · 다른 창이 저장했다) 그것도 남기고 다시 한다.
+   */
+  async function replace(record, reason = 'pulled', told) {
+    for (let i = 0; i < TRIES; i++) {
+      const there = await store.getDesign(record.id).catch(() => null);          // 읽을 수 없는 그림은 없는 것으로 보고 되살린다
+      if (there) await saveBefore(there, record, 'before', reason, told);
+      const kept = await store.putDesignIf(record, there);
+      if (kept) return kept;
+    }
+    throw Error('STORE_BUSY');
   }
   /** 그림을 계정에 올리기 직전에 부른다(sync.js createPusher 의 ready): 사본이 쓰는 파일이 계정에서 치워지기 전에 사본부터 올린다. 못 올리면 오류를 낸다. */
   async function twinFirst(record) {
@@ -144,7 +167,8 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     if (!stored || same(stored, basis)) { O.behind = ''; return; }
     if (!host.free(O)) { waitFor(O); return; }
     const why = O.behind;
-    let onTop = grown(stored, basis), logged = false;
+    const news = latest.get(id);
+    let onTop = grown(stored, basis), logged = same(news, stored) && !!news.logged;       // 계정에서 받을 때 이미 남겼다(bring)
     if (!onTop && !sameContent(stored, basis)) {
       // 저장소가 알림보다 먼저 바뀌어 보일 수 있고, 이 창의 것을 덮은 창이 그것을 사본으로 남기고 다시 알려 줄 수도 있다(rescue).
       // 한 번 기다려 보고, 그래도 모르면(멈춰 있던 창이라 알림을 놓쳤다) 차례 번호로 본다.
@@ -153,7 +177,8 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
       if (left > 0) { waitFor(O, left); return; }
       if (onTop === undefined && (onTop = (stored.revision || 0) > (basis?.revision || 0))) {
         // 번호가 앞선다고 이 창의 글이 그 안에 있다는 뜻은 아니다(가져온 자료 · 새 판이 나오기 전부터 열려 있던 창). 바꾸기 전에 이 창의 것을 버전 기록에 남긴다.
-        logged = await host.keep(basis, why === 'device' ? 'pulled' : 'window') !== false;
+        // 이름이 다르면 사본으로 남긴다: 기록에서 되돌려도 이름은 지금 것 그대로라, 이 창에서 고친 이름을 되찾을 수 없다.
+        logged = sameName(stored, basis) && await host.keep(basis, why === 'device' ? 'pulled' : 'window') !== false;
         if (!logged) onTop = false;        // 기록에 남기지 못했으면 아래에서 사본으로 남긴다. 그것도 못 하면 바꾸지 않는다
         if (!still()) { if (O.behind) waitFor(O); return; }
         if (!host.free(O)) { waitFor(O); return; }
@@ -230,16 +255,18 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
   const openOf = (id) => { const O = host.current(); return O && !O.closed && O.record.id === id ? O : null; };
   /**
    * 계정에서 받은 것(record)을 이 기기에 적는다. 저장소의 것이 아직 basis 일 때만 적고, 그사이 바뀌었으면 적지 않고 null 을 돌려준다.
-   * 덮기 전의 모습은 버전 기록에 남긴다. 마침 열어 둔 그림이면 화면도 바꿔 끼운다(고치던 중이면 저장할 때 둘 다 남긴다).
+   * 덮기 전의 모습은 버전 기록에 남긴다(saveBefore). 마침 열어 둔 그림이면 화면도 바꿔 끼운다(고치던 중이면 저장할 때 둘 다 남긴다).
    */
   async function bring(record, basis) {
-    if (basis) await host.keep(basis);
+    // 이 기기의 것이 계정과 맞춘 판이면 받는 것이 그 뒤에 이어 쓴 것이라, 기록에 남기지 못해도 잃는 글이 없다. 모르면 사본으로라도 남긴다.
+    const known = !!basis && host.ledger()?.base(record.id) === Math.round(basis.updatedAt);
+    const logged = !!basis && (known ? await host.keep(basis) !== false : await saveBefore(basis, record, 'mine'));
     let O = openOf(record.id);
     if (O) { O.behind = 'device'; if (O.putting) await O.putting; }   // 적기 전에 표시한다: 이제부터의 저장은 비교해 보고 적는다
     let saved;
     try { saved = await store.putDesignIf(record, basis); }
     catch (error) { O = openOf(record.id); if (O?.behind === 'device') { O.behind = ''; mark(O, 'window'); } throw error; }     // 적지 못했다: 다음에 다시 받게 표시를 푼다
-    if (saved) latest.set(saved.id, { updatedAt: saved.updatedAt, revision: saved.revision, why: 'device' });
+    if (saved) latest.set(saved.id, { updatedAt: saved.updatedAt, revision: saved.revision, why: 'device', logged });
     if (saved && basis) { remember(saved, basis); holdLately(saved, 'device'); }
     if (saved) host.cancel(record.id);                                  // 기다리던 올리기는 받기 전의 것이다
     O = openOf(record.id);
@@ -352,5 +379,5 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     lately.delete(id);
     host.told(id, await aside(record, why, stored), why === 'here' ? 'own' : why);
   }
-  return { settle, mark, write, bring, take, opened, from, remember, ready: twinFirst, clash, look, stop: () => { stop(); clearTimeout(host.current()?.waiting); clearTimeout(later); } };
+  return { settle, mark, write, bring, take, opened, from, remember, saveBefore, replace, ready: twinFirst, clash, look, stop: () => { stop(); clearTimeout(host.current()?.waiting); clearTimeout(later); } };
 }
