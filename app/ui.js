@@ -23,7 +23,10 @@ export function el(tag, attrs = {}, ...children) {
 let toastTimer = 0;
 export function toast(message, ms = 2500) {
   let box = document.getElementById('toast');
-  if (!box) { box = el('div', { id: 'toast', class: 'toast', role: 'status' }); document.body.append(box); }
+  if (!box) box = el('div', { id: 'toast', class: 'toast', role: 'status' });
+  // 발표 중에는 발표 화면 안에 띄운다. 밖에 두면 화면을 덮은 발표에 가려 보이지 않는다(전체 화면이면 밖의 것은 아예 그려지지 않는다).
+  const home = document.querySelector('.cv-show') || document.body;
+  if (box.parentNode !== home) home.append(box);
   box.textContent = message;
   box.classList.add('show');
   clearTimeout(toastTimer);

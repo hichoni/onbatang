@@ -32,6 +32,9 @@ test('저장하지 않고 창이 닫혀도 글과 넣은 그림이 남아 이어
   const undo = next.getByRole('button', {name: '실행 취소'}); await undo.click(); await until(title, '처음 제목'); assert.deepEqual([(await images()).length, await undo.isDisabled()], [0, true]); await until(() => sizes(next), [0, 0, 0]);
   await next.getByRole('button', {name: '다시 실행'}).click(); await until(title, '고치던 제목'); await until(() => sizes(next), [1, 1, 1]);
   const html = await save(next); assert.match(html, /고치던 제목/); await until(() => sizes(next), [0, 0, 0]); assert.equal((await stored(next)).length, 1);
+  // 이어서 연 것을 또 저장해도 같은 자료에 적힌다
+  await retype(next, room.at, '#title', '또 고친 제목'); await until(() => sizes(next), [1, 1, 1]); assert.match(await save(next), /또 고친 제목/);
+  assert.equal(await next.locator('.cv-hx-state').innerText(), '저장했어요'); assert.equal((await stored(next)).length, 1); await until(() => sizes(next), [0, 0, 0]);
   // 저장한 뒤에 또 고치면 다시 적고, 저장한 모습으로 돌아오면 지운다
   await room.press('#box'); await next.keyboard.press('ArrowRight'); await until(() => sizes(next), [1, 1, 1]); await undo.click(); await until(() => sizes(next), [0, 0, 0]);
   await leave(next); await pick(next); await next.waitForTimeout(300); assert.equal(await next.locator('.cv-hx-drafts').isVisible(), false); assert.deepEqual(errors, []);

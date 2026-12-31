@@ -1,5 +1,6 @@
 // 버전 기록: 그림마다 예전 판을 이 기기(브라우저의 IndexedDB '<저장소 이름>-history')에 쌓아 둔다. 서버로는 보내지 않는다.
-// 판은 그림을 열 때('open'), 고치는 동안 10분마다('auto'), 예전 판으로 되돌리기 직전('before')과 직후('restored')에 남긴다.
+// 판은 그림을 열 때('open'), 고치는 동안 10분마다('auto'), 예전 판으로 되돌리기 직전('before')과 직후('restored')에,
+// 그리고 다른 기기에서 고친 것을 계정에서 받아 덮기 직전('pulled')에 남긴다.
 // 내용이 바로 앞 판과 같으면 새로 남기지 않는다(sig: 내용의 SHA-256).
 // 사진(data 주소)은 판마다 따로 두지 않고 assets 칸에 한 번만 두고(열쇠: SHA-256), 판에는 그 열쇠만 적는다. 몇 판이 쓰는지 세어(n)
 // 아무 판도 쓰지 않게 되면 지운다. 그림마다 최근 20판 + 그 앞 날마다 한 판, 모두 30판까지 둔다(versionsToDrop).
@@ -9,7 +10,7 @@ import { storageName } from './store.js';
 export const HISTORY_LIMIT = 30;                 // 그림 한 편에 두는 판 수
 export const HISTORY_RECENT = 20;                // 그 가운데 최근 판(나머지는 그 앞 날마다 한 판)
 export const HISTORY_GAP = 10 * 60 * 1000;       // 고치는 동안 판을 남기는 간격
-export const HISTORY_REASONS = { open: '열었을 때', auto: '고치는 중 자동 기록', before: '되돌리기 전', restored: '되돌린 판' };
+export const HISTORY_REASONS = { open: '열었을 때', auto: '고치는 중 자동 기록', before: '되돌리기 전', pulled: '계정에서 받기 전', restored: '되돌린 판' };
 const ASSET = 'onbatang-history-asset:';
 const ASSET_RULE = /^onbatang-history-asset:([a-f0-9]{64})$/;
 const BIG = 512;                                  // 이만큼 긴 data 주소만 따로 둔다

@@ -7,7 +7,7 @@ import {motionCueEditor} from './motion-cue-editor.js';
 // Travels with the presenter when a lesson is opened from a single HTML file.
 const studyStyle=`
 .ob-study,.ob-study *{box-sizing:border-box}
-.ob-study{position:relative;display:flex;flex-direction:column;gap:9px;padding:clamp(8px,2%,18px);border:1px solid #3b565a;border-radius:14px;background:#10232b;color:#e7f4ec;font:500 15px/1.35 system-ui,sans-serif;overflow:auto;overscroll-behavior:contain;text-align:left}
+.ob-study{position:relative;display:flex;flex-direction:column;gap:9px;padding:clamp(8px,2%,18px);border:1px solid #3b565a;border-radius:14px;background:#10232b;color:#e7f4ec;font:500 15px/1.35 system-ui,sans-serif;overflow:auto;overscroll-behavior:contain;touch-action:var(--show-touch,auto);text-align:left}
 .obs-head,.obs-transport,.obs-points{display:flex;align-items:center;gap:8px}
 .obs-head{justify-content:space-between}.obs-head strong{font-size:1.12em;font-weight:750}
 .obs-art{flex:1 1 auto;min-height:74px;height:clamp(160px,27vh,280px);overflow:hidden;border:1px solid #314b54;border-radius:9px;background:radial-gradient(ellipse at 55% 65%,#253e49,#0c1727 85%)}
