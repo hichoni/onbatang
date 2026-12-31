@@ -75,6 +75,7 @@ input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px
   z-index: 60; text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+.cv-show > .toast { bottom: calc(var(--show-room, 0px) + 16px); }      /* 발표 막대와 겹치지 않게 */
 @media (prefers-reduced-motion: reduce) {
   .btn { transition: none !important; transform: none !important; }
 }
@@ -1302,6 +1303,13 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-hero-go { display: flex
 .cv-page-workspace .cv-shape:not(.on) .cv-shape-name{display:inline}
 .cv-page-workspace .cv-ratio-current{width:100%}
 .cv-page-workspace>.cv-alert{grid-area:3/1/4/-1;margin:0;z-index:10}
+/* 다른 창 · 다른 기기에서도 고쳐 사본을 남겼다는 띠. 저장하지 못했다는 띠(빨강)가 뜨면 그쪽이 앞선다. */
+.cv-notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;background:var(--warn-soft);color:var(--warn)}
+.cv-notice[hidden],.cv-notice-tools[hidden]{display:none}
+.cv-page-workspace>.cv-alert:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
+.cv-notice-tools{display:flex;gap:6px}
+.cv-notice-tools .btn{min-height:34px;padding:4px 12px;font-size:.88rem}
+.cv-alert:not([hidden])+.cv-notice{display:none}
 .cv-page-workspace .cv-side,.cv-page-workspace .cv-side .fe-panel{display:contents}
 .cv-page-workspace .cv-side .fe-tabs{grid-area:2/1/3/-1;display:flex;align-items:center;gap:4px;padding:5px 16px;min-width:0;overflow:auto;border:0;border-bottom:1px solid var(--cv-line);background:#fffdf8;scrollbar-width:thin;z-index:12}
 .cv-page-workspace .cv-side .fe-tab{flex:none;display:flex;flex-direction:row;align-items:center;gap:7px;line-height:1.2;min-height:36px;padding:5px 12px;border-radius:7px;font-size:13px;font-weight:600;color:var(--text);background:transparent;white-space:nowrap}

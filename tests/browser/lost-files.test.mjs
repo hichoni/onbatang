@@ -94,4 +94,21 @@ test('a drawing whose browser storage file was deleted no longer hides the other
   assert.equal(await notice.count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
+
+  // 5. 열어 둔 그림의 저장 파일이 지워져도 그 창의 저장은 된다. 저장은 덮은 것이 있는지 함께 읽는데 그 읽기가 실패한다.
+  // 일을 바로 마치지(commit) 못하는 옛 브라우저는 읽기가 실패하면 저장까지 버리므로, 그때는 읽지 않고 다시 적는다.
+  for (const old of [false, true]) {
+    for (const f of (await readdir(blobDir, {recursive: true, withFileTypes: true})).filter(e => e.isFile())) await rm(join(f.parentPath, f.name));
+    context = await launch(); page = context.pages()[0] || await context.newPage();
+    if (old) await page.addInitScript(() => { delete IDBTransaction.prototype.commit; });
+    await page.goto(origin + '/device.html'); await page.waitForFunction(() => window.ready);
+    assert.equal(await page.locator('[data-unreadable]').count(), 1, '다시 읽을 수 없게 되었다');
+    assert.deepEqual(await page.evaluate(async () => {
+      const {putDesign, getDesign} = await import('/app/store.js'), {bigRecord} = await import('/records.js'), record = {...bigRecord(), name: '이어서 고친 그림', revision: 7}; let under = 0;
+      const why = await getDesign(record.id).then(() => '읽혔다', (error) => error?.name);
+      await putDesign(record, {updatedAt: 5, revision: 5}, () => { under++; });
+      const kept = await getDesign(record.id); return [why, kept.name, kept.revision, under];
+    }), ['NotReadableError', '이어서 고친 그림', 7, 0]);
+    await context.close();
+  }
 });

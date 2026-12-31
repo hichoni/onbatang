@@ -115,5 +115,20 @@ test('home → GBE-AI Lab 계정에 올리기, then an empty computer takes it f
   // 가져온 PPT 는 첫 화면에서 한 칸이고, 열면 모든 쪽(4쪽)이 이어진다.
   await school.page.locator('.cv-deck .cv-item-open').click();
   await school.page.waitForFunction(() => document.querySelectorAll('[data-material-page]').length === 4);
+  // 계정에서 모두 고친 뒤 다시 가져온다. 하나(파트 2)를 이 기기에 적지 못해도 나머지는 가져오고, 덮기 전 모습은 버전 기록에 남는다.
+  await school.page.locator('.cv-back').click();
+  await school.page.locator('.cv-mine').waitFor();
+  const text = (r) => r.slides[0].items[0].text, old = new Map((await school.page.evaluate(async () => (await import('/app/store.js')).listDesigns())).map(r => [r.id, text(r)]));
+  for (const [id, r] of account) account.set(id, {...structuredClone(r), updatedAt: Date.now() + 60000, slides: r.slides.map((s, i) => i ? s : {...s, items: s.items.map((it, k) => k ? it : {...it, text: `${it.text} 고침`})})});
+  await link(school);
+  await school.page.evaluate(() => { for (const how of ['put', 'add']) { const real = IDBObjectStore.prototype[how]; IDBObjectStore.prototype[how] = function (value, ...more) { if (JSON.stringify(value)?.includes('파트 2')) queueMicrotask(() => this.transaction.abort()); return real.call(this, value, ...more); }; } });      // 자리가 모자라면 적던 것이 도중에 물러난다
+  await school.page.getByRole('button', {name: '고른 2개 이 기기로 가져오기', exact: true}).click();
+  await school.page.getByText('3개를 가져왔고 1개는 못 가져왔어요: 캠프 자료 · 2. 저장 공간을 비우고 다시 해 주세요.', {exact: true}).waitFor();
+  const after = await school.page.evaluate(async () => { const {listVersions, readVersion} = await import('/app/history.js'); return Promise.all((await (await import('/app/store.js')).listDesigns()).map(async r => ({id: r.id, name: r.name, text: r.slides[0].items[0].text, kept: (await Promise.all((await listVersions(r.id)).map(v => readVersion(v.key)))).map(v => v.record.slides[0].items[0].text)}))); });
+  assert.equal(after.length, 4, '사본은 생기지 않는다');
+  for (const r of after) {
+    assert.equal(r.text, r.name === '캠프 자료 · 2' ? '파트 2' : `${old.get(r.id)} 고침`);
+    if (r.name !== '캠프 자료 · 2') assert.ok(r.kept.includes(old.get(r.id)), `${r.name}: ${r.kept}`);
+  }
   assert.deepEqual(errors, []);
 });

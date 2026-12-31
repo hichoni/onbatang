@@ -264,3 +264,25 @@ test('글이 아주 긴 칸을 고쳐 저장하면 다시 열었을 때 처음 �
   await before(page, at, '#l', '아주 '); const html = await save(page); assert.match(await toast.innerText(), note);
   const again = await reopen(page, html); assert.match(await words(again.doc, '#l'), /아주/); await before(page, again.at, '#l', '또 '); assert.match(await words(again.doc, '#l'), /또/); assert.deepEqual(errors, []);
 });
+
+test('고친 HTML을 저장한 뒤 다른 창에서 그 자료를 고쳤어도, 이어서 저장할 때 그것을 지우지 않는다', options, async t => {
+  const {page, doc, at, context, errors} = await setup(t);
+  await retype(page, at, '#title', '첫 번째로 고친 제목'); await save(page);
+  const other = await context.newPage(); await other.goto(page.url()); await other.waitForFunction(() => window.ready);
+  const there = change => other.evaluate(async change => {
+    const {putDesign} = await import('/app/store.js'), [r] = (await window.records()).filter(r => !/다른 창 것/.test(r.name));
+    if (change === 'page') r.slides.push({id: 'pnew00000001', bg: 'paper', items: [{id: 'enew00000001', t: 'text', x: 50, y: 50, w: 60, size: 6, text: '다른 창에서 더한 장'}]});
+    else r.slides[0].web.html = r.slides[0].web.html.replace('</body>', '<!--다른 창에서 고침--></body>');
+    r.revision += 1; r.updatedAt += 1; await putDesign(r);
+  }, change);
+  const kept = () => page.evaluate(async () => (await window.records()).map(r => ({name: r.name, pages: r.slides.length, title: r.slides[0].web.html.includes('두 번째로 고친 제목') ? 2 : r.slides[0].web.html.includes('세 번째로 고친 제목') ? 3 : 1, theirs: r.slides[0].web.html.includes('다른 창에서 고침')})).sort((a, b) => a.name.length - b.name.length));
+  // 다른 창에서 장을 더했으면 그 자료에 이 장만 바꿔 넣는다
+  await there('page'); await page.bringToFront();
+  await retype(page, at, '#title', '두 번째로 고친 제목'); await save(page);
+  assert.deepEqual(await kept(), [{name: '시험 발표', pages: 2, title: 2, theirs: false}]);
+  // 바로 이 장을 다른 창에서 고쳤으면 그쪽 것을 사본으로 남긴다
+  await there('web'); await page.bringToFront();
+  await retype(page, at, '#title', '세 번째로 고친 제목'); await save(page);
+  assert.deepEqual(await kept(), [{name: '시험 발표', pages: 2, title: 3, theirs: false}, {name: '시험 발표 (다른 창 것)', pages: 2, title: 2, theirs: true}]);
+  assert.equal(await words(doc, '#title'), '세 번째로 고친 제목'); assert.deepEqual(errors, []);
+});

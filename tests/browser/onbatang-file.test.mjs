@@ -154,6 +154,9 @@ test('온바탕 파일: every part, page, field, background video and page order
   const {fileDeck: deck2, ...restored} = await b.evaluate(() => window.getDesign('d1111111bb'));
   assert.deepEqual(restored, before.records[1], 'restored exactly');
   assert.equal(deck2.part, 1, 'and still part 2 of its deck');
+  // 바꾸기 전 모습은 버전 기록에 남아 있다(파일을 받은 뒤에 다른 기기에서 고친 것일 수 있다)
+  const replaced = await b.evaluate(async () => { const {listVersions, readVersion} = await import('/app/history.js'); const v = (await listVersions('d1111111bb')).find(x => x.reason === 'file'); return v && (await readVersion(v.key)).record; });
+  assert.deepEqual([replaced?.name, replaced?.slides[0].items.length], ['바뀐 이름 · 2', 0]);
 
   // 온바탕 파일이 아닌 것은 열지 않고 까닭을 알린다
   await b.locator('.cv-back').click();

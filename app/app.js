@@ -75,7 +75,7 @@ import {
   RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, exportSizesFor, isBanner, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
-  migrateRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight, partFits,
+  migrateRecord, cleanRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight, partFits,
 } from './designs.js';
 import { saveVideo, listVideos, removeVideos, placeVideo, ownVideos } from './videos.js';
 import { saveVoice, loadVoice, listVoices, removeVoices, ownVoices } from './voices.js';
@@ -86,7 +86,7 @@ import { openMyTemplates } from './my-templates-panel.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
+import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, putDesignIf, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
 import { setupApp, sheetOf, useFonts, photoToData } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
@@ -96,8 +96,10 @@ import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import { stepOpenQuestion,cinemaRemoteState,panelMark } from '../src/effect-player.js';
 import { withoutCinemaNotes } from '../src/cinema-layout.js';
-import { addVersion, listVersions, readVersion, dropHistory, pruneHistory, moveHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
-import { mergeAccount, takeListed, createPusher, syncsRecord } from './sync.js';
+import { addVersion, listVersions, packRecord, readVersion, dropHistory, pruneHistory, moveHistory, restoredRecord, whenLabel, HISTORY_REASONS, HISTORY_GAP } from './history.js';
+import { mergeAccount, takeListed, createPusher, createLedger, twinOf, syncsRecord } from './sync.js';
+import { createTwoPlaces } from './two-places.js';
+import { createLeaveDrafts } from './leave-drafts.js';
 
 let app = null;
 let onView = () => {};
@@ -130,6 +132,8 @@ let colorPalettes=null;
 let brand = null;                // 들여 쓰는 곳의 표시 { name, logo } (없으면 표시하지 않는다)
 let sync = null;                 // 들여 쓰는 곳의 계정 저장(sync.js). 없으면 이 기기에만 저장한다
 let pusher = null;
+let ledger = null;               // 계정과 마지막으로 맞춘 판을 적어 두는 장부(sync.js createLedger)
+let places = null;               // 같은 자료를 두 곳에서 열었을 때(two-places.js)
 const accountFor = record => !!pusher && syncsRecord(sync, record);
 const SAVE_DELAY = 500;       // 마지막으로 고친 뒤 이만큼 지나면 이 기기에 저장한다(ms)
 const S = {
@@ -235,7 +239,9 @@ async function refresh() {
   const coAt = S.phase === 'boot' && coEdit && !copyAt ? coParam() : '';
   S.list = null;
   render();
-  if (S.phase === 'boot') { await recoverDrafts(); await loadFileFonts(); }
+  const left = S.phase === 'boot' ? await drafts.recover() : [];
+  if (S.phase === 'boot') await loadFileFonts();
+  if (left.length) toast(`지난번에 저장하지 못한 것이 있어 "${left[0].name}"에 따로 남겨 두었어요.`, 7000);
   try {
     S.list = await listCards();
     S.error = '';
@@ -309,8 +315,11 @@ async function syncAccountNow({ quiet = false, fresh = null } = {}) {
     // 다른 기기에서 지워 이 기기에서도 지운 그림은 목록에서 뺀다. 그래서 맞춘 뒤에 이 기기의 그림을 다시 다 읽지 않는다.
     const gone = new Set();
     const remove = async (id) => { await removeDesign(id); gone.add(id); };
-    const out = await mergeAccount(sync, { list: async () => fresh || listCards(), get: getDesign, put: putDesign, remove, got, cloud });
-    changed = (out?.got || 0) + (out?.removed || 0) > 0;
+    // 덮기 전의 모습은 버전 기록에 남기고, 읽은 뒤에 바뀌었으면 덮지 않는다(places.take).
+    const put = (record, basis = null) => places.take(record, basis);
+    const aside = (twin, label, id) => { upsert(twin); tellTwin(twin, label === '이 기기 것' ? 'here' : 'device', id); };
+    const out = await mergeAccount(sync, { list: async () => fresh || listCards(), get: getDesign, put, remove, got, cloud, ledger, aside });
+    changed = (out?.got || 0) + (out?.removed || 0) + (out?.twins || 0) > 0;
     S.account = 'ok';
     if (gone.size && S.list) S.list = S.list.filter((r) => !gone.has(r.id));
     // 읽을 수 없던 그림(listDesignIssues)을 계정의 것으로 덮어썼을 수 있다. 그때만 이 기기의 목록을 다시 읽어 그 알림을 고친다.
@@ -337,8 +346,98 @@ function pushed(id, ok) {
   const O = S.open;
   if (!O || O.record.id !== id || !accountFor(O.record)) return;
   O.accountOk = ok;
+  if (ok) O.lookedAt = Date.now();        // 방금 계정과 맞췄다
   if (O.dirty) return;
-  setStatus(O, ok ? '계정에 저장했어요' : '계정에 올리지 못했어요 · 이 기기에는 저장됐어요', ok ? 'ok' : '');
+  setStatus(O, ok ? '계정에 저장했어요' : navigator.onLine === false ? '인터넷이 끊겨 계정에는 아직 올리지 못했어요 · 이 기기에는 저장됐어요' : '계정에 올리지 못했어요 · 이 기기에는 저장됐어요', ok ? 'ok' : '');
+}
+
+/** 저장소에서 읽은 것(basis)을 고쳐 적는다. 어느 판에 이어 쓴 것인지 다른 창과 계정 맞추기에 알린다. */
+async function putAfter(record, basis) { const saved = await putDesign(record, basis); places?.remember(saved, basis); return saved; }
+
+// ---------- 같은 자료를 두 곳에서(다른 창 · 다른 기기): two-places.js 가 정하고, 여기서는 화면을 바꾸고 알린다 ----------
+/** 받기 전 모습을 버전 기록에 남긴다. 남겼으면(또는 이미 있으면) 참, 자리가 없으면 거짓. */
+const keepPulled = (record, reason = 'pulled') => addVersion(record, reason).then(() => true, (error) => { console.warn(error); return false; });
+/** 지금 화면의 그림을 다른 것으로 바꿔 끼워도 되는가: 고치던 것이 없고, 창 · 발표 · 글쓰기 · 끌기 · 녹화 · 같이 고치기를 하고 있지 않다. */
+let pressing = false;
+function swapReady(O) {
+  if (S.open !== O || O.closed || O.dirty || O.timer || !O.saved || O.leaving || O.keeping || O.recoveryRequired || O.inlineImport || O.co || O.coBusy || O.aiWorking || O.assistBusy
+    || O.activityBusy || O.motionAll || O.undoBusy || O.htmlEditing || O.htmlPresenting || moving || pressing || app.inert || hostFlush || O.editor.busy()) return false;
+  if (document.querySelector('.modal-backdrop, .cv-show, .cv-activity-config, dialog[open]')) return false;      // dialog: 차트 · 수식 · 장면 편집처럼 고른 요소에 적용하는 창
+  const at = document.activeElement;
+  // 칸을 벗어날 때에야 자료에 적히는 칸(그림 설명 · 선 위의 글 · 크기와 자리 숫자)에 쓰다 만 것이 있으면 바꾸지 않는다: 쓰던 것이 칸과 함께 사라진다. 커서만 남아 있으면 바꾼다.
+  return !(at?.isContentEditable || (at?.matches?.('.fe-alt-input, .fe-size-exact, .fe-frame-input') && at.value.trim() !== (at.dataset.shown || '').trim()) || (at === O.nameInput && at.value !== O.record.name));
+}
+/** 화면을 이 기록으로 바꿔 끼운다(보던 장은 그대로). 되돌리기 기록은 앞의 모습에 딸린 것이라 비운다. */
+function swapOpen(O, record, why, logged = false) {
+  const fresh = migrateRecord(record), page = O.slides[O.at]?.id;
+  clearTimeout(O.timer); clearTimeout(O.thumbTimer); O.timer = 0;
+  O.editor.quiet();
+  dropUndo(O);
+  O.persistedRecord = structuredClone(fresh); O.record = { ...fresh }; delete O.record.slides;
+  const at = fresh.slides.findIndex((d) => d.id === page);
+  O.slides = fresh.slides; O.at = at >= 0 ? at : Math.min(O.at, fresh.slides.length - 1);
+  O.reshaped = null; O.dirty = false; O.localOk = true; O.accountOk = null; O.nameInput.value = fresh.name;
+  if (O.materialDeck) O.materialDeck.documents = O.materialDeck.documents.map((row) => (row.id === fresh.id ? structuredClone(fresh) : row));
+  setupApp(fresh); markRatio(O, O.shapes); O.editor.setUploads(libraryOf(fresh.uploads, fresh.slides)); showSlide(O);
+  upsert(fresh); renderStrip(O); drafts.stored(fresh);
+  setStatus(O, why === 'device' ? '다른 기기에서 고친 것을 받았어요' : '다른 창에서 고친 것을 받았어요', 'ok');
+  if (why === 'device' || logged) toast(`${why === 'device' ? '다른 기기에서' : '다른 창에서'} 고친 것을 받아 왔어요.${logged ? ' 받기 전 모습은 "기록"에 있어요.' : ''}`, 5000);
+}
+/** 양쪽에서 고쳐 사본을 남겼다고 알린다. 그 그림을 꾸미는 중이면 위에 띠로(닫을 때까지), 아니면 잠깐 알린다.
+ *  why: 'window' · 'device' · 'here'(이 기기의 것이 사본이 되었다) · 'own'(이 창의 것이 사본이 되었다) · 'before'(파일이나 계정의 것으로 바꾸기 전 모습) */
+function tellTwin(twin, why, id = '') {
+  const O = S.open, where = ['window', 'own'].includes(why) ? '다른 창에서도' : '다른 기기에서도';
+  const left = `${why === 'own' ? '이 창에서' : why === 'here' ? '이 기기에서' : '그쪽에서'} 고친 것은 "${twin.name}"에 따로 남겨 두었어요.`;
+  if (O && !O.closed && id && O.record.id === id) {
+    O.twinNote = `${where} 고친 자료예요. ${left}`;                       // 띠를 읽기 전에 나가면 첫 화면에서 알린다(leaveEditor)
+    O.notice.replaceChildren(el('span', { text: `${where} 이 자료를 고쳤어요. ${left}` }),
+      el('span', { class: 'cv-notice-tools' },
+        el('button', { class: 'btn', type: 'button', dataset: { twinOpen: '' }, onClick: () => { void openTwin(O, twin.id); } }, '그것 열어 보기'),
+        el('button', { class: 'btn btn-ghost', type: 'button', dataset: { twinClose: '' }, onClick: () => { O.notice.hidden = true; O.twinNote = ''; } }, '알겠어요')));
+    O.notice.hidden = false;
+    return;
+  }
+  toast(why === 'before' ? `바꾸기 전 모습은 "${twin.name}"에 따로 남겨 두었어요.` : `${where} 고친 자료예요. ${left}`, 8000);
+}
+async function openTwin(O, id) {
+  if (S.open !== O || O.closed || O.leaving || moving || app.inert || videoBusy(O) || O.inlineImport) return;
+  O.leaving = true; O.twinNote = '';
+  try {
+    if (!await leaveEditor(O, { requireSaved: true })) { toast(`지금 것을 저장하지 못해 이동하지 않았어요.${trashHint()}`, 5000); return; }
+    S.phase = 'home';
+    await openSavedDesign(id);
+  } catch (error) { console.warn(error); if (!S.open) { S.phase = 'home'; render(); } toast('그 자료를 열지 못했어요. 내 그림에서 찾아 열어 주세요.', 5000); }
+  finally { O.leaving = false; }
+}
+function bindPlaces() {
+  places = createTwoPlaces({
+    current: () => S.open, free: swapReady, swap: swapOpen, sync: () => sync, ledger: () => ledger, gap: () => resyncGap,
+    hold: (O) => {
+      if (!swapReady(O)) return () => {};
+      app.inert = O.held = true;
+      setStatus(O, '다른 기기에서 고친 것을 받는 중이에요…', 'busy');
+      return () => {
+        if (!O.held) return;
+        O.held = false;
+        if (S.open !== O || O.closed) return;
+        app.inert = !!(O.flushing || O.going);      // 그사이 나가거나 저장하고 있으면 그쪽이 푼다
+        if (!O.dirty) setStatus(O, '저장돼 있어요');
+      };
+    },
+    mine: accountFor, queue: (record) => pusher?.queue(record), cancel: (id) => pusher?.cancel(id), holds: (id) => !!pusher?.holds(id),
+    sent: async (record) => { if (!accountFor(record)) return true; pusher.queue(record); return await pusher.flush(record.id) !== false || (pusher.refused(record.id) ? 'refused' : false); },
+    keep: keepPulled, told: (id, twin, why) => tellTwin(twin, why, id),
+    took: (record) => { upsert(record); if (!S.open && S.phase === 'home') render(); },
+  }, { windows: !embedMode });
+}
+const lookAgain = (options) => { if (S.open) places?.look(S.open, options).catch((error) => console.warn(error)); };
+/** 쓰다가 자리를 비웠다 돌아온 것 같으면(5분 넘게 누르지 않음) 처음 누를 때 한 번 본다. 창이 앞에 있는 채로 화면만 잠갔던 PC 에서는 '창으로 돌아옴'이 오지 않는다. */
+const AWAY = 5 * 60 * 1000;
+let pressedAt = Date.now();
+function notePress(down) {
+  pressing = down;
+  if (down && Date.now() - pressedAt > AWAY) lookAgain();
+  pressedAt = Date.now();
 }
 /** 목록의 그 그림을 새 기록으로 바꿔 끼운다(없으면 맨 앞에 더한다). */
 function upsert(record) {
@@ -1020,7 +1119,7 @@ async function shareFileDecksNow() {
         const r = await getDesign(id);
         if (!r || sameFileDeck(r, deck, part)) continue;
         if (S.open) return;
-        const saved = await putDesign({ ...r, fileDeck: fileDeckFor(deck, part), updatedAt: (r.updatedAt || 0) + 1 });
+        const saved = await putAfter({ ...r, fileDeck: fileDeckFor(deck, part), updatedAt: (r.updatedAt || 0) + 1 }, r);
         upsert(saved);
         if (accountFor(saved)) pusher.queue(saved);
       } catch (error) { console.warn(error); }
@@ -1112,7 +1211,7 @@ function cloudCard(entry) {
     const label = (done) => { taking.set(entry.key, done); const now = app.querySelector(`.cv-cloud[data-cloud="${CSS.escape(entry.key)}"] .cv-item-open`); if (now) now.textContent = takingText(); };
     label(0); busy(true);
     let saved = null;
-    try { saved = await takeListed(sync, { put: putDesign }, rows, label); }
+    try { saved = await takeListed(sync, { put: async (r) => await putDesignIf(r, null) || getDesign(r.id), ledger }, rows, label); }
     catch (ex) { console.warn(ex); toast('계정에서 받지 못했어요. 잠시 뒤 다시 눌러 주세요.', 5000); }
     finally { taking.delete(entry.key); }
     // 받은 것은 이 기기의 목록으로 옮긴다(일부만 받았으면 못 받은 파트만 계정 칸으로 남는다). 그사이 다른 그림을 꾸미고 있어도 목록에는 넣어 둔다.
@@ -1134,7 +1233,7 @@ function cloudCard(entry) {
     }
     busy(true);
     const gone = new Set();
-    for (const r of rows) { try { await sync.drop(r.id); gone.add(r.id); } catch (ex) { console.warn(ex); } }
+    for (const r of rows) { try { await sync.drop(r.id); ledger?.forget(r.id); gone.add(r.id); } catch (ex) { console.warn(ex); } }
     S.cloud = S.cloud.filter((r) => !gone.has(r.id));
     toast(gone.size === rows.length ? (many ? `PPT 파트 ${gone.size}개를 계정에서 지웠어요.` : '그림을 계정에서 지웠어요.') : '계정에서 다 지우지 못했어요. 새로 고침하고 다시 해 봐요.', 4000);
     if (!S.open && S.phase === 'home') render();
@@ -1155,6 +1254,7 @@ function cloudCard(entry) {
 function dropFromAccount(record) {
   if (pusher) pusher.cancel(record.id);
   if (sync && syncsRecord(sync, record)) sync.drop(record.id).catch((ex) => { console.warn(ex); toast('계정에서는 지우지 못했어요. 새로 고침하면 다시 나타날 수 있어요.', 5000); });
+  ledger?.forget(record.id);
 }
 // 그림 하나를 휴지통에 두지 않고 이 기기(와 계정)에서 지운다. 지웠으면 true. 보통은 discard 로 휴지통에 옮긴다.
 async function dropRecord(record) {
@@ -1293,13 +1393,23 @@ function openDesign(record, isNew) {
   };
   delete O.record.slides;                // 슬라이드는 O.slides 가 맡는다(저장할 때 다시 넣는다)
   S.open = O;
+  if (!isNew) places?.opened(O);         // 읽고 여는 사이에 저장소가 바뀌었으면 새것으로 바꿔 끼운다
   rememberOpen(O);
   // 버전 기록: 열 때의 판(바로 앞 판과 같으면 남기지 않는다). 기록을 남기지 못해도 꾸미기는 그대로 한다.
   if (!isNew) keepVersion(record, 'open');
+  // 방금 계정과 맞춘 것이 아니면, 다른 기기에서 고친 것이 있는지 열자마자 한 번 본다.
+  if (!isNew && accountFor(record)) queueMicrotask(() => { if (S.open === O && !syncing && Date.now() - syncedAt > 3000) lookAgain({ force: true }); });
   const first = isNew ? '꾸미기 시작하면 저절로 저장돼요' : accountFor(record) ? '저장돼 있어요' : '이 기기에 저장돼 있어요';
   O.status = el('span', { class: 'cv-status', role: 'status', text: first, title: first });
   // 저장하지 못했을 때는 위 막대 아래에 띠로 한 번 더 알린다(위 막대의 글은 자리가 좁아 잘릴 수 있다).
-  O.alert = el('p', { class: 'cv-alert', 'aria-hidden': 'true', hidden: true });
+  O.alertText = el('span', { 'aria-hidden': 'true' });
+  // 이 기기에 저장하지 못했을 때(O.localOk === false)만 보이는 단추: 다시 저장 · 지금 화면을 온바탕 파일로 받아 두기
+  O.alertTools = el('span', { class: 'cv-notice-tools', hidden: true },
+    el('button', { class: 'btn', type: 'button', dataset: { saveFile: '' }, title: '지금 화면의 모습을 파일로 받아 둬요. 첫 화면의 "온바탕 파일 열기"로 다시 열어요', onClick: () => { void makeOnbatangFile(O, { live: true }); } }, '온바탕 파일로 받아 두기'),
+    el('button', { class: 'btn', type: 'button', dataset: { saveAgain: '' }, onClick: () => { void saveAgain(O); } }, '다시 저장하기'));
+  O.alert = el('div', { class: 'cv-alert', hidden: true }, O.alertText, O.alertTools);
+  // 다른 창 · 다른 기기에서도 고쳐 사본을 남겼을 때의 띠(tellTwin)
+  O.notice = el('div', { class: 'cv-alert cv-notice', role: 'status', hidden: true });
   const name = O.nameInput = el('input', {
     class: 'cv-name', type: 'text', value: record.name, maxlength: String(MAX_NAME), 'aria-label': '그림 이름', title: '그림 이름(눌러서 바꿔요)',
     onInput: () => { O.record.name = name.value; touched(O); },
@@ -1528,7 +1638,7 @@ function editorShell(O, bar) {
   try { O.editor.notes.open = localStorage.getItem(NOTES_OPEN_KEY) === '1'; } catch { /* 저장 공간이 막힌 기기: 접어 둔다 */ }
   O.editor.notes.addEventListener('toggle', () => { try { localStorage.setItem(NOTES_OPEN_KEY, O.editor.notes.open ? '1' : '0'); } catch { /* 기억하지 못해도 칸은 그대로 쓴다 */ } });
   O.assistBox = el('aside', { class: 'cv-assist', 'aria-label': activityAuthoring && appMaker ? 'AI-G 도우미' : '움직임 다듬기' });
-  const shell = O.shell = el('div', { class: 'cv-app cv-page-workspace folded' }, bar, O.alert, side, O.strip, work, properties, O.assistBox);
+  const shell = O.shell = el('div', { class: 'cv-app cv-page-workspace folded' }, bar, O.alert, O.notice, side, O.strip, work, properties, O.assistBox);
   O.workspace = bindEditorWorkspace(shell);
   O.htmlWorkspace = createHtmlWorkspace(O.htmlHost);
   // 좁은 화면에서 장 목록 · 속성 서랍을 열거나 Esc 를 누르면 도우미 칸은 닫는다(서랍이 겹치지 않게)
@@ -2657,6 +2767,7 @@ function onEditorKeys(e) {
 // 마지막으로 누른 곳이 장 목록의 장인지 적어 둔다(장을 누르면 목록을 다시 그려 초점이 사라지므로 초점으로는 알 수 없다).
 function onEditorPress(e) {
   const O = S.open, t = e.target instanceof Element ? e.target : null;
+  notePress(true);
   if (O) O.stripPicked = !!(t && O.strip?.contains(t) && t.closest('.cv-slide:not(.add)'));
 }
 function goSlide(O, i) {
@@ -2784,7 +2895,7 @@ async function applyMotionAll(O, motion) {
         try {
           // 이 기기에 있는 그 파트의 가장 새 초안에 적는다(다른 창에서 고친 것도 잃지 않게).
           const fresh = migrateRecord((await getDesign(row.id)) || row);
-          const saved = await putDesign({ ...fresh, revision: (fresh.revision || 0) + 1, slides: fresh.slides.map((d) => withSlideMotion(d, same)), updatedAt: Date.now(), synced: false });
+          const saved = await putAfter({ ...fresh, revision: (fresh.revision || 0) + 1, slides: fresh.slides.map((d) => withSlideMotion(d, same)), updatedAt: Date.now(), synced: false }, fresh);
           // 전체 자료가 들고 있는 그 파트도 저장한 것으로 바꾼다(다른 파트에 활동을 넣을 때 맞춰 보는 기준).
           if (!O.closed && O.materialDeck) O.materialDeck.documents = O.materialDeck.documents.map((r) => (r.id === saved.id ? saved : r));
           upsert(saved);
@@ -2851,7 +2962,7 @@ async function commitActivityDocument(O,document,pageOrder,selectedPageId,expect
     if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.shell.inert=true;clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;toast('전체 자료에는 저장했어요. 다른 창의 초안을 보존하기 위해 편집을 마쳐요. 내 자료에서 고정 저장본을 확인해주세요.',8000);}
     for(const warning of deck.warnings||[])toast(warning,6500);
   }else{
-    const ready=await replaceDesignIfUnchanged(document,expectedDocument);
+    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(error=>{throw error?.message==='DRAFT_CHANGED'?Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. 적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'):error;});
     selectActivityRecord(O,ready,selectedPageId);if(accountFor(ready))pusher.queue(ready);
   }
 }
@@ -3526,7 +3637,7 @@ async function present(O) {
     }
     const to = i + step;
     if (to < 0) return;
-    if (to >= slides.length) { if (!wheeling) close(); return; }      // 마지막 장에서 더 넘기면 끝난다(휠로는 끝내지 않는다: 굴리다 실수로 끝나지 않게)
+    if (to >= slides.length) { if (!wheeling) close(); else if (wheeling === 'swipe') toast('마지막 장이에요.'); return; }      // 마지막 장에서 더 넘기면 끝난다(휠 · 손가락으로 밀어서는 끝내지 않는다: 실수로 끝나지 않게)
     // 글자 효과의 사라지는 움직임: 다음 장으로 넘기기 전에 효과 글이 한 번 사라진다(이어 움직이기 전환이면 건너뛴다).
     // 사라지는 동안 또 넘기면 기다리지 않고 바로 넘어간다.
     if (leavingLooks) { clearTimeout(leavingLooks); leavingLooks = 0; }
@@ -3614,6 +3725,7 @@ async function present(O) {
   overlay.style.setProperty('--cv-show-ratio', String(aspect));
   tools = createShowTools(overlay, {
     total: () => slides.length, index: () => i, next: () => go(1), prev: () => go(-1), go: jump, close, video: toggleFilm,
+    swipe: (step) => { wheeling = 'swipe'; try { go(step); } finally { wheeling = false; } },
     ratio: (k) => aspectOf(entries[k].record),
     thumb: (k) => slideView(slides[k], aspectOf(entries[k].record), 480),
     preview: (k) => slideView(slides[k], aspectOf(entries[k].record), 960),
@@ -3811,8 +3923,9 @@ function setStatus(O, text, cls = '') {
   O.status.title = text;
   O.status.className = `cv-status ${cls}`.trim();
   // 빨간 띠는 저장에 성공할 때까지 그대로 둔다(고칠 때마다 숨겼다 보였다 하면 그림 칸의 크기가 흔들린다).
-  if (cls === 'bad') { O.alert.textContent = text; O.alert.hidden = false; }
-  else if (cls === 'ok') { O.alert.textContent = ''; O.alert.hidden = true; }
+  O.alertTools.hidden = O.localOk !== false;
+  if (cls === 'bad') { O.alertText.textContent = text; O.alert.hidden = false; }
+  else if (cls === 'ok') { O.alertText.textContent = ''; O.alert.hidden = true; }
 }
 function touched(O) {
   if (O.closed||O.recoveryRequired) return;
@@ -3832,22 +3945,25 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
   if (!O.dirty || O.closed) return true;       // 닫은 뒤에는 저장하지 않는다(치운 편집기는 빈 그림을 돌려준다)
   const slides = currentSlides(O);
   // 올린 파일 목록도 함께 적는다(편집기가 들고 있는 목록 + 다른 장에서 쓰는 사진).
-  const record = { ...O.record, revision: ++O.record.revision, slides, uploads: libraryOf(O.editor.getUploads().map((u) => u.url), slides), updatedAt: Date.now(), synced: false };
+  // 고친 때는 앞의 판보다 늘 늦다: 시계가 빠른 다른 기기에서 온 것을 고쳐도 옛것으로 보이지 않게(앞의 저장이 아직 적히는 중이면 그것보다도 늦다).
+  // 그때는 조금씩 다르게 더한다. 두 기기가 똑같이 1 을 더하면 서로 다른 글이 같은 판으로 보여 한쪽이 덮인다.
+  const next = Math.floor(Math.max(O.persistedRecord?.updatedAt || 0, O.stamped || 0)) + 1, now = Date.now();
+  O.stamped = now >= next ? now : next + Math.floor(Math.random() * 1000);
+  const record = { ...O.record, revision: ++O.record.revision, slides, uploads: libraryOf(O.editor.getUploads().map((u) => u.url), slides), updatedAt: O.stamped, synced: false };
   // 아직 아무것도 놓지 않은 새 그림은 저장하지 않는다(빈 그림이 목록에 쌓이지 않게).
   if (!preserveBlank && !O.aiDraft && !O.saved && isBlank(record)) { O.dirty = false; setStatus(O, '꾸미기 시작하면 저절로 저장돼요'); return true; }
   O.dirty = false;
   // 창을 떠나는 중이면 이 기기의 저장소(IndexedDB)가 쓰기를 마치기 전에 창이 사라질 수 있다.
-  // 그래서 곧바로 적히는 localStorage 에도 임시본을 남기고, 다음에 열 때 더 새것이면 되살린다(recoverDrafts).
-  if (leaving) keepDraft(record);
+  // 그래서 곧바로 적히는 localStorage 에도 임시본을 남기고, 다음에 열 때 적히지 않았으면 되살린다(leave-drafts.js).
+  if (leaving) O.drafted = keepDraft(O, record);
   let ok = true;
   let kept = record;
-  const put = putDesign(record);
-  O.putting = put.catch(() => {});             // 나갈 때 이 저장이 끝났는지 기다릴 수 있게 둔다
+  // 다른 곳에서 고친 새것이 있으면 그것을 사본으로 남긴 다음에 적는다. 남기지 못하면 적지 않는다(저장하지 못한 것으로 알린다). O.putting · O.persistedRecord 도 여기서 바뀐다.
   try {
-    kept = await put;
-    O.persistedRecord=structuredClone(kept);
+    kept = await places.write(O, record);
     O.saved = true;
-    dropDraft(kept.id);
+    askToKeep();
+    drafts.drop(kept.id, kept.updatedAt);
     rememberOpen(O);
   } catch (ex) {
     console.error(ex);
@@ -3863,17 +3979,45 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
     return true;
   }
   O.dirty = true;
-  setStatus(O, `저장하지 못했어요. 기기의 저장 공간이 꽉 찼는지 확인하고, 그림을 내려받아 두세요.${trashHint()}`, 'bad');
+  setStatus(O, `저장하지 못했어요. 이 창을 닫으면 방금 고친 것이 사라져요. 온바탕 파일로 받아 두고, 기기의 저장 공간을 비워 주세요.${trashHint()}`, 'bad');
   return false;
+}
+async function saveAgain(O) {
+  if (S.open !== O || O.closed || O.leaving || app.inert || moving) return;
+  if (O.putting) await O.putting;              // 저절로 걸린 저장이 끝나야 저장했는지 안다
+  if (S.open !== O || O.closed) return;
+  if (await save(O) && O.localOk !== false) toast('이제 저장했어요.');
+  else toast('아직 저장하지 못했어요. 온바탕 파일로 받아 두면 안전해요.', 4500);
+}
+/** 창을 닫으면 잃는 것이 있는가: 이 기기에 적지 못한 것, 또는 아직 계정에 올리는 중인 것(다른 기기에서 이어 쓰면 옛것이 보인다).
+ *  들여 쓰는 화면(embed)은 부른 쪽이 스스로 새로 고치기도 하므로 계정 때문에는 묻지 않는다. */
+const loseOnLeave = (O) => !!O && !O.closed && (O.localOk === false || (!embedMode && accountFor(O.record) && !!pusher?.holds(O.record.id) && O.accountOk !== false));
+function askBeforeLeaving(event) {
+  const O = S.open;
+  if (!O) return;
+  const unsent = !embedMode && O.dirty && accountFor(O.record) && O.accountOk !== false;      // 방금 고쳐 아직 올리기 전
+  flush();                                      // 묻는 동안에도 저장은 이어진다
+  // 다른 곳의 것을 사본으로 남기느라 줄을 선 저장이 아직 끝나지 않았는데 임시본도 남기지 못했다(그림이 너무 크다): 지금 닫으면 방금 쓴 글이 사라진다
+  const queued = !!O.queued && !O.drafted;
+  if (!unsent && !queued && !loseOnLeave(O)) return;
+  event.preventDefault();
+  event.returnValue = '';                        // 글은 브라우저가 정한다("사이트에서 나가시겠습니까?")
+}
+// 저장 공간이 모자랄 때 브라우저가 이 기기의 자료를 먼저 지우지 않게 부탁한다. 자료를 처음 저장한 뒤 한 번만. 파이어폭스는 창을 띄워 물으므로 부탁하지 않는다.
+let keepAsked = false;
+function askToKeep() {
+  if (keepAsked || /firefox/i.test(navigator.userAgent)) return;
+  keepAsked = true;
+  Promise.resolve(navigator.storage?.persisted?.()).then((kept) => (kept ? null : navigator.storage?.persist?.())).catch(() => { /* 부탁하지 못해도 저장은 그대로 한다 */ });
 }
 /** 꾸미던 것을 저장하고 편집기를 치운다. 저장했으면 true. */
 async function leaveEditor(O, { requireSaved = false, waitForSync = false, tidy = true } = {}) {
-  app.inert = true;                              // 나가는 동안에는 더 고치지 못하게 한다(그때 고친 것은 저장되지 않는다)
+  app.inert = O.going = true;                    // 나가는 동안에는 더 고치지 못하게 한다(그때 고친 것은 저장되지 않는다)
   if (O.putting) await O.putting;                // 저절로 걸린 저장이 아직 끝나지 않았으면 기다린다(끝난 뒤에 결과를 본다)
   let ok = await save(O);
   if (O.dirty) ok = await save(O);               // 저장하는 사이에 더 바뀐 것
   if (requireSaved && (!ok || O.dirty || O.localOk === false)) {
-    app.inert = false;
+    app.inert = O.going = false;
     return false;
   }
   // 영상을 빼거나 바꿔서 이제 쓰지 않는 영상 파일을 이 기기에서 지운다(나가면 실행 취소로 되살릴 수 없다).
@@ -3904,6 +4048,7 @@ async function leaveEditor(O, { requireSaved = false, waitForSync = false, tidy 
   O.editor.destroy();
   S.open = null;
   app.inert = false;
+  if (O.twinNote) toast(O.twinNote, 8000);     // 나가면서 저장하다 사본을 남겼으면 띠를 읽을 틈이 없었다
   return ok;
 }
 /**
@@ -4054,13 +4199,15 @@ async function importFromEditor(O) {
 
 /** The host owns conversion; the editor owns its shell and the saved drawing.
  * No navigation/home render occurs while a host imports inside My materials. */
+/** 가져온 그림을 적는다. 이 기기에 있던 것은 버전 기록에 남기고 덮는다(그 그림을 열어 둔 다른 창이 있으면 거기서 저장한 글이 들어 있다). */
+const putBridged = (record) => places.replace(record);
 // GBE-AI Lab 계정으로 이어 쓰기(공용 온바탕): 첫 화면에서만. 가져오면 첫 화면 목록을 다시 읽는다.
 async function openBridgeFromHome() {
   if (!accountBridge || S.open || S.phase !== 'home') return;
   try {
     const { createAccountBridge, openAccountBridge } = await import('./account-bridge.js');
     bridge ||= createAccountBridge(accountBridge);
-    openAccountBridge({ bridge, store: { list: listDesigns, put: putDesign }, onChanged: () => { if (!S.open && S.phase === 'home') refresh(); } });
+    openAccountBridge({ bridge, store: { list: listDesigns, put: putBridged }, onChanged: () => { if (!S.open && S.phase === 'home') refresh(); } });
   } catch (error) { console.warn(error); toast(String(error?.message || '이어 쓰기 창을 열지 못했어요.').slice(0, 200), 4500); }
 }
 // 복사 링크: 주소의 ?copy=코드(공용 온바탕). 읽으면 주소에서 지운다(새로 고침해도 다시 받지 않게).
@@ -4236,7 +4383,7 @@ async function coOpen(ctx, code, state, info) {
   let record;
   try { record = CO_RATIO.test(String(state.ratio)) ? migrateRecord({ ...draft, ratio: state.ratio, size: state.size }) : migrateRecord(draft); }
   catch { record = migrateRecord(draft); }
-  const saved = await putDesign(record);
+  const saved = await putAfter(record, kept);
   coJoined(code, record.id);
   try { S.list = await listCards(); } catch { /* 목록은 다음에 다시 읽는다 */ }
   if (S.open) await leaveEditor(S.open);
@@ -4883,9 +5030,9 @@ async function restoreVersion(O, version) {
     if (!current) return '이 그림을 찾지 못했어요.';
     try { await addVersion(current, 'before'); }
     catch (error) { console.warn(error); return '지금 판을 기록에 남기지 못해 되돌리지 않았어요. 저장 공간을 확인해 주세요.'; }
-    const saved = await putDesign(restoredRecord(current, version.record));
+    const saved = await putAfter(restoredRecord(current, version.record), current);
     written = true;
-    dropDraft(id);
+    drafts.drop(id);
     keepVersion(saved, 'restored', { from: version.at });
     upsert(saved);
     if (accountFor(saved)) pusher.queue(saved);
@@ -5243,16 +5390,19 @@ async function fileFonts(records, kit) {
   return out;
 }
 // 내려받기: 저장을 마친 뒤 이 자료의 모든 파트(이 기기에 저장된 그대로) · 쓰는 바탕 영상 파일 · 보이는 쪽 차례를 담는다.
-async function makeOnbatangFile(O) {
-  const abort = new AbortController(), status = el('p', { role: 'status', 'aria-live': 'polite', text: '고친 내용을 저장하고 있어요…' });
+// live: 이 기기에 저장하지 못할 때. 저장하지 않고 지금 화면에 있는 그대로 묶는다.
+async function makeOnbatangFile(O, { live = false } = {}) {
+  if (live && (S.open !== O || O.closed || O.leaving || app.inert || moving || videoBusy(O))) return;
+  const abort = new AbortController(), status = el('p', { role: 'status', 'aria-live': 'polite', text: live ? '지금 화면을 담고 있어요…' : '고친 내용을 저장하고 있어요…' });
   openModal(el('section', { class: 'cv-file-make' }, el('h2', { text: '온바탕 파일 만들기' }), status, el('button', { class: 'btn', type: 'button', onClick: closeModal }, '취소')), { onClose: () => abort.abort() });
   try {
-    await flushSavedDesign(O.record.id, { keep: true });
+    if (!live) await flushSavedDesign(O.record.id, { keep: true });
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
     if (abort.signal.aborted || O.closed) return;
     const ids = O.materialDeck ? O.materialDeck.documents.map((r) => r.id) : [O.record.id], records = [];
+    const shown = () => { const slides = structuredClone(currentSlides(O)); return cleanRecord({ ...O.record, slides, uploads: libraryOf(O.editor.getUploads().map((u) => u.url), slides), updatedAt: O.saved && O.persistedRecord?.updatedAt ? O.persistedRecord.updatedAt + 1 : Date.now() }); };      // 마지막으로 저장한 판에 이어 쓴 것이다. 지금 때를 적으면 다시 열 때 그사이 다른 기기에서 고친 것까지 이 파일보다 앞의 것으로 본다
     for (const id of ids) {
-      const record = await getDesign(id) || O.materialDeck?.documents.find((r) => r.id === id);
+      const record = live && id === O.record.id ? shown() : await (live ? getDesign(id).catch(() => null) : getDesign(id)) || O.materialDeck?.documents.find((r) => r.id === id);
       if (!record) throw Error('다른 파트를 불러오지 못했어요. 자료를 다시 열고 해 주세요.');
       records.push(record);
     }
@@ -5301,7 +5451,7 @@ function askFileClash(title, count) {
         el('button', { class: 'btn btn-primary', type: 'button', dataset: { fileChoice: 'replace' }, onClick: () => pickAnswer('replace') }, '파일 것으로 바꾸기'),
         el('button', { class: 'btn', type: 'button', dataset: { fileChoice: 'copy' }, onClick: () => pickAnswer('copy') }, '사본으로 따로 열기'),
         el('button', { class: 'btn btn-ghost', type: 'button', onClick: () => pickAnswer('') }, '그만두기')),
-      el('p', { class: 'muted', text: '바꾸면 이 기기의 그 자료가 파일에 담긴 모습으로 돌아가요. 사본으로 열면 둘 다 남아요.' }));
+      el('p', { class: 'muted', text: '바꾸면 이 기기의 그 자료가 파일에 담긴 모습으로 돌아가고, 바꾸기 전 내용은 따로 남겨 둬요. 사본으로 열면 둘 다 남아요.' }));
     openModal(box, { onClose: () => resolve(answer) });
     box.querySelector('[data-file-choice]')?.focus();
   });
@@ -5319,7 +5469,7 @@ async function openOnbatangFile(file) {
   catch (error) { console.warn(error); loading.node.remove(); app.inert = wasInert; toast(FILE_ERRORS[error?.code] || '온바탕 파일을 열지 못했어요. 다시 해 주세요.', 7000); return false; }
   loading.node.remove(); app.inert = wasInert;
   try {
-    const list = S.list || await listCards(), here = new Set(list.map((r) => r.id));
+    const list = await listCards(), here = new Set(list.map((r) => r.id));          // 첫 화면의 목록(S.list)은 다른 창에서 저장한 것을 모른다
     const clash = got.records.filter((r) => here.has(r.id)).length;
     const title = got.deck?.title || got.title || got.records[0].name;
     if (clash) {
@@ -5333,6 +5483,12 @@ async function openOnbatangFile(file) {
     }
     document.body.append(loading.node); app.inert = true;
     loading.update({ detail: '이 브라우저에 저장하고 있어요' });
+    // 이 기기의 것을 파일 것으로 바꾼다: 바꾸기 전 모습부터 모두 남긴다(파일을 받은 뒤에 다른 기기에서 고친 것일 수 있다). 하나라도 남기지 못하면 아무것도 바꾸지 않는다.
+    const twins = new Set(), aside = (twin) => { upsert(twin); twins.add(twin.name); };
+    for (const record of got.records) {
+      const there = await getDesign(record.id).catch(() => null);
+      if (there) await places.saveBefore(there, record, 'before', 'file', aside);
+    }
     // 이 온바탕에 없는 글꼴은 이 기기에 두고 목록에 더한다(그 글꼴로 쓴 글이 같은 모습이고, 고쳐도 글꼴이 바뀌지 않게).
     const have = new Set(fontList().map((f) => f.id)), fonts = got.fonts.filter((f) => !have.has(f.id));
     for (const font of fonts) await putFileFont(font);
@@ -5347,9 +5503,12 @@ async function openOnbatangFile(file) {
     // 여러 파트 묶음: 이 기기(localStorage)와 함께 파트 기록마다 적어 계정을 거쳐 다른 기기에서도 한 자료로 보이게 한다.
     const deck = got.deck && got.records.length > 1 ? { id: `f${got.records[0].id}`, title: got.deck.title || title, documents: got.records.map((r) => r.id), ...(got.deck.pageOrder ? { pageOrder: got.deck.pageOrder } : {}), createdAt: Date.now() } : null;
     for (const [part, record] of got.records.entries()) {
-      const saved = await putDesign({ ...record, ...(stamp ? { updatedAt: stamp } : {}), ...(deck ? { fileDeck: fileDeckFor(deck, part) } : {}) });
+      const saved = await places.replace({ ...record, ...(stamp ? { updatedAt: stamp } : {}), ...(deck ? { fileDeck: fileDeckFor(deck, part) } : {}) }, 'file', aside);
       made.push(saved); upsert(saved);
-      if (accountFor(saved)) pusher.queue(saved);
+      if (!accountFor(saved)) continue;
+      // 이 기기에서 계정과 맞춘 적이 없는 자료: 파일에 적힌 때까지가 이 파일이 이어 쓴 판이다. 받은 때로 두면 계정에 있는 더 새것까지 이 파일보다 앞의 것으로 보고 덮는다.
+      if (ledger?.base(saved.id) === undefined) ledger?.trying(saved.id, saved.updatedAt, record.updatedAt);
+      pusher.queue(saved);
     }
     if (deck) keepFileDeck(deck);
     S.list = await listCards();
@@ -5357,7 +5516,7 @@ async function openOnbatangFile(file) {
     if (S.open) return true;
     openDesign(made[0], false);
     const pages = made.reduce((n, r) => n + r.slides.length, 0);
-    toast(`'${title}' ${pages}쪽을 고친 그대로 열었어요${got.videos.length ? `(바탕 영상 ${got.videos.length}개 포함)` : ''}.`, 6000);
+    toast(`'${title}' ${pages}쪽을 고친 그대로 열었어요${got.videos.length ? `(바탕 영상 ${got.videos.length}개 포함)` : ''}.${twins.size ? ` 바꾸기 전 내용은 "${[...twins].join('", "')}"에 따로 남겨 두었어요.` : clash && made.some((r) => here.has(r.id)) ? ' 바꾸기 전 내용은 "기록"에 있어요.' : ''}`, 6000);
     return true;
   } catch (error) {
     console.warn(error);
@@ -5469,8 +5628,8 @@ function htmlEditButton(loading) {
     const namespace = storageName();
     try {
       const [{readHtmlFile}, {askDraft, openDraft, followDraft, openHtmlEdit}, file] = await Promise.all([import('./html-import.js'), htmlEditKit(), read()]);
-      let record = resume ? {...newRecord('16:9'), name: file.filename.replace(/\.html?$/i, '') || 'HTML 자료', slides: [{items: [], web: file}]} : await readHtmlFile(file);
-      const {html: source, filename} = record.slides[0].web, draft = await openDraft(source, filename);
+      let record = resume ? migrateRecord({...newRecord('16:9'), name: file.filename.replace(/\.html?$/i, '') || 'HTML 자료', slides: [{items: [], web: file}]}) : await readHtmlFile(file);
+      const {html: source, filename} = record.slides[0].web, pageId = record.slides[0].id, draft = await openDraft(source, filename);
       let last = await draft.read();
       const answer = last && !resume ? await askDraft(last) : 'go';
       if (answer === 'new') { last = null; await draft.drop().catch(error => console.warn(error)); }
@@ -5478,8 +5637,15 @@ function htmlEditButton(loading) {
       let unfollow = () => {};
       const room = openHtmlEdit({html: source, filename, tries, draft: last?.edits, onClose: () => { importingHtml = false; unfollow(); render(); }, save: async html => {
         if (namespace !== storageName()) throw Error('보관함이 바뀌었어요. HTML로 내려받은 뒤 다시 열어 주세요.');
-        const next = structuredClone(record); next.slides[0].web = {html, filename: record.slides[0].web.filename}; next.updatedAt = Date.now();
-        record = await putDesign(next); upsert(record);
+        // 그사이 다른 창에서 이 자료에 장을 더하거나 고쳤으면 그 위에 이 장만 바꾼다. 이 장이 바뀌었거나 없어졌으면 그쪽 것을 사본으로 남긴다.
+        const now = await getDesign(record.id), page = record.slides.find(d => d.id === pageId), there = now?.slides.find(d => d.id === pageId);
+        const onTop = !!now && there?.web?.html === page.web.html;
+        if (now && !onTop) { const twin = await putDesign(twinOf(now, '다른 창 것')); upsert(twin); if (accountFor(twin)) pusher.queue(twin); tellTwin(twin, 'window'); }
+        const next = structuredClone(onTop ? now : record); next.slides.find(d => d.id === pageId).web = {html, filename: page.web.filename};
+        next.updatedAt = Math.max(Date.now(), (now?.updatedAt || 0) + 1); if (now) next.revision = Math.max(next.revision || 0, now.revision || 0) + 1;
+        const saved = await putDesignIf(next, now);
+        if (!saved) throw Error('다른 창에서 함께 저장하고 있어요. 다시 저장해 주세요.');
+        record = saved; upsert(record);
         S.list = await listCards();
         // 계정이 있으면 계정에도 올라간 것을 보고 저장했다고 한다.
         if (!accountFor(record)) return true;
@@ -5923,32 +6089,13 @@ function flush() {
   const O = S.open;
   const saving = !!O?.dirty;
   if (saving) save(O, { leaving: true });
+  else if (O?.queued && !O.closed) O.drafted = keepDraft(O, O.queued);       // 이미 저장을 시작했지만 줄을 서 있어, 다 적히기 전에 창이 사라질 수 있다
   if (O && !O.closed) rememberOpen(O, saving);  // 막 처음 저장하는 그림도(저장이 아직 끝나지 않았다)
   if (O && pusher) pusher.flush(O.record.id);
 }
-// 창을 떠날 때의 임시본(그림마다 하나). 저장소가 꽉 찼거나 그림이 너무 크면 남기지 않는다(그때는 IndexedDB 저장만 믿는다).
-const draftKey = (id) => `onbatang-draft-v1:${storageName()}:${id}`;
-function keepDraft(record) {
-  try { localStorage.setItem(draftKey(record.id), JSON.stringify(record)); } catch { /* 남기지 못해도 IndexedDB 저장은 그대로 한다 */ }
-}
-function dropDraft(id) {
-  try { localStorage.removeItem(draftKey(id)); } catch { /* 기억하지 못하는 창 */ }
-}
-/** 시작할 때: 남은 임시본이 이 기기에 저장된 것보다 새것이면(또는 저장된 것이 없으면) 그것으로 저장하고, 임시본은 지운다. */
-async function recoverDrafts() {
-  let keys = [];
-  try { keys = Object.keys(localStorage).filter((k) => k.startsWith(`onbatang-draft-v1:${storageName()}:`)); } catch { return; }
-  for (const key of keys) {
-    try {
-      const draft = JSON.parse(localStorage.getItem(key));
-      const stored = draft?.id ? await getDesign(draft.id) : null;
-      if (draft?.id && (!stored || (Number(stored.revision) || 0) < (Number(draft.revision) || 0))) await putDesign(draft);
-      localStorage.removeItem(key);
-    } catch (ex) {
-      console.warn(ex);            // 읽지 못한 임시본은 그대로 둔다(다음에 다시 해 본다)
-    }
-  }
-}
+const keepDraft = (O, record) => drafts.keep(record, [O.saved && O.persistedRecord, O.issued]);
+// 창을 떠날 때의 임시본(leave-drafts.js). 버전 기록에 그 판이 있으면 이 기기에 적혔던 것이다.
+const drafts = createLeaveDrafts({ wasKept: async (record) => { const { sig } = await packRecord(record); return (await listVersions(record.id)).some((v) => v.sig === sig); } });
 // 새로 고침해도 꾸미던 그림 · 장으로 돌아오게: 이 창(탭)에만 무엇을 열어 두었는지 적어 둔다(resume 을 켠 곳만).
 const openKey = () => `onbatang-open-v1:${storageName()}`;
 function rememberOpen(O, saving = false) {
@@ -6053,9 +6200,11 @@ export function startMinican({ root = document.getElementById('app'), fonts = []
   if (account && ['pull', 'push', 'drop'].every((k) => typeof account[k] === 'function')) {
     sync = account;
     resyncGap = Number.isFinite(resyncWait) && resyncWait >= 0 ? resyncWait : 30000;
-    pusher = createPusher(sync, { onDone: pushed, ...(Number.isFinite(syncDelay) && syncDelay >= 500 ? { delay: Math.min(60000, syncDelay) } : {}) });
+    ledger = createLedger(storage);
+    pusher = createPusher(sync, { onDone: pushed, ledger, clash: (record) => places.clash(record), ready: (record) => places.ready(record), from: (record) => places.from(record), fresh: getDesign, ...(Number.isFinite(syncDelay) && syncDelay >= 500 ? { delay: Math.min(60000, syncDelay) } : {}) });
   }
   setStorageName(storage);
+  bindPlaces();
   colorPalettes=createLocalPalettes(storage);
   useFonts(fonts, titleFont);
   setupApp();
@@ -6075,6 +6224,7 @@ export function startMinican({ root = document.getElementById('app'), fonts = []
     if (menu) menu.open = false;
   });
   window.addEventListener('pagehide', flush);
+  window.addEventListener('beforeunload', askBeforeLeaving);
   // 창을 닫으면 같이 고치기도 끝낸다(들어온 사람은 다시 열면 이어 들어온다). 창이 앞으로 돌아오면 다시 알린다(뒤에 숨은 동안 신호가 뜸했다).
   window.addEventListener('pagehide', () => S.open?.co?.close());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') S.open?.co?.ping(); });
@@ -6082,6 +6232,17 @@ export function startMinican({ root = document.getElementById('app'), fonts = []
   // 다른 창을 보다 돌아오면 계정의 바뀐 것을 받는다(resync: 첫 화면에서만 · 간격을 두고)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resync(); });
   window.addEventListener('focus', resync);
+  // 자료를 열어 둔 채로 돌아왔으면 그 자료가 다른 창 · 다른 기기에서 바뀌었는지 본다(two-places.js). 멈췄다 되살아난 창(pageshow)과 다시 이어진 인터넷도 같다.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lookAgain(); });
+  window.addEventListener('focus', () => lookAgain());
+  window.addEventListener('pageshow', (event) => { if (event.persisted) lookAgain({ force: true }); });
+  window.addEventListener('online', () => {
+    resync();
+    const O = S.open;
+    if (O && !O.dirty && O.accountOk === false && accountFor(O.record)) pusher.queue(O.persistedRecord);      // 끊긴 동안 올리지 못한 것
+    else lookAgain({ force: true });
+  });
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => notePress(false), true);
   document.addEventListener('keydown', onEditorKeys);
   document.addEventListener('pointerdown', onEditorPress, true);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
@@ -6117,9 +6278,9 @@ export function flushSavedDesign(id, { keep = false } = {}) {
   if (hostFlush) return hostFlush.id === id ? hostFlush.job : Promise.reject(new Error('EDITOR_BUSY'));
   const editor = S.open;
   const job = (async () => {
-    const wasInert = app.inert;
+    const wasInert = app.inert && !editor?.held;       // 계정에서 받느라 잠깐 묶은 것은 받기가 푼다
     const previousFocus = !wasInert && app.contains(document.activeElement) ? document.activeElement : null;
-    if (editor) app.inert = true;
+    if (editor) app.inert = editor.flushing = true;
     try {
       if (editor) {
         if (editor.putting) await editor.putting;
@@ -6133,8 +6294,9 @@ export function flushSavedDesign(id, { keep = false } = {}) {
       if (!record) throw new Error('DOCUMENT_NOT_FOUND');
       return record;
     } finally {
+      if (editor) editor.flushing = false;
       if (editor && S.open === editor) {
-        app.inert = wasInert;
+        app.inert = wasInert || !!editor.held;
         // A rendered inert frame blurs the stage. Restore only that temporary
         // loss, so the next shortcut works without stealing a host control's focus.
         if (!wasInert && !editor.closed && previousFocus?.isConnected && app.contains(previousFocus)

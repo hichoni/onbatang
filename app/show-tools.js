@@ -88,6 +88,7 @@ export function ensureShowStyle(doc = document) {
  *   least(i)                          — 자동 넘기기: 그 쪽을 연 뒤 첫 걸음까지 적어도 기다릴 시간(ms, 없으면 0)
  *   saveTimes(seconds[])              — 리허설로 잰 쪽마다의 시간(초, 들르지 않은 쪽은 null)을 받는다. 없으면 리허설을 쓰지 않는다
  *   video()                           — K: 영상 멈추기·틀기(없으면 K 를 듣지 않는다)
+ *   swipe(1 · -1)                     — 손가락으로 옆으로 밀었을 때(없으면 next · prev 를 부른다)
  *   title · notify(message) · keyClass(발표 막대 단추에 붙일 class)
  * 돌려주는 것: { handle(event) 처리했으면 true · claimClick(event) 도구가 그 누르기를 썼으면 true · changed() 쪽이 바뀐 뒤 부른다 ·
  *   buttons(발표 막대에 넣을 단추들) · openPresenter() · presenting() 발표자 화면이 열려 있는지 · camera() 카메라 창이 켜져 있는지 · destroy() }
@@ -467,7 +468,21 @@ export function createShowTools(root, opts) {
   if (roomWatch) { roomWatch.observe(root); queueMicrotask(() => { const bar = calmBar(); if (bar) roomWatch.observe(bar); }); }
 
   // ---------- 손가락으로 넘기기 ----------
-  root.addEventListener('pointerdown', (e) => { swipe = e.pointerType === 'touch' && !tool && !panel ? [e.clientX, e.clientY] : null; });
+  // 옆으로 민 것은 브라우저에 맡기지 않는다. 맡기면 브라우저가 화면 끌기로 가져가 pointercancel 로 끝나서 쪽이 넘어가지 않았다.
+  // 위아래 끌기(활동 · 전체 보기의 스크롤)와 두 손가락 확대는 그대로 두고, 확대해서 보는 동안에는 한 손가락 끌기도 돌려준다.
+  // 다른 화면 안(iframe)에서 열리면 확대는 가장 바깥 창에서 일어나고, 안쪽 창의 배율은 늘 1 이다. 읽을 수 있는 가장 바깥 창에서 본다.
+  let outer = doc.defaultView;
+  try { while (outer.parent !== outer && outer.parent.visualViewport) outer = outer.parent; } catch { /* 출처가 다른 바깥 창은 읽을 수 없다 */ }
+  const view = outer.visualViewport, zoomed = () => (view?.scale || 1) > 1.02;
+  // 장을 덮는 판(구절 하나씩 공개, 관찰대)은 스스로 스크롤하는 칸이라 이 값을 물려받지 못한다. 같은 값을 변수(--show-touch)로도 준다.
+  const fitTouch = () => { const ways = zoomed() ? 'auto' : 'pan-y pinch-zoom'; root.style.touchAction = ways; root.style.setProperty('--show-touch', ways); };
+  const touching = new AbortController(), touch = { signal: touching.signal };       // HTML 수업은 같은 root 로 발표를 여러 번 켠다: 끝낼 때 함께 뗀다
+  fitTouch();
+  view?.addEventListener('resize', fitTouch, touch);
+  // 활동 · 영상 · 글 칸 · 막대(슬라이더) 안에서 끄는 것은 그것의 몫이다.
+  const own = 'input, textarea, select, video, .ost-cam, .cv-show-activity, .lesson-activity';
+  root.addEventListener('pointerdown', (e) => { swipe = e.pointerType === 'touch' && e.isPrimary && !tool && !panel && !comparison && !zoomed() && !e.target.closest?.(own) ? [e.clientX, e.clientY] : null; }, touch);
+  root.addEventListener('pointercancel', () => { swipe = null; }, touch);
   root.addEventListener('pointerup', (e) => {
     if (!swipe) return;
     const step = swipeStep(e.clientX - swipe[0], e.clientY - swipe[1]);
@@ -475,8 +490,10 @@ export function createShowTools(root, opts) {
     if (!step) return;
     swallow = true;
     setTimeout(() => { swallow = false; }, 400);
-    if (step > 0) opts.next(); else opts.prev();
-  });
+    if (curtain) setCurtain(curtain);                  // 검은 · 흰 화면에서는 걷기만 한다(누르기와 같다)
+    else if (opts.swipe) opts.swipe(step);
+    else if (step > 0) opts.next(); else opts.prev();
+  }, touch);
 
   // ---------- 글쇠 ----------
   function handle(e) {
@@ -620,6 +637,7 @@ export function createShowTools(root, opts) {
       clearTimeout(digitTimer);
       clearTimeout(calmTimer); clearTimeout(stillTimer); root.removeEventListener('pointermove', onMove); delete root.dataset.calm; delete root.dataset.still; delete root.dataset.pinned;
       roomWatch?.disconnect(); root.style.removeProperty('--show-room');
+      touching.abort(); root.style.removeProperty('touch-action'); root.style.removeProperty('--show-touch');
       stopCamera();
       autoOn = false; clearTimeout(autoTimer);
       toggleRehearse(true);

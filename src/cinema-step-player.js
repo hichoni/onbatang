@@ -21,7 +21,7 @@ export function cinemaStepPreview(asset,options){
 }
 
 const style=`
-.ob-cinema-steps{position:absolute;inset:0;z-index:12;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:12px;box-sizing:border-box;background:#10242c;color:#eff9f3;font:500 clamp(12px,1.7cqw,19px)/1.4 system-ui;pointer-events:auto;overflow:auto;container-type:size}
+.ob-cinema-steps{position:absolute;inset:0;z-index:12;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:12px;box-sizing:border-box;background:#10242c;color:#eff9f3;font:500 clamp(12px,1.7cqw,19px)/1.4 system-ui;pointer-events:auto;overflow:auto;touch-action:var(--show-touch,auto);container-type:size}
 .cs-head,.cs-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.cs-head{grid-row:1}.cs-head strong{font-size:1em}.cs-controls{grid-row:3;justify-content:center}
 .ob-cinema-steps button{font:inherit;min-height:40px;border:1px solid #668b8b;border-radius:9px;background:#19373e;color:#eff9f3;padding:6px 12px;cursor:pointer}.ob-cinema-steps button:disabled{opacity:.4;cursor:default}
 .ob-cinema-steps .cs-next{background:#a9efd7;color:#113c32;font-weight:750}.ob-cinema-steps :focus-visible{outline:3px solid #ffe3a0;outline-offset:2px}
