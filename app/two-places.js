@@ -14,7 +14,7 @@
 //   O.behind('' · 'window' · 'device')  이 기기의 저장소에 다른 곳에서 온 새것이 있다
 //   O.owing       덮었는데 아직 사본으로 남기지 못한 것들(자리가 모자랐다). 다음 저장 때 이것부터 남긴다
 //   O.waiting     settle 을 다시 부를 때까지 재는 시계
-//   O.issued      적으라고 넘긴 마지막 판(끝나면 비운다) · O.keeping 줄을 서서 적고 있는 저장의 수 · O.putting 마지막 저장이 끝나는 약속 · O.lookedAt 계정에 마지막으로 물은 때
+//   O.issued      적으라고 넘긴 마지막 판(끝나면 비운다) · O.keeping 줄을 서서 적고 있는 저장의 수 · O.queued 그 가운데 마지막 것(다 적히기 전에 창을 닫으면 앱이 임시본으로 남긴다) · O.putting 마지막 저장이 끝나는 약속 · O.lookedAt 계정에 마지막으로 물은 때
 import { getDesign, putDesign, putDesignIf, readRaw, onStored, tellAgain, sameStamp as same } from './store.js';
 import { twinOf, sameContent, apartOf, follows, knownIn } from './sync.js';
 import { cleanRecord } from './designs.js';
@@ -34,26 +34,27 @@ const LATELY = 5000;                   // 방금 적은 것을 이만큼 쥐고 
  * host: {
  *   current()               지금 열어 둔 그림 O(없으면 null)
  *   free(O)                 화면을 바꿔 끼워도 되는가(고치던 것 · 창 · 발표 · 녹화가 없다)
- *   swap(O, record, why)    화면을 이 기록으로 바꿔 끼운다
+ *   swap(O, record, why, logged)  화면을 이 기록으로 바꿔 끼운다. logged: 바꾸기 전 모습을 버전 기록에 남겼다
  *   hold(O)                 계정에서 받는 동안 고치지 못하게 한다. 풀어 주는 함수를 돌려준다
  *   sync() · ledger()       계정 저장과 판 장부(없으면 null)
  *   gap()                   계정에 다시 묻기까지 두는 간격(ms)
  *   mine(record)            계정에 저장하는 그림인가
  *   queue(record)           계정에 올리기를 줄 세운다 · cancel(id) 기다리던 올리기를 그만둔다 · holds(id) 올리는 중인가
  *   sent(record)            지금 올린다(끝날 때까지 기다린다). 올렸으면 참, 계정이 받아 주지 않으면 'refused'
- *   keep(record)            버전 기록에 '계정에서 받기 전' 판을 남긴다(오류를 내지 않는다)
+ *   keep(record, reason)    버전 기록에 받기 전 판을 남긴다(오류를 내지 않고, 남기지 못했으면 false 를 돌려준다). reason: 'pulled'(계정에서, 기본) · 'window'(다른 창의 것을)
  *   took(record)            받은 것을 목록에 넣는다
  *   told(id, twin, why)     사본을 남겼다고 알린다. why: 'window' · 'device' · 'own'(이 창의 것이 사본이 되었다)
  * }
  * windows: 다른 창의 저장을 살피는가. 들여 쓰는 화면(embed)은 부른 쪽이 원본을 주므로 살피지 않는다(같은 그림을 다른 탭에서 열면 원본으로 바뀐다).
  */
-export function createTwoPlaces(host, { windows = true, store = HERE, again = AGAIN, most = TWINS } = {}) {
+export function createTwoPlaces(host, { windows = true, store = HERE, again = AGAIN, most = TWINS, holdFor = HOLD_FOR } = {}) {
   const twins = new Map();             // 그림:까닭 → 이 창에서 남긴 사본 { id, updatedAt, at, count, of, apart }
   const owed = new Map();              // 그림 → 그 그림보다 먼저 계정에 올려야 할 사본의 이름표
   const line = new Map();              // 판 → 그 판이 이어 쓴 앞의 판(이 창의 저장과 다른 창의 알림에서)
   const latest = new Map();            // 그림 → 이 저장소에 마지막으로 들어온 것으로 아는 판 { updatedAt, revision, why }
   const lately = new Map();            // 그림 → 이 창이 방금 적은 것 { record, why }(LATELY 동안만)
 
+  /** record 는 after 에 이어 쓴 판이다. 저장(write)을 거치지 않고 앱이 저장소의 것을 고쳐 적었을 때도 부른다: 그래야 계정에 올릴 때 어느 판에 이어 쓴 것인지 안다. */
   const remember = (record, after) => { if (after) { line.set(keyOf(record), keyOf(after)); if (line.size > LINE_MAX) line.delete(line.keys().next().value); } };
   /**
    * stored 가 basis 에 이어 쓴 판인가. 앞의 판을 거슬러 올라가 basis 를 만나면 그렇고, basis 보다 앞의 판을 먼저 만나면 갈라진 것이다
@@ -100,7 +101,9 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     const count = last && now - last.at < TWIN_FOR ? last.count : 0;
     let made = twinOf(record, LABEL[why]), reuse = whole && (count >= most || follows(record, last.apart));
     if (reuse) {
-      await host.keep(there);          // 앞의 모습은 그 사본의 버전 기록에 남는다
+      reuse = await host.keep(there) !== false;          // 앞의 모습은 그 사본의 버전 기록에 남는다. 남기지 못하면 새 사본을 만든다
+    }
+    if (reuse) {
       made = { ...made, id: there.id, revision: (there.revision || 0) + 1, updatedAt: Math.max(made.updatedAt, there.updatedAt + 1) };
       reuse = await store.putDesignIf(made, there);
     }
@@ -141,14 +144,20 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     if (!stored || same(stored, basis)) { O.behind = ''; return; }
     if (!host.free(O)) { waitFor(O); return; }
     const why = O.behind;
-    let onTop = grown(stored, basis);
+    let onTop = grown(stored, basis), logged = false;
     if (!onTop && !sameContent(stored, basis)) {
       // 저장소가 알림보다 먼저 바뀌어 보일 수 있고, 이 창의 것을 덮은 창이 그것을 사본으로 남기고 다시 알려 줄 수도 있다(rescue).
       // 한 번 기다려 보고, 그래도 모르면(멈춰 있던 창이라 알림을 놓쳤다) 차례 번호로 본다.
       if (O.unsure?.key !== keyOf(stored)) O.unsure = { key: keyOf(stored), at: Date.now() };
       const left = O.unsure.at + again - Date.now();
       if (left > 0) { waitFor(O, left); return; }
-      if (onTop === undefined) onTop = (stored.revision || 0) > (basis?.revision || 0);
+      if (onTop === undefined && (onTop = (stored.revision || 0) > (basis?.revision || 0))) {
+        // 번호가 앞선다고 이 창의 글이 그 안에 있다는 뜻은 아니다(가져온 자료 · 새 판이 나오기 전부터 열려 있던 창). 바꾸기 전에 이 창의 것을 버전 기록에 남긴다.
+        logged = await host.keep(basis, why === 'device' ? 'pulled' : 'window') !== false;
+        if (!logged) onTop = false;        // 기록에 남기지 못했으면 아래에서 사본으로 남긴다. 그것도 못 하면 바꾸지 않는다
+        if (!still()) { if (O.behind) waitFor(O); return; }
+        if (!host.free(O)) { waitFor(O); return; }
+      }
     }
     if (!onTop && !sameContent(stored, basis)) {
       // 저장소의 것에는 이 창에서 저장한 글이 없다. 바꿔 끼우기 전에 이 창의 것을 사본으로 남긴다(남기지 못하면 바꾸지 않는다).
@@ -159,7 +168,7 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
       if (!host.free(O)) { waitFor(O); return; }
     }
     O.behind = '';
-    host.swap(O, stored, why);
+    host.swap(O, stored, why, logged);
   }
 
   /** 다른 곳의 것이 저장소에 있을 수 있을 때 적는 길. 있으면 사본으로 남긴 다음에 적는다. 남기지 못하면 오류를 내고 적지 않는다. */
@@ -204,8 +213,8 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
         if (under) await rescue(O, under, kept);
         return kept;
       });
-    if (queued) O.keeping = (O.keeping || 0) + 1;
-    const done = () => { if (queued) O.keeping -= 1; else if (O.issued === issued) O.issued = null; };
+    if (queued) { O.keeping = (O.keeping || 0) + 1; O.queued = record; }
+    const done = () => { if (queued) { O.keeping -= 1; if (O.queued === record) O.queued = null; } else if (O.issued === issued) O.issued = null; };
     O.putting = job.then(done, done);  // 나갈 때 이 저장이 끝났는지 기다릴 수 있게 둔다
     return job;
   }
@@ -296,7 +305,8 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
       if (known && Math.round(basis.updatedAt) !== known[0]) { host.queue(basis); return; }      // 올리지 못한 것이 있다: 올리면서 가려진다
       // 창(퀴즈 넣기 같은)을 열었거나 발표 중이면 받지 않는다. 그 창은 열 때의 판에 대고 저장하므로, 저장소의 것이 바뀌면 적은 것을 넣지 못한다. 닫은 다음에 다시 본다.
       if (!host.free(O)) { lookLater(O); return; }
-      const release = host.hold(O), letGo = setTimeout(release, HOLD_FOR);
+      let release = host.hold(O), freed = false;
+      const letGo = setTimeout(() => { freed = true; release(); }, holdFor);
       try {
         const full = cleanRecord(await sync.load({ id, updatedAt: at, listed: true }));
         if (!full || full.id !== id) throw Error('ACCOUNT_LOAD');
@@ -304,6 +314,9 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
         await ledger.alone(id, async () => {
           // 받는 사이에 고쳤거나 올렸으면 적지 않는다
           if (!here() || O.dirty || O.timer || O.persistedRecord !== basis || (known && ledger.base(id) !== known[0])) return;
+          // 오래 걸려 화면을 풀어 준 사이에 창을 열었거나 발표를 시작했으면 적지 않는다(위와 같은 까닭). 아니면 적는 동안만 다시 멈춰 둔다.
+          if (freed) { if (!host.free(O)) { lookLater(O); return; } release = host.hold(O); }
+          clearTimeout(letGo);
           const saved = await bring(full, basis);
           if (!saved) return;
           ledger.settle(id, full.updatedAt);
@@ -339,5 +352,5 @@ export function createTwoPlaces(host, { windows = true, store = HERE, again = AG
     lately.delete(id);
     host.told(id, await aside(record, why, stored), why === 'here' ? 'own' : why);
   }
-  return { settle, mark, write, bring, take, opened, from, ready: twinFirst, clash, look, stop: () => { stop(); clearTimeout(host.current()?.waiting); clearTimeout(later); } };
+  return { settle, mark, write, bring, take, opened, from, remember, ready: twinFirst, clash, look, stop: () => { stop(); clearTimeout(host.current()?.waiting); clearTimeout(later); } };
 }

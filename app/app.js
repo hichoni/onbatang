@@ -351,8 +351,12 @@ function pushed(id, ok) {
   setStatus(O, ok ? '계정에 저장했어요' : navigator.onLine === false ? '인터넷이 끊겨 계정에는 아직 올리지 못했어요 · 이 기기에는 저장됐어요' : '계정에 올리지 못했어요 · 이 기기에는 저장됐어요', ok ? 'ok' : '');
 }
 
+/** 저장소에서 읽은 것(basis)을 고쳐 적는다. 어느 판에 이어 쓴 것인지 다른 창과 계정 맞추기에 알린다. */
+async function putAfter(record, basis) { const saved = await putDesign(record, basis); places?.remember(saved, basis); return saved; }
+
 // ---------- 같은 자료를 두 곳에서(다른 창 · 다른 기기): two-places.js 가 정하고, 여기서는 화면을 바꾸고 알린다 ----------
-const keepPulled = (record) => addVersion(record, 'pulled').catch((error) => console.warn(error));
+/** 받기 전 모습을 버전 기록에 남긴다. 남겼으면(또는 이미 있으면) 참, 자리가 없으면 거짓. */
+const keepPulled = (record, reason = 'pulled') => addVersion(record, reason).then(() => true, (error) => { console.warn(error); return false; });
 /** 지금 화면의 그림을 다른 것으로 바꿔 끼워도 되는가: 고치던 것이 없고, 창 · 발표 · 글쓰기 · 끌기 · 녹화 · 같이 고치기를 하고 있지 않다. */
 let pressing = false;
 function swapReady(O) {
@@ -360,10 +364,11 @@ function swapReady(O) {
     || O.activityBusy || O.motionAll || O.undoBusy || O.htmlEditing || O.htmlPresenting || moving || pressing || app.inert || hostFlush || O.editor.busy()) return false;
   if (document.querySelector('.modal-backdrop, .cv-show, .cv-activity-config, dialog[open]')) return false;      // dialog: 차트 · 수식 · 장면 편집처럼 고른 요소에 적용하는 창
   const at = document.activeElement;
-  return !(at?.isContentEditable || (at === O.nameInput && at.value !== O.record.name));
+  // 칸을 벗어날 때에야 자료에 적히는 칸(그림 설명 · 선 위의 글 · 크기와 자리 숫자)에 쓰다 만 것이 있으면 바꾸지 않는다: 쓰던 것이 칸과 함께 사라진다. 커서만 남아 있으면 바꾼다.
+  return !(at?.isContentEditable || (at?.matches?.('.fe-alt-input, .fe-size-exact, .fe-frame-input') && at.value.trim() !== (at.dataset.shown || '').trim()) || (at === O.nameInput && at.value !== O.record.name));
 }
 /** 화면을 이 기록으로 바꿔 끼운다(보던 장은 그대로). 되돌리기 기록은 앞의 모습에 딸린 것이라 비운다. */
-function swapOpen(O, record, why) {
+function swapOpen(O, record, why, logged = false) {
   const fresh = migrateRecord(record), page = O.slides[O.at]?.id;
   clearTimeout(O.timer); clearTimeout(O.thumbTimer); O.timer = 0;
   O.editor.quiet();
@@ -376,7 +381,7 @@ function swapOpen(O, record, why) {
   setupApp(fresh); markRatio(O, O.shapes); O.editor.setUploads(libraryOf(fresh.uploads, fresh.slides)); showSlide(O);
   upsert(fresh); renderStrip(O); drafts.stored(fresh);
   setStatus(O, why === 'device' ? '다른 기기에서 고친 것을 받았어요' : '다른 창에서 고친 것을 받았어요', 'ok');
-  if (why === 'device') toast('다른 기기에서 고친 것을 받아 왔어요. 받기 전 모습은 "기록"에 있어요.', 5000);
+  if (why === 'device' || logged) toast(`${why === 'device' ? '다른 기기에서' : '다른 창에서'} 고친 것을 받아 왔어요. 받기 전 모습은 "기록"에 있어요.`, 5000);
 }
 /** 양쪽에서 고쳐 사본을 남겼다고 알린다. 그 그림을 꾸미는 중이면 위에 띠로(닫을 때까지), 아니면 잠깐 알린다.
  *  why: 'window' · 'device' · 'here'(이 기기의 것이 사본이 되었다) · 'own'(이 창의 것이 사본이 되었다) */
@@ -1114,7 +1119,7 @@ async function shareFileDecksNow() {
         const r = await getDesign(id);
         if (!r || sameFileDeck(r, deck, part)) continue;
         if (S.open) return;
-        const saved = await putDesign({ ...r, fileDeck: fileDeckFor(deck, part), updatedAt: (r.updatedAt || 0) + 1 });
+        const saved = await putAfter({ ...r, fileDeck: fileDeckFor(deck, part), updatedAt: (r.updatedAt || 0) + 1 }, r);
         upsert(saved);
         if (accountFor(saved)) pusher.queue(saved);
       } catch (error) { console.warn(error); }
@@ -2890,7 +2895,7 @@ async function applyMotionAll(O, motion) {
         try {
           // 이 기기에 있는 그 파트의 가장 새 초안에 적는다(다른 창에서 고친 것도 잃지 않게).
           const fresh = migrateRecord((await getDesign(row.id)) || row);
-          const saved = await putDesign({ ...fresh, revision: (fresh.revision || 0) + 1, slides: fresh.slides.map((d) => withSlideMotion(d, same)), updatedAt: Date.now(), synced: false });
+          const saved = await putAfter({ ...fresh, revision: (fresh.revision || 0) + 1, slides: fresh.slides.map((d) => withSlideMotion(d, same)), updatedAt: Date.now(), synced: false }, fresh);
           // 전체 자료가 들고 있는 그 파트도 저장한 것으로 바꾼다(다른 파트에 활동을 넣을 때 맞춰 보는 기준).
           if (!O.closed && O.materialDeck) O.materialDeck.documents = O.materialDeck.documents.map((r) => (r.id === saved.id ? saved : r));
           upsert(saved);
@@ -3950,7 +3955,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
   O.dirty = false;
   // 창을 떠나는 중이면 이 기기의 저장소(IndexedDB)가 쓰기를 마치기 전에 창이 사라질 수 있다.
   // 그래서 곧바로 적히는 localStorage 에도 임시본을 남기고, 다음에 열 때 적히지 않았으면 되살린다(leave-drafts.js).
-  if (leaving) drafts.keep(record, [O.saved && O.persistedRecord, O.issued]);
+  if (leaving) O.drafted = keepDraft(O, record);
   let ok = true;
   let kept = record;
   // 다른 곳에서 고친 새것이 있으면 그것을 사본으로 남긴 다음에 적는다. 남기지 못하면 적지 않는다(저장하지 못한 것으로 알린다). O.putting · O.persistedRecord 도 여기서 바뀐다.
@@ -3958,7 +3963,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
     kept = await places.write(O, record);
     O.saved = true;
     askToKeep();
-    drafts.drop(kept.id);
+    drafts.drop(kept.id, kept.updatedAt);
     rememberOpen(O);
   } catch (ex) {
     console.error(ex);
@@ -3992,7 +3997,9 @@ function askBeforeLeaving(event) {
   if (!O) return;
   const unsent = !embedMode && O.dirty && accountFor(O.record) && O.accountOk !== false;      // 방금 고쳐 아직 올리기 전
   flush();                                      // 묻는 동안에도 저장은 이어진다
-  if (!unsent && !loseOnLeave(O)) return;
+  // 다른 곳의 것을 사본으로 남기느라 줄을 선 저장이 아직 끝나지 않았는데 임시본도 남기지 못했다(그림이 너무 크다): 지금 닫으면 방금 쓴 글이 사라진다
+  const queued = !!O.queued && !O.drafted;
+  if (!unsent && !queued && !loseOnLeave(O)) return;
   event.preventDefault();
   event.returnValue = '';                        // 글은 브라우저가 정한다("사이트에서 나가시겠습니까?")
 }
@@ -4192,13 +4199,19 @@ async function importFromEditor(O) {
 
 /** The host owns conversion; the editor owns its shell and the saved drawing.
  * No navigation/home render occurs while a host imports inside My materials. */
+/** 가져온 그림을 적는다. 이 기기에 있던 것은 버전 기록에 남기고 덮는다(그 그림을 열어 둔 다른 창이 있으면 거기서 저장한 글이 들어 있다). */
+async function putBridged(record) {
+  const before = await getDesign(record.id).catch(() => null);
+  if (before && !sameContent(before, record) && !await keepPulled(before)) throw Error('이 기기에 있던 모습을 남길 자리가 없어 가져오지 않았어요. 저장 공간을 비우고 다시 해 주세요.');
+  return putAfter(record, before);
+}
 // GBE-AI Lab 계정으로 이어 쓰기(공용 온바탕): 첫 화면에서만. 가져오면 첫 화면 목록을 다시 읽는다.
 async function openBridgeFromHome() {
   if (!accountBridge || S.open || S.phase !== 'home') return;
   try {
     const { createAccountBridge, openAccountBridge } = await import('./account-bridge.js');
     bridge ||= createAccountBridge(accountBridge);
-    openAccountBridge({ bridge, store: { list: listDesigns, put: putDesign }, onChanged: () => { if (!S.open && S.phase === 'home') refresh(); } });
+    openAccountBridge({ bridge, store: { list: listDesigns, put: putBridged }, onChanged: () => { if (!S.open && S.phase === 'home') refresh(); } });
   } catch (error) { console.warn(error); toast(String(error?.message || '이어 쓰기 창을 열지 못했어요.').slice(0, 200), 4500); }
 }
 // 복사 링크: 주소의 ?copy=코드(공용 온바탕). 읽으면 주소에서 지운다(새로 고침해도 다시 받지 않게).
@@ -4374,7 +4387,7 @@ async function coOpen(ctx, code, state, info) {
   let record;
   try { record = CO_RATIO.test(String(state.ratio)) ? migrateRecord({ ...draft, ratio: state.ratio, size: state.size }) : migrateRecord(draft); }
   catch { record = migrateRecord(draft); }
-  const saved = await putDesign(record);
+  const saved = await putAfter(record, kept);
   coJoined(code, record.id);
   try { S.list = await listCards(); } catch { /* 목록은 다음에 다시 읽는다 */ }
   if (S.open) await leaveEditor(S.open);
@@ -5021,7 +5034,7 @@ async function restoreVersion(O, version) {
     if (!current) return '이 그림을 찾지 못했어요.';
     try { await addVersion(current, 'before'); }
     catch (error) { console.warn(error); return '지금 판을 기록에 남기지 못해 되돌리지 않았어요. 저장 공간을 확인해 주세요.'; }
-    const saved = await putDesign(restoredRecord(current, version.record));
+    const saved = await putAfter(restoredRecord(current, version.record), current);
     written = true;
     drafts.drop(id);
     keepVersion(saved, 'restored', { from: version.at });
@@ -5391,7 +5404,7 @@ async function makeOnbatangFile(O, { live = false } = {}) {
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
     if (abort.signal.aborted || O.closed) return;
     const ids = O.materialDeck ? O.materialDeck.documents.map((r) => r.id) : [O.record.id], records = [];
-    const shown = () => { const slides = structuredClone(currentSlides(O)); return cleanRecord({ ...O.record, slides, uploads: libraryOf(O.editor.getUploads().map((u) => u.url), slides), updatedAt: Date.now() }); };
+    const shown = () => { const slides = structuredClone(currentSlides(O)); return cleanRecord({ ...O.record, slides, uploads: libraryOf(O.editor.getUploads().map((u) => u.url), slides), updatedAt: O.saved && O.persistedRecord?.updatedAt ? O.persistedRecord.updatedAt + 1 : Date.now() }); };      // 마지막으로 저장한 판에 이어 쓴 것이다. 지금 때를 적으면 다시 열 때 그사이 다른 기기에서 고친 것까지 이 파일보다 앞의 것으로 본다
     for (const id of ids) {
       const record = live && id === O.record.id ? shown() : await (live ? getDesign(id).catch(() => null) : getDesign(id)) || O.materialDeck?.documents.find((r) => r.id === id);
       if (!record) throw Error('다른 파트를 불러오지 못했어요. 자료를 다시 열고 해 주세요.');
@@ -5490,7 +5503,10 @@ async function openOnbatangFile(file) {
     for (const [part, record] of got.records.entries()) {
       const saved = await putDesign({ ...record, ...(stamp ? { updatedAt: stamp } : {}), ...(deck ? { fileDeck: fileDeckFor(deck, part) } : {}) });
       made.push(saved); upsert(saved);
-      if (accountFor(saved)) pusher.queue(saved);
+      if (!accountFor(saved)) continue;
+      // 이 기기에서 계정과 맞춘 적이 없는 자료: 파일에 적힌 때까지가 이 파일이 이어 쓴 판이다. 받은 때로 두면 계정에 있는 더 새것까지 이 파일보다 앞의 것으로 보고 덮는다.
+      if (ledger?.base(saved.id) === undefined) ledger?.trying(saved.id, saved.updatedAt, record.updatedAt);
+      pusher.queue(saved);
     }
     if (deck) keepFileDeck(deck);
     S.list = await listCards();
@@ -6071,9 +6087,11 @@ function flush() {
   const O = S.open;
   const saving = !!O?.dirty;
   if (saving) save(O, { leaving: true });
+  else if (O?.queued && !O.closed) O.drafted = keepDraft(O, O.queued);       // 이미 저장을 시작했지만 줄을 서 있어, 다 적히기 전에 창이 사라질 수 있다
   if (O && !O.closed) rememberOpen(O, saving);  // 막 처음 저장하는 그림도(저장이 아직 끝나지 않았다)
   if (O && pusher) pusher.flush(O.record.id);
 }
+const keepDraft = (O, record) => drafts.keep(record, [O.saved && O.persistedRecord, O.issued]);
 // 창을 떠날 때의 임시본(leave-drafts.js). 버전 기록에 그 판이 있으면 이 기기에 적혔던 것이다.
 const drafts = createLeaveDrafts({ wasKept: async (record) => { const { sig } = await packRecord(record); return (await listVersions(record.id)).some((v) => v.sig === sig); } });
 // 새로 고침해도 꾸미던 그림 · 장으로 돌아오게: 이 창(탭)에만 무엇을 열어 두었는지 적어 둔다(resume 을 켠 곳만).

@@ -53,20 +53,20 @@ let clock = 5000;
 let made = 0;
 /** 고친 때(app.js 의 save 와 같다). 끝자리를 창마다 다르게 해 두 창이 우연히 같은 때를 적는 일은 뺀다(실제로는 같은 밀리초에 저장해야 난다). */
 const stampAfter = (last, now, tag) => { const at = now > last ? now : last + 1 + Math.floor(Math.random() * 1000); return at + ((tag - (at % 64)) + 64) % 64; };
-function makeWindow(device, { account = null, skew = 0, windows = true, most = Infinity } = {}) {
+function makeWindow(device, { account = null, skew = 0, windows = true, most = Infinity, holdFor } = {}) {
   const tag = made++ % 64;
-  let end, stamped = 0; const life = { dead: false, gone: new Promise((r) => { end = r; }) }, store = device.window(life), ledger = store.ledger, kept = [], told = [], swaps = [];
+  let end, stamped = 0; const life = { dead: false, gone: new Promise((r) => { end = r; }) }, store = device.window(life), ledger = store.ledger, kept = [], told = [], swaps = [], held = { now: 0, times: 0 };
   const sync = account?.sync;
   if (account) account = { ...account, sync: Object.fromEntries(Object.keys(account.sync).map((k) => [k, store.gate((...args) => sync[k](...args))])) };
   let places = null, pusher = null, ready = true, home = true;
   let O = { id: ID, record: null, persistedRecord: null, slides: null, behind: '', saved: true, dirty: false, closed: false, timer: 0 };
   const host = { current: () => (home ? null : O), free: () => ready && !O.dirty && !O.keeping,
-    swap: (_, r, why) => { swaps.push([words(r), why]); show(r); }, hold: () => () => {}, sync: () => account?.sync || null, ledger: () => (account ? ledger : null), gap: () => 0,
+    swap: (_, r, why) => { swaps.push([words(r), why]); show(r); }, hold: () => { held.now++; held.times++; let on = true; return () => { if (on) { on = false; held.now--; } }; }, sync: () => account?.sync || null, ledger: () => (account ? ledger : null), gap: () => 0,
     mine: () => !!account, queue: (r) => pusher?.queue(r), cancel: (id) => pusher?.cancel(id), holds: (id) => !!pusher?.holds(id),
     sent: async (r) => { if (!pusher) return true; pusher.queue(r); return await pusher.flush(r.id) !== false || (pusher.refused(r.id) ? 'refused' : false); },
-    keep: async (r) => { kept.push(structuredClone(r)); await device.line(() => {}); }, took: () => {}, told: (id, twin, why) => told.push([twin.name, why]) };
+    keep: async (r) => { if (device.m.noLog) return false; kept.push(structuredClone(r)); await device.line(() => {}); }, took: () => {}, told: (id, twin, why) => told.push([twin.name, why]) };
   if (account) pusher = createPusher(account.sync, { delay: 2, retry: 8, ledger, clash: (r) => places.clash(r), ready: (r) => places.ready(r), from: (r) => places.from(r), fresh: store.getDesign });
-  places = createTwoPlaces(host, { store, windows, again: 40, most });
+  places = createTwoPlaces(host, { store, windows, again: 40, most, ...(holdFor ? { holdFor } : {}) });
   function show(r) { O.persistedRecord = structuredClone(r); O.record = { ...structuredClone(r) }; O.slides = O.record.slides; O.dirty = false; }
   const save = async () => {
     if (!O.dirty) return true;
@@ -75,7 +75,7 @@ function makeWindow(device, { account = null, skew = 0, windows = true, most = I
     O.dirty = false;
     try { const r = await places.write(O, record); pusher?.queue(r); return true; } catch { O.dirty = true; return false; }
   };
-  return { gone: life.gone, get O() { return O; }, get home() { return home; }, places, kept, told, swaps, save, show, busy: (v) => { ready = !v; }, screen: () => words({ slides: O.slides }),
+  return { gone: life.gone, get O() { return O; }, get home() { return home; }, places, kept, told, swaps, held, store, pusher, ledger, save, show, busy: (v) => { ready = !v; }, screen: () => words({ slides: O.slides }),
     /** 그림을 연다. gap: 읽은 뒤 화면이 열릴 때까지(화면 전환). */
     open: async (gap = null) => { const r = await store.getDesign(ID); await gap?.(); if (life.dead) return; O = { id: ID, behind: '', saved: true, dirty: false, closed: false, timer: 0 }; home = false; show(r); places.opened(O); },
     leave: async () => { while (O.dirty) { if (!await save()) return false; } await O.putting; if (O.dirty) return false; O.closed = true; home = true; return true; },
@@ -198,6 +198,70 @@ test('퀴즈 넣기 같은 창을 열어 둔 동안에는 계정의 것을 받�
   a.busy(false); await pause(120);
   assert.equal(words(device.m.get(ID)), '하나 집|둘'); assert.deepEqual(a.swaps, [['하나 집|둘', 'device']]);
   a.close();
+});
+
+test('받는 데 오래 걸려 화면을 풀어 준 사이에 퀴즈 넣기 같은 창을 열었으면, 다 받아도 적지 않고 닫은 다음에 받는다', async () => {
+  const account = makeAccount(), device = makeDevice(slow(1), 'late'), a = makeWindow(device, { account, holdFor: 25 }), load = account.sync.load;
+  device.m.set(ID, rec()); account.m.set(ID, rec('하나 집', '둘', 3000)); device.ledger.settle(ID, 1000);
+  let arrive = null; account.sync.load = async (r) => { await new Promise((done) => { arrive = done; }); return load(r); };
+  await a.open(); const look = a.look();
+  await until(() => arrive && a.held.times === 1 && !a.held.now);            // 오래 걸리면 화면을 풀어 준다
+  a.busy(true); arrive(); arrive = null; await look;
+  assert.equal(words(device.m.get(ID)), '하나|둘', '그 창이 기대는 판을 저장소에서 바꾸지 않는다'); assert.deepEqual(a.swaps, []);
+  a.busy(false); await until(() => arrive && a.held.times === 2 && !a.held.now); arrive();
+  await until(() => a.swaps.length);
+  assert.equal(words(device.m.get(ID)), '하나 집|둘'); assert.deepEqual(a.swaps, [['하나 집|둘', 'device']]);
+  assert.deepEqual(a.held, { now: 0, times: 3 }, '적는 동안에는 다시 멈춰 두고, 끝나면 푼다');
+  a.close();
+});
+
+// 될 때까지 지켜본다(PC가 바쁘면 정해 둔 시간 안에 끝나지 않는다)
+const until = async (fn) => { for (let i = 0; i < 1500 && !fn(); i++) await pause(2); assert.ok(fn(), String(fn)); };
+test('어디에서 이어진 것인지 모르는 판이 들어와 바꿔 끼울 때, 이 창에서 저장한 글은 사본이나 버전 기록에 남는다', async () => {
+  for (const [revision, twin] of [[2, true], [40, false]]) {       // 다른 PC 에서 센 번호라 이 창의 것보다 클 수도 작을 수도 있다
+    const device = makeDevice(slow(1)), a = makeWindow(device), other = device.window();
+    device.m.set(ID, rec()); await a.open(); a.write(' 이 창의 글'); await a.save(); a.write(' 또', 1); await a.save();
+    await other.putDesign({ ...rec('가져온 글', '둘', 900000), revision });
+    await until(() => a.screen() === '가져온 글|둘');
+    assert.equal(device.all().some((r) => words(r) === '하나 이 창의 글|둘 또'), twin);
+    assert.equal(a.kept.some((r) => words(r) === '하나 이 창의 글|둘 또'), !twin, '버전 기록');
+    a.close();
+  }
+});
+
+test('어디에서 이어진 것인지 모르는 판이 들어왔는데 버전 기록에 남기지 못하면 사본으로 남기고, 사본도 남기지 못하면 화면을 바꾸지 않는다', async () => {
+  for (const full of [false, true]) {
+    const device = makeDevice(slow(1)), a = makeWindow(device), other = device.window(), warn = console.warn;
+    device.m.set(ID, rec()); await a.open(); a.write(' 이 창의 글'); await a.save();
+    let failed = 0; device.m.noLog = true; device.m.full = full; console.warn = () => { failed++; };
+    await other.putDesign({ ...rec('가져온 글', '둘', 900000), revision: 40 });
+    await until(() => (full ? failed : a.screen() === '가져온 글|둘')); console.warn = warn;          // full: 사본을 남기려다 하지 못했다
+    assert.equal(a.screen(), full ? '하나 이 창의 글|둘' : '가져온 글|둘');
+    assert.equal(device.all().some((r) => words(r) === '하나 이 창의 글|둘'), !full);
+    a.close();
+  }
+});
+
+test('장부가 없는 그림을 예전 판으로 되돌려 적어도(저장을 거치지 않는 고침) 다른 기기의 것을 덮지 않는다', async () => {
+  const account = makeAccount(), device = makeDevice(slow(1), 'back'), a = makeWindow(device, { account });
+  device.m.set(ID, rec()); account.m.set(ID, rec('하나 집', '둘', 3000)); await a.open();
+  const saved = await a.store.putDesign({ ...rec('되돌린 글', '둘', 700000), revision: 9 }, a.O.persistedRecord); a.places.remember(saved, a.O.persistedRecord); a.show(saved);
+  a.pusher.queue(saved); await a.idle(); await pause(20);
+  assert.equal(words(account.m.get(ID)), '되돌린 글|둘');
+  assert.deepEqual([...account.m.values()].map(words).sort(), ['되돌린 글|둘', '하나 집|둘'].sort()); assert.equal(device.m.size, 2);
+  a.close();
+});
+
+test('계정에만 있던 자료를 예전 파일에서 열어도(받은 때로 적는다) 계정에 있던 더 새것은 사본으로 남고, 같은 판이면 사본이 없다', async () => {
+  for (const [there, size] of [[2000, 2], [1000, 1]]) {
+    const account = makeAccount(), device = makeDevice(slow(1), 'file' + there), a = makeWindow(device, { account });
+    account.m.set(ID, rec(there === 1000 ? '하나' : '화요일 글', '둘', there));
+    const saved = await a.store.putDesign(rec('하나', '둘', 9000));
+    a.ledger.trying(ID, saved.updatedAt, 1000);                     // app.js 의 openOnbatangFile: 파일에 적힌 때까지가 이어 쓴 판이다
+    a.pusher.queue(saved); await a.idle(); await pause(20);
+    assert.equal(account.m.get(ID).updatedAt, 9000); assert.equal(account.m.size, size, `계정의 판 ${there}`);
+    a.close();
+  }
 });
 
 test('첫 화면을 보던 창이 계정에서 받아 적는 순간 다른 창이 저장해도, 받은 것은 사본으로 남고 계정도 덮이지 않는다', async () => {

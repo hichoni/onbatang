@@ -69,6 +69,8 @@ test('저장하지 못하면 닫기 전에 묻고, 지금 화면을 온바탕 �
   // 파일 안에 저장되지 않은 지금 글이 들어 있다
   const text = await page.evaluate(async list => { const {readOnbatang} = await import('/app/onbatang-file.js'); const got = await readOnbatang(new Blob([new Uint8Array(list)])); return JSON.stringify(got.records || got); }, [...bytes]);
   assert.match(text, /자리가 없을 때 고친 글/);
+  // 파일에는 마지막으로 저장한 판에 이어 쓴 것이라고 적는다(지금 때를 적으면 그사이 다른 기기에서 고친 것까지 앞의 것으로 본다)
+  assert.equal(JSON.parse(text)[0].updatedAt, await page.evaluate(async id => (await window.api.getDesign(id)).updatedAt, ID) + 1);
   assert.equal(await stored(), '저장된 글', '저장소에는 아직 예전 글이 있다');
   // 저절로 걸린 저장이 도는 동안 눌러도, 저장하지 못했으면 저장했다고 하지 않는다
   await page.evaluate(() => { const got = window.said = [], seen = new MutationObserver(() => got.push(document.getElementById('toast')?.textContent)); seen.observe(document.body, {subtree: true, childList: true, characterData: true}); });
@@ -96,6 +98,16 @@ test('잘 저장되고 있으면 묻지 않고, 고친 직후에 새로 고쳐�
   await page.reload(); await page.waitForFunction(() => window.ready);
   assert.equal(await stored(), '방금 고친 글');
   assert.deepEqual(asked, []);
+  assert.deepEqual(errors, []);
+});
+
+test('브라우저가 저장소와의 연결을 끊어도(사이트 자료를 지웠다) 다음 저장은 된다', options, async t => {
+  const {page, errors, type, stored} = await setup(t), wire = await page.context().newCDPSession(page);
+  await wire.send('Storage.clearDataForOrigin', {origin: new URL(page.url()).origin, storageTypes: 'indexeddb'});
+  await page.waitForTimeout(400);
+  await type('끊긴 뒤에 쓴 글');
+  await page.waitForFunction(() => document.querySelector('.cv-status').textContent.includes('저장했어요'));
+  assert.equal(await stored(), '끊긴 뒤에 쓴 글');
   assert.deepEqual(errors, []);
 });
 

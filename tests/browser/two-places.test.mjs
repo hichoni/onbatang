@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {resolve, extname, sep} from 'node:path';
 
@@ -210,6 +211,95 @@ test('고치자마자 내 그림으로 나가도, 사본을 남겼다는 알림�
   await b.keyboard.type(' 더'); await b.locator('.cv-back').first().click();
   await b.waitForFunction(() => document.querySelector('#toast.show')?.textContent.includes('수업 자료 (다른 창 것)'));
   assert.deepEqual((await all(b)).map(r => r.text).sort(), ['둘째 창의 글 더', '첫 창의 글'].sort());
+  assert.deepEqual(errors, []);
+});
+
+// 사본을 남기는 저장은 읽고 견준 뒤에 적으므로, 그사이에 창이 사라질 수 있다. 저장이 저장소를 읽기 시작하는 바로 그때 새로 고친다.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const photo = (id, size) => ({id, t: 'image', x: 50, y: 50, w: 40, h: 40, url: 'data:image/png;base64,' + Buffer.concat([Buffer.from(PNG, 'base64'), randomBytes(size)]).toString('base64')});
+for (const [name, size, photos] of [['보통 크기면 묻지 않고 되살린다', 600000, 1], ['임시본을 남길 수 없게 크면 닫기 전에 묻는다', 900000, 6]]) test(`다른 창의 것을 사본으로 남기는 저장이 끝나기 전에 창을 닫아도 글이 그냥 사라지지 않는다: ${name}`, options, async t => {
+  const {errors, device, page} = await setup(t), ctx = await device(), a = await page(ctx), big = make('처음 글'), asked = [];
+  big.slides[1].items.push(...Array.from({length: photos}, (_, i) => photo(`e8aaaaaaaaa${i}`, size)));
+  await a.evaluate(r => window.api.putDesign(r), big);
+  const b = await page(ctx);
+  a.on('dialog', async d => { asked.push(d.type()); await d.accept(); });
+  await open(a); await open(b);
+  await a.bringToFront(); await type(a, '첫 창의 글', {stop: false});          // 글을 쓰는 중이라 다른 창의 것으로 바꾸지 않는다
+  await until(async () => words(await stored(a)) === '첫 창의 글', '첫 창의 저장');
+  await b.evaluate(async id => { const r = await window.api.getDesign(id); r.slides[0].items[0].text = '둘째 창의 글'; r.revision += 1; r.updatedAt += 1000; await window.api.putDesign(r); }, ID);
+  await a.waitForTimeout(400);
+  await a.evaluate(() => { const get = IDBObjectStore.prototype.get; IDBObjectStore.prototype.get = function (...x) { if (this.name === 'designs') { IDBObjectStore.prototype.get = get; setTimeout(() => location.reload(), 0); } return get.apply(this, x); }; window.old = true; });
+  await a.keyboard.type(' 마지막에 쓴 글');
+  await a.waitForFunction(() => window.ready && !window.old, null, {timeout: 20000});
+  const rows = await all(b);
+  assert.ok(rows.some(r => r.text === '둘째 창의 글'), JSON.stringify(rows));
+  if (photos > 1) assert.deepEqual(asked, ['beforeunload']);
+  else { assert.deepEqual(asked, []); assert.ok(rows.some(r => r.text === '첫 창의 글 마지막에 쓴 글'), JSON.stringify(rows)); }
+  assert.equal(await b.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('onbatang-draft')).length), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('어디에서 이어진 것인지 모르는 판(가져온 자료)으로 바뀌면, 바뀌기 전 모습을 기록에 남기고 알려 준다', options, async t => {
+  const {errors, device, page} = await setup(t), ctx = await device(), a = await page(ctx);
+  await a.evaluate(r => window.api.putDesign(r), make('처음 글'));
+  const b = await page(ctx);
+  await open(a); await type(a, '첫 창에서 저장한 글');
+  await until(async () => words(await stored(a)) === '첫 창에서 저장한 글', '첫 창의 저장');
+  await b.evaluate(r => window.api.putDesign(r), {...make('다른 PC에서 가져온 글', Date.now() + 1000), revision: 40});
+  await shows(a, '다른 PC에서 가져온 글');
+  await a.waitForFunction(() => document.querySelector('#toast.show')?.textContent.includes('받기 전 모습은 "기록"에 있어요'));
+  assert.ok(await a.evaluate(async id => { const {listVersions, readVersion} = await import('/app/history.js'); for (const v of await listVersions(id)) if (JSON.stringify(await readVersion(v.key)).includes('첫 창에서 저장한 글')) return true; return false; }, ID));
+  assert.deepEqual(errors, []);
+});
+
+test('그림 설명처럼 칸을 벗어날 때 적히는 글을 쓰는 중에는 화면을 바꾸지 않아, 쓰던 설명과 다른 창의 글이 모두 남는다', options, async t => {
+  const {errors, device, page} = await setup(t), ctx = await device(), a = await page(ctx), drawn = make('처음 글');
+  drawn.slides[0].items.push({...photo('e9aaaaaaaaaa', 0), x: 25, y: 25, w: 25, h: 25});
+  await a.evaluate(r => window.api.putDesign(r), drawn);
+  const b = await page(ctx);
+  await open(a); await open(b);
+  const box = a.locator('textarea.fe-alt-input'), describe = async () => { await a.bringToFront(); await a.locator('.cv-canvas .fe-stage .fi').nth(1).click(); await a.getByRole('button', {name: /설명/}).first().click(); await box.click(); };
+  await describe(); await type(b, '먼저 고친 글');
+  await shows(a, '먼저 고친 글');                                             // 커서만 두고 쓰지 않았으면 다른 창의 것을 바로 받는다
+  await describe(); await a.keyboard.type('운동장에서 줄넘기를 하는 학생들');
+  await type(b, '둘째 창의 글');
+  await until(async () => words(await stored(b)).startsWith('둘째 창의 글'), '둘째 창의 저장');
+  await a.waitForTimeout(1200);
+  assert.equal(await box.inputValue(), '운동장에서 줄넘기를 하는 학생들');
+  await a.bringToFront(); await box.press('Enter');
+  await until(async () => (await all(a)).length === 2, '사본');
+  const saved = await a.evaluate(async () => (await window.api.listDesigns()).map(r => JSON.stringify(r.slides)));
+  assert.ok(saved.some(s => s.includes('운동장에서 줄넘기를 하는 학생들'))); assert.ok(saved.some(s => s.includes('둘째 창의 글')));
+  assert.deepEqual(errors, []);
+});
+
+test('두 기기: 이 판을 처음 쓰는 날(장부가 없다) 예전 판으로 되돌려도 집에서 고친 글이 사본으로 남는다', options, async t => {
+  const {cloud, errors, device, page} = await setup(t);
+  cloud.set(ID, make('처음 글'));
+  const ctx = await device(), a = await page(ctx, '?acct=1');
+  await until(async () => (await all(a)).length === 1, '첫 맞추기');
+  await open(a); await type(a, '학교에서 어제 고친 글');
+  await until(() => words(cloud.get(ID)) === '학교에서 어제 고친 글', '학교에서 올리기');
+  await a.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('onbatang-account-v1')).forEach(k => localStorage.removeItem(k)));
+  cloud.set(ID, {...make('집에서 고친 글', Date.now() + 1), revision: 9});
+  await a.getByLabel('문서 메뉴', {exact: true}).click(); await a.locator('[data-history]').click();
+  await a.locator('.cv-history-row').last().click();
+  await a.locator('[data-history-restore]:not([disabled])').click();
+  await until(() => cloud.size === 2 && words(cloud.get(ID)) === '처음 글', '되돌린 것과 사본 올리기');
+  assert.equal([...cloud.values()].filter(r => r.id !== ID).map(r => `${r.name}: ${words(r)}`).join(), '수업 자료 (다른 기기 것): 집에서 고친 글');
+  assert.deepEqual(errors, []);
+});
+
+test('두 기기: 계정에 더 새것이 있는 자료를 예전 온바탕 파일에서 열어도, 계정에 있던 것은 사본으로 남는다', options, async t => {
+  const {cloud, errors, device, page} = await setup(t), a = await page(await device(), '?acct=1');
+  cloud.set(ID, make('화요일에 집에서 고친 글', AT + 86400000));                  // 이 기기는 아직 모르는 자료다
+  await a.evaluate(async r => {
+    const {packOnbatang} = await import('/app/onbatang-file.js'), input = document.querySelector('[data-onbatang-file-input]'), dt = new DataTransfer();
+    dt.items.add(new File([await packOnbatang({title: r.name, records: [r], app: 'test'})], '월요일.onbatang')); input.files = dt.files; input.dispatchEvent(new Event('change', {bubbles: true}));
+  }, make('월요일 파일의 글'));
+  await shows(a, '월요일 파일의 글');
+  await until(() => cloud.size === 2 && words(cloud.get(ID)) === '월요일 파일의 글', '파일의 것과 사본 올리기');
+  assert.equal([...cloud.values()].filter(r => r.id !== ID).map(r => `${r.name}: ${words(r)}`).join(), '수업 자료 (다른 기기 것): 화요일에 집에서 고친 글');
   assert.deepEqual(errors, []);
 });
 

@@ -4141,7 +4141,7 @@ export function createEditor({
       ];
     } else if (pop === 'llabel' && it.t === 'link') {
       // 선 위의 글: 다 쓰고 칸을 벗어나거나 Enter 를 누르면 저장한다(글자마다 되돌리기 기록이 쌓이지 않게). 비우면 글을 뗀다.
-      const box = el('input', { class: 'fe-alt-input fe-link-label-input', type: 'text', maxlength: String(LINK_LABEL_MAX), 'aria-label': '선 위의 글', placeholder: '예: 예 · 아니오 · 다음 단계', value: it.label || '' });
+      const box = el('input', { class: 'fe-alt-input fe-link-label-input', type: 'text', maxlength: String(LINK_LABEL_MAX), 'aria-label': '선 위의 글', placeholder: '예: 예 · 아니오 · 다음 단계', value: it.label || '', dataset: { shown: it.label || '' } });
       const save = () => { if ((cur()?.label || '') !== box.value.trim()) change({ label: box.value.trim() || undefined }); };
       box.addEventListener('change', save);
       box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); box.blur(); } e.stopPropagation(); });
@@ -4172,7 +4172,7 @@ export function createEditor({
       requestAnimationFrame(() => box.focus({ preventScroll: true }));
     } else if (pop === 'alt' && it.t === 'image') {
       // 그림 설명(대체 텍스트): 다 쓰고 칸을 벗어나거나 Enter 를 누르면 저장한다(글자마다 되돌리기 기록이 쌓이지 않게).
-      const box = el('textarea', { class: 'fe-alt-input', rows: '3', maxlength: String(ALT_LIMIT), 'aria-label': '그림 설명', placeholder: '예: 운동장에서 줄넘기를 하는 학생들', value: it.alt || '' });
+      const box = el('textarea', { class: 'fe-alt-input', rows: '3', maxlength: String(ALT_LIMIT), 'aria-label': '그림 설명', placeholder: '예: 운동장에서 줄넘기를 하는 학생들', value: it.alt || '', dataset: { shown: it.alt || '' } });
       const save = () => { if ((cur()?.alt || '') !== box.value.trim()) change({ alt: box.value }); };
       box.addEventListener('change', save);
       box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); box.blur(); } e.stopPropagation(); });

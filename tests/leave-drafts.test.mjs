@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLeaveDrafts } from '../app/leave-drafts.js';
-import { newDesignId } from '../app/designs.js';
+import { newDesignId, migrateRecord, isDesignId } from '../app/designs.js';
 
 const ID = newDesignId(1800000000000, 0.3);
 const rec = (text, revision, updatedAt = revision * 1000) => ({ id: ID, schemaVersion: 1, revision, name: '수업 자료', ratio: '16:9', updatedAt, slides: [{ id: 'p1aaaaaaaaaa', bg: 'paper', items: [{ id: 'e1aaaaaaaaaa', t: 'text', x: 50, y: 50, w: 80, text }] }] });
@@ -67,6 +67,31 @@ test('임시본: 두 창을 함께 닫아도 서로의 것을 덮지 않고, 거
   await s.open().recover();
   assert.deepEqual(s.all().map((r) => r[1]).sort(), ['창 둘의 글', '창 하나의 글']);
   a.keep(rec('또 고침', 9), []); a.drop(ID); assert.equal(s.left(), 0);
+});
+
+test('임시본: 앞 저장이 끝나도 뒤에 줄 선 저장의 임시본은 지우지 않고, 남기지 못하면 알려 준다', async () => {
+  const s = setup(rec('하나', 1)), a = s.open();
+  assert.equal(a.keep(rec('셋', 3), [rec('하나', 1)]), true);
+  a.drop(ID, 2000); assert.equal(s.left(), 1, '둘째 판이 적혔다고 셋째 판의 임시본을 지우지 않는다');
+  a.drop(ID, 3000); assert.equal(s.left(), 0);
+  const full = createLeaveDrafts({ box: () => ({ setItem: () => { throw Object.assign(Error('quota'), { name: 'QuotaExceededError' }); } }), name: () => 'drafts' });
+  assert.equal(full.keep(rec('넷', 4), []), false);
+});
+
+test('임시본: 이미 적힌 것이면 저장하며 정리된 칸이 있어도 사본을 만들지 않는다', async () => {
+  const drawn = (text) => { const r = rec(text, 2); r.name = '수업 자료 '; r.slides[0].items.push({ id: 'e2aaaaaaaaaa', t: 'text', x: 75, y: 50, w: 20, text: '둘' }, { id: 'e3aaaaaaaaaa', t: 'link', from: 'e1aaaaaaaaaa', to: 'e2aaaaaaaaaa', head: 'end', pts: [[50, 50], [75, 50]], vh: 56 }); return r; };
+  const s = setup(migrateRecord(drawn('둘'))); s.open().keep(drawn('둘'), [rec('하나', 1)]);
+  assert.deepEqual(await s.open().recover(), []); assert.equal(s.m.size, 1); assert.equal(s.left(), 0);
+});
+
+test('임시본: 두 창이 함께 시작하거나 되살리다 멈춰도 사본은 하나만 생긴다', async () => {
+  const s = setup(rec('집에서 쓴 글', 7)); s.open().keep(rec('학교에서 쓴 글', 16), [rec('처음', 5)]);
+  const found = (await Promise.all([s.open().recover(), s.open().recover()])).flat();
+  assert.equal(found.length, 1, '한 창에서만 알린다'); assert.equal(s.m.size, 2); assert.ok(isDesignId(found[0].id));
+  s.box.setItem(`onbatang-draft-v1:drafts:${ID}~zzz`, JSON.stringify({ ...rec('또 하나', 17), after: [] }));
+  const key = Object.keys(s.box)[0], left = s.box.getItem(key);
+  await s.open().recover(); s.box.setItem(key, left);                 // 사본을 적고 임시본을 지우기 전에 창이 사라졌다
+  await s.open().recover(); assert.equal(s.m.size, 3);
 });
 
 test('임시본: 0.183 까지의 임시본(어느 판에 이어 썼는지 없다)은 예전처럼 번호로 가린다', async () => {

@@ -44,16 +44,22 @@ export const tellAgain = (record, after) => tell(record, after);
 /** 다른 창이 이 저장소에 그림을 적을 때마다 fn({ id, updatedAt, revision, after }) 을 부른다. 돌려주는 함수로 그만둔다. */
 export function onStored(fn) { hears.add(fn); connect(); return () => hears.delete(fn); }
 
-const open = () => (dbJob ||= new Promise((resolve, reject) => {
-  const q = indexedDB.open(NAME, 2);
-  q.onupgradeneeded = () => {
-    if (!q.result.objectStoreNames.contains(STORE)) q.result.createObjectStore(STORE);
-    if (!q.result.objectStoreNames.contains(ORIGINALS)) q.result.createObjectStore(ORIGINALS);
-  };
-  q.onsuccess = () => resolve(q.result);
-  q.onerror = () => reject(q.error);
-  q.onblocked = () => reject(new Error('blocked'));
-}).catch((ex) => { dbJob = null; throw ex; }));
+const open = () => (dbJob ||= connectDb());
+function connectDb() {
+  const job = new Promise((resolve, reject) => {
+    const q = indexedDB.open(NAME, 2);
+    q.onupgradeneeded = () => {
+      if (!q.result.objectStoreNames.contains(STORE)) q.result.createObjectStore(STORE);
+      if (!q.result.objectStoreNames.contains(ORIGINALS)) q.result.createObjectStore(ORIGINALS);
+    };
+    // 브라우저가 연결을 끊으면(사이트 자료를 지웠다) 다음 저장 때 새로 연다. 끊긴 것을 쥐고 있으면 '다시 저장하기'가 새로 고칠 때까지 늘 실패한다.
+    q.onsuccess = () => { q.result.onclose = again; resolve(q.result); };
+    q.onerror = () => reject(q.error);
+    q.onblocked = () => reject(new Error('blocked'));
+  }).catch((ex) => { again(); throw ex; });
+  function again() { if (dbJob === job) dbJob = null; }
+  return job;
+}
 // commit: 할 일을 다 건 뒤 바로 마친다(창이 사라져도 이미 마친 쓰기는 남는다). 끝을 알리는 곳을 단 다음에 마친다.
 const run = async (mode, work, stores = [STORE], { commit = false } = {}) => {
   const db = await open();
