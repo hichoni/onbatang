@@ -4,8 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {memoryDB} from './memory-db.mjs';
 import {createAiTask} from '../app/ai-task.js';
+import {createAiTask as createOtherTask} from '../app/ai-task.js?window=2';       // 모듈을 따로 불러야 정말 다른 창이다(알림 줄을 함께 쓰지 않는다)
 import {aiDraftStore} from '../app/ai-draft-store.js';
-import {editContext, editStamp, samePages, pageStamp, applyEdits, checkEdits} from '../app/ai-edits.js';
+import {aiDraftStore as otherStore} from '../app/ai-draft-store.js?window=2';
+import {editContext, editStamp, samePages, pageStamp, applyEdits, placeEdits, checkEdits} from '../app/ai-edits.js';
 import {insertAiPages} from '../app/ai-insert.js';
 import {COLLECTIONS, createCollectionSlides} from '../app/design-collections.js';
 import {migrateRecord} from '../app/designs.js';
@@ -15,11 +17,11 @@ globalThis.indexedDB = memoryDB();
 const until = async (check, what) => { for (let i = 0; i < 400; i++) { if (await check()) return; await new Promise(done => setTimeout(done, 5)); } assert.fail(what); };
 const ready = id => ({id, createdAt: 1, state: 'ready', input: {task: 'compose'}, meta: {}, answer: {ops: []}});
 /** 같은 자료를 연 창 하나. shown: 이 창이 내민 결과들. */
-async function open(t, key, more = {}) {
-  const shown = [], task = createAiTask({key, provider: {connect: async () => {}, generate: () => new Promise(() => {})}, result: v => { shown.push(v.id); }, ...more});
+async function open(t, key, {create = createAiTask, ...more} = {}) {
+  const shown = [], lost = [], task = create({key, provider: {connect: async () => {}, generate: () => new Promise(() => {})}, result: v => { shown.push(v.id); }, gone: id => { lost.push(id); }, ...more});
   t.after(() => task.destroy());
   await task.ready;
-  return {task, shown};
+  return {task, shown, lost};
 }
 
 test('결과를 넣고 저장한 뒤 기록을 지우기 전에 창이 닫혀도, 다시 열 때 그 결과를 또 내밀지 않는다', async t => {
@@ -88,6 +90,64 @@ test('같은 자료를 연 두 창에서 함께 부탁하면 뒤의 창은 앞�
   await until(() => results.length, '결과를 받는다');
 });
 
+test('한 창에서 결과를 넣거나 버리면, 같은 결과를 보여 주던 다른 창도 거둔다', async t => {
+  const store = aiDraftStore('doc-e.task');
+  for (const finish of ['settle', 'clear']) {
+    await store.write(ready(finish));
+    const a = await open(t, 'doc-e'), b = await open(t, 'doc-e', {create: createOtherTask}), far = await open(t, 'doc-f', {create: createOtherTask});
+    assert.deepEqual([a.shown, b.shown], [[finish], [finish]]);
+    assert.equal(await b.task.handled(finish), false, '아직 아무도 넣지 않았다');
+    await a.task[finish](finish);
+    await until(() => b.lost.length, '다른 창에 알린다');
+    assert.deepEqual([b.lost, b.task.current(), a.lost, far.lost], [[finish], null, [], []], '넣은 창과 다른 자료의 창에는 알리지 않는다');
+    a.task.destroy(); b.task.destroy();
+  }
+});
+
+test('알림이 닿지 않아도 넣기 직전에 기록을 보고 안다. 기록을 읽지 못하면 넣을 수 있게 둔다', async t => {
+  const store = aiDraftStore('doc-g.task');
+  await store.write(ready('same'));
+  const a = await open(t, 'doc-g'), b = await open(t, 'doc-g');      // 같은 모듈이라 서로의 알림을 듣지 못한다
+  await a.task.clear('same');
+  assert.deepEqual(b.lost, []);
+  assert.equal(await b.task.handled('same'), true);
+  assert.equal(await b.task.handled('other'), false);
+  // 새로 부탁해 앞의 결과의 기록을 덮은 것은 넣거나 버린 것이 아니다
+  await store.write(ready('next'));
+  assert.equal(await b.task.handled('same'), false);
+  await store.write(null);
+  globalThis.indexedDB.broken = true;
+  try { assert.equal(await b.task.handled('same'), false); } finally { globalThis.indexedDB.broken = false; }
+  assert.equal(await b.task.handled('same'), true);
+});
+
+test('늦게 답을 받은 창이 지워진 기록을 되살리거나 그 뒤에 접수한 작업의 기록을 덮지 않는다', async t => {
+  const answers = new Map(), slow = {connect: async () => {}, generate: (input, {requestId}) => new Promise(yes => answers.set(requestId, yes))};
+  for (const next of [null, {...ready('newer'), state: 'pending'}]) {
+    const store = aiDraftStore('doc-h.task');
+    await store.write({...ready('late'), state: 'pending', answer: undefined});
+    const b = await open(t, 'doc-h', {provider: slow});
+    await until(() => answers.has('late'), '그 작업을 기다린다');
+    await store.write(next);                     // 먼저 답을 받은 창이 넣었다(그리고 새로 부탁했다)
+    answers.get('late')({ops: []}); answers.delete('late');
+    await until(() => b.lost.length, '이 창은 그 작업을 놓는다');
+    assert.deepEqual([b.shown, b.task.current(), (await store.read())?.id], [[], null, next?.id]);
+    b.task.destroy();
+  }
+});
+
+test('기록 지우기와 다른 창의 새 접수가 겹쳐도 새 기록이 남는다', async () => {
+  const here = aiDraftStore('doc-i.task'), there = otherStore('doc-i.task');
+  for (let i = 0; i < 5; i++) {
+    await here.write(ready('old'));
+    const release = here.release('old');
+    for (let n = 0; n < i; n++) await Promise.resolve();
+    await Promise.all([release, there.write(ready('new'))]);
+    assert.equal((await here.read())?.id, 'new');
+    assert.deepEqual([await here.release('old'), await here.release('new')], [false, true], '바꿨는지 돌려준다');
+  }
+});
+
 // 디자인 묶음의 장은 편집기에서 한 번 열면 빠진 속성이 채워지고 숫자가 반올림된다
 test('보기만 한 장이나 저장했다 다시 연 장은 고친 것이 아니다', () => {
   let differ = 0;
@@ -125,4 +185,21 @@ test('보기만 한 장에도 부탁한 대로 고쳐 넣는다', () => {
     assert.deepEqual(done.stale, [], id);
     assert.deepEqual(done.changes.map(c => c.index), [0, 1, 2], id);
   }
+});
+
+test('장을 눌러 보아 끊긴 연결선이 빠졌어도, 고치라고 한 조각을 고친다', () => {
+  const text = (id, x, words) => ({id, t: 'text', x, y: 50, w: 20, size: 4, color: '#111111', text: words});
+  const first = cleanDesign({id: 'plink0000001', bg: '#ffffff', items: []}), link = {id: 'elink0000001', t: 'link', from: 'eaaaaaaaaaaa', to: 'ebbbbbbbbbbb'};
+  const stored = {id: 'plink0000002', bg: '#ffffff', items: [text('eaaaaaaaaaaa', 20, 'A'), link, text('eccccccccccc', 50, 'C'), text('eddddddddddd', 80, 'D')]};
+  const seen = cleanDesign(stored), base = [first, stored], now = [first, seen];
+  assert.deepEqual(seen.items.map(it => it.text), ['A', 'C', 'D'], '끊긴 선이 빠지는 장이어야 이 시험에 뜻이 있다');
+  const ctx = editContext(base, [1], {}), at = ctx.request.slides[0].items.find(it => it.text === 'C').key;
+  const checked = checkEdits({ops: [{op: 'text', item: at, text: 'C 고침'}]}, ctx, {slides: base});
+  const words = slides => cleanDesign(slides[1]).items.map(it => it.text);
+  const done = placeEdits(now, applyEdits(base, checked.ops, ctx), ctx);
+  assert.deepEqual([words(done.slides), done.changes.map(c => c.index), done.stale], [['A', 'C 고침', 'D'], [1], []]);
+  assert.equal(done.slides[0], first, '고치지 않는 장은 그대로 둔다');
+  // 정말 고친 장은 건드리지 않는다
+  const edited = [first, {...seen, notes: '그사이 적은 원고'}], kept = placeEdits(edited, applyEdits(base, checked.ops, ctx), ctx);
+  assert.deepEqual([kept.slides, kept.changes, kept.stale], [edited, [], [1]]);
 });

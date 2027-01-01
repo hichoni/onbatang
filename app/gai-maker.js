@@ -99,7 +99,7 @@ export function createGaiMaker({ provider, activity, context, entries=[], select
   const again = el('button', { type: 'button', class: 'btn', onClick: () => {
     if (busy || !initialized) return;
     if (aside) { candidate = aside.candidate; turns = [...aside.turns, ...turns].slice(-12); prompt.value ||= aside.prompt; aside = null; status.textContent = '만들던 앱과 대화를 다시 가져왔어요.'; }
-    else { aside = { candidate, turns, prompt: prompt.value }; candidate = activity; turns = []; prompt.value = ''; status.textContent = activity ? '슬라이드에 있는 앱에서 다시 시작해요.' : '새 앱을 만들어요. 앞의 앱에 이어 고치지 않아요.'; }
+    else { aside = { candidate, turns, prompt: prompt.value }; candidate = activity; turns = []; status.textContent = activity ? '슬라이드에 있는 앱에서 다시 시작해요.' : '새 앱을 만들어요. 앞의 앱에 이어 고치지 않아요.'; }
     showTurns(); showPreview(); save(); update(); prompt.focus();
   } });
   const stop = el('button', { type: 'button', class: 'btn', hidden: true, onClick: () => controller?.abort() }, '생성 취소');

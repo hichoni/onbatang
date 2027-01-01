@@ -6,7 +6,7 @@ import {readStoryFile} from './story-source.js';
 import {readStoryPhoto,ACCEPT_IMAGES} from './story-photos.js';
 import {aiDraftStore} from './ai-draft-store.js';
 
-export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=false,aspect=()=>16/9,capture=()=>null,blocked=()=>'',onApplied=()=>{},onDraft=()=>{},destination=()=>'',startTask=null,dropTask=async()=>{},taskBusy=()=>false,clearTask=async()=>{},onIdle=()=>{}}){
+export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=false,aspect=()=>16/9,capture=()=>null,blocked=()=>'',onApplied=()=>{},onDraft=()=>{},destination=()=>'',startTask=null,dropTask=async()=>{},handled=async()=>false,taskBusy=()=>false,clearTask=async()=>{},onIdle=()=>{}}){
  let asking=null,disposed=false,reading=false,saving=false,initializing=true,saveVersion=0,photos=[],proposal=null,offered=false;      // offered: 이 창에서 받거나 다시 보여 준 결과(예전 초안에 남은 것이 아니다)
  const store=aiDraftStore(draftKey);
  const status=el('p',{role:'status','aria-live':'polite',class:'cv-down-note'});
@@ -27,10 +27,13 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  const stop=el('button',{class:'btn',type:'button',hidden:true,onClick:()=>asking?.abort()},'기다리기 중단');
  const create=el('button',{class:'btn btn-primary',type:'button',dataset:{composeApply:''},disabled:true,onClick:async()=>{
   if(!proposal||asking||reading||saving||disposed)return;saving=true;lock();
-  try{const result=await onCreate({title:proposal.title,slides:structuredClone(proposal.slides),context:proposal.context});await clearTask(proposal.taskId);if(inline){proposal=null;offered=false;draw();await save();onApplied(result);}else await store.write(null);}
+  try{if(await handled(proposal.taskId)){await taken();return;}
+   const result=await onCreate({title:proposal.title,slides:structuredClone(proposal.slides),context:proposal.context});await clearTask(proposal.taskId);if(inline){proposal=null;offered=false;draw();await save();onApplied(result);}else await store.write(null);}
   catch(e){if(!disposed)status.textContent=e.message;}finally{saving=false;if(!disposed){lock();onIdle();}}
  }},inline?'이 발표에 장 넣기':'이 발표를 온바탕에서 편집하기');
  // 넣지 않을 결과를 버린다. 넣지 않은 결과가 있는 동안에는 다른 창과 다른 기기에서 고친 것을 받지 않는다(ai-helper.js holding).
+ /** 다른 창이 이 결과를 이미 넣었거나 버렸다: 여기서도 거둔다(또 넣으면 같은 장이 두 번 들어간다). */
+ const taken=async()=>{proposal=null;offered=false;draw();await save();if(!disposed)status.textContent='다른 창에서 이 결과를 이미 넣었거나 버렸어요.';};
  let sure=0;
  const calm=()=>{clearTimeout(sure);sure=0;discard.textContent='결과 버리기';};
  const discard=el('button',{class:'btn btn-ghost',type:'button',dataset:{composeDrop:''},hidden:true,onClick:async()=>{
@@ -73,7 +76,7 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  }
  for(const field of [prompt,count,reference])field.addEventListener('input',save);
  const restored=(async()=>{try{const draft=await store.read();if(disposed)return;if(draft){prompt.value=String(draft.prompt||'').slice(0,1800);count.value=String(draft.count||10);reference.value=String(draft.reference||'').slice(0,16000);photos=Array.isArray(draft.photos)?draft.photos.slice(0,3):[];if(draft.proposal){const checked=validateComposition(draft.proposal.result,draft.proposal.request);proposal={...draft.proposal,title:checked.title,slides:compositionSlides(checked,draft.proposal.request,draft.proposal.photos||photos)};}status.textContent='저장해 둔 초안을 이어서 열었어요. AI를 다시 호출하지 않았어요.';}}catch{if(!disposed){status.textContent='이전 초안을 읽지 못했어요. 저장된 발표는 그대로 있습니다.';proposal=null;}}finally{initializing=false;if(!disposed){drawPhotos();draw();}}})();
- drawPhotos();draw();return {node,focus:()=>prompt.focus(),busy:()=>!!asking||reading||saving,offer:()=>offered?proposal:null,refresh(){placement.textContent=destination();lock();},async acceptTask(task){
+ drawPhotos();draw();return {node,focus:()=>prompt.focus(),busy:()=>!!asking||reading||saving,offer:()=>offered?proposal:null,drop(id){if(id&&proposal?.taskId===id&&!saving&&!disposed)void taken();},refresh(){placement.textContent=destination();lock();},async acceptTask(task){
   await restored;if(disposed)return;
   const {request,context,photos:images}=task.meta,checked=validateComposition(task.answer,request);
   proposal={title:checked.title,request,result:checked,photos:images,context,taskId:task.id,slides:compositionSlides(checked,request,images)};offered=true;

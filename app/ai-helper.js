@@ -12,7 +12,7 @@
 import { el } from './ui.js';
 import { gaiOwl } from './brand.js';
 import { cleanTopic } from '../src/document.js';
-import { editContext, checkEdits, applyEdits, motionCatalog, titleOf, EDIT_LIMITS, LOCAL_LIMITS } from './ai-edits.js';
+import { editContext, checkEdits, applyEdits, placeEdits, motionCatalog, titleOf, EDIT_LIMITS, LOCAL_LIMITS } from './ai-edits.js';
 import { polishMotion } from './motion-polish.js';
 import {createAiCompose} from './ai-compose.js';
 import {emptyAiPage} from './ai-insert.js';
@@ -106,7 +106,7 @@ export function createAiHelper(host) {
   const tabs=el('div',{class:'cv-assist-modes',...(provider?{'aria-label':'AI-G 작업 고르기'}:{hidden:true})});
   function setMode(next,applied=false){if(!applied&&(asking||readingPhoto||composer?.busy()))return;mode=next;editPane.hidden=mode!=='edit';composePane.hidden=mode!=='compose';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.assistMode===mode));if(mode==='compose')composer?.focus();else wish.focus();}
   if(provider&&host.compose){
-    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta),taskBusy:()=>!!task?.busy(),clearTask:id=>id?task.settle(id):host.prepareAi?.(),dropTask:id=>task.clear(id),onApplied:token=>{
+    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta),taskBusy:()=>!!task?.busy(),clearTask:id=>id?task.settle(id):host.prepareAi?.(),dropTask:id=>task.clear(id),handled:id=>task.handled(id),onApplied:token=>{
       const box=el('article',{class:'cv-assist-card',dataset:{composeDone:''}},el('p',{text:'장을 넣었어요. 아래 장 목록에서 골라 글·요소·움직임을 계속 고칠 수 있어요.'}));
       const undo=el('button',{class:'btn',type:'button',dataset:{composeUndo:''},onClick:async()=>{if(await host.undo(token)){box.replaceChildren(el('p',{text:'생성한 장을 넣기 전으로 되돌렸어요.'}));}else undo.disabled=true;}},'생성 적용 되돌리기');
       box.append(undo);box._sync=()=>{undo.disabled=!host.canUndo(token);};log.append(box);setMode('edit',true);scrollTo(box);
@@ -131,8 +131,9 @@ export function createAiHelper(host) {
   }
   let receiving=0;
   const waiting=new Set();                // 받아서 아직 적용하지도 버리지도 않은 AI-G 수정안
+  const offers=[];                        // 카드마다 하나: 다른 창이 같은 결과를 넣었거나 버리면 거둔다
   let heldKey='',held=false,cards=0;
-  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,change:state=>{
+  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,gone:id=>{composer.drop(id);for(const offer of offers)if(offer.taskId===id)offer.withdraw();},change:state=>{
     const busy=state?.state==='pending';taskNotice.hidden=!state;
     taskNotice.dataset.state=state?.state||'';
     taskLabel.textContent=busy?'AI-G가 발표를 만들고 있어요':state?.state==='ready'?'완성된 결과를 확인해 주세요':'AI 작업을 확인해 주세요';
@@ -173,7 +174,7 @@ export function createAiHelper(host) {
   // ---------- 결과 카드(미리 보기 → 적용) ----------
   function card({ ctx, base, checked, limits, note = [], tail = '',taskId=null,ai=false }) {
     const skip = new Set();
-    let state = 'ready', token = null;
+    let state = 'ready', token = null, taken = false;
     const box = el('article', { class: 'cv-assist-card', dataset: { assistCard: '', state } });
     const sayLine = checked.say ? el('p', { class: 'cv-assist-bubble ai', text: checked.say }) : null;
     const summary = el('p', { class: 'cv-assist-count' });
@@ -186,12 +187,14 @@ export function createAiHelper(host) {
     const extra = [...note];
     if (checked.dropped.length) extra.push(`지시 ${checked.dropped.length}개는 온바탕이 쓸 수 없는 것이라 뺐어요.`);
     for (const why of full.dropped) if (!extra.includes(why)) extra.push(why);
-    const offer={id:++cards,usable:slides=>{const stale=ctx.stale(slides);return full.changes.some(change=>!stale.includes(change.index));}};
+    const offer={id:++cards,taskId,usable:slides=>{const stale=ctx.stale(slides);return full.changes.some(change=>!stale.includes(change.index));},
+      withdraw(){if(state!=='ready'||applying)return;taken=true;state='dropped';draw();}};
+    if(taskId)offers.push(offer);
     const draw = () => {
       stopPlays();
       if(ai&&state==='ready'&&full.changes.length)waiting.add(offer);else waiting.delete(offer);
       const now = preview();
-      summary.textContent = state === 'applied' ? '적용했어요. Ctrl+Z 한 번으로 통째로 되돌릴 수 있어요.' : state === 'undone' ? '되돌렸어요.' : state === 'dropped' ? '버렸어요. 아무것도 바뀌지 않았어요.'
+      summary.textContent = state === 'applied' ? '적용했어요. Ctrl+Z 한 번으로 통째로 되돌릴 수 있어요.' : state === 'undone' ? '되돌렸어요.' : state === 'dropped' ? taken ? '다른 창에서 이 결과를 이미 넣었거나 버렸어요.' : '버렸어요. 아무것도 바뀌지 않았어요.'
         : now.count ? `바꿀 것 ${now.count}가지 · ${now.changes.length}장` : '고른 것이 없어요.';
       box.dataset.state = state;
       if (state !== 'ready') { list.querySelectorAll('input').forEach((input) => { input.disabled = true; }); }
@@ -255,11 +258,15 @@ export function createAiHelper(host) {
     let applying = false;
     const apply = async () => {
       if (applying) return;
+      if(taskId){
+        let handled=false;applying=true;try{handled=await task.handled(taskId);}finally{applying=false;}
+        if(disposed)return;if(handled){offer.withdraw();return;}
+      }
       const blocked = host.blocked();
       if (blocked) { notes.hidden = false; notes.textContent = blocked; return; }
       const current = host.slides();
-      const done = applyEdits(current, checked.ops, ctx, { limits, skip, fitBig });
-      if (!done.count) {
+      const done = placeEdits(current, preview(), ctx);
+      if (!done.changes.length) {
         notes.hidden = false;
         notes.textContent = done.stale.length ? '부탁한 뒤에 그 장을 고치셔서 적용하지 않았어요. 다시 부탁해 주세요.' : '바꿀 것이 없어요.';
         return;

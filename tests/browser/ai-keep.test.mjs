@@ -20,7 +20,7 @@ const provider={connect:async()=>({label:'시험'}),generate:async input=>{
   requests.push(structuredClone(input));
   if(!input.kind&&input.prompt.startsWith('질문'))return {kind:'answer',answer:'만들었어요 '+requests.length+' (답만)'};
   if(!input.kind)return {kind:'app',summary:'만들었어요 '+requests.length,activity:{title:'앱 '+requests.length,document:'<!doctype html><title>앱</title><p>앱 '+requests.length+'</p><script type="application/json">'+JSON.stringify(GAI_APP_BRIDGE_MARKER)+GAI_APP_CHECKPOINT_MARKER+'<'+'/script>',project:{title:'앱 '+requests.length,template:'freeform',mode:'free',specification:{}}}};
-  if(input.task==='polish')return {kind:'slides',say:'장을 넘기는 모습을 바꿨어요.',ops:input.slides.map(s=>({op:'slide',slide:s.key,tr:'zoomblur'}))};
+  if(input.task==='polish')return {kind:'slides',say:'장을 넘기는 모습을 바꿨어요.',ops:input.slides.map(s=>({op:'slide',slide:s.key,tr:'zoomblur',notes:'원고 '+requests.length}))};
   const ops=Array.from({length:input.count},(_,i)=>({op:'page',title:'결과 '+(i+1),bg:'#ffffff',notes:'원고',items:[{t:'text',x:50,y:22,w:80,size:6,color:'#134336',text:'결과 '+(i+1)}]}));
   return {kind:'slides',title:'밤하늘',say:'',ops};
 }};
@@ -119,6 +119,62 @@ test('넣지 않을 결과는 버릴 수 있고, 버리면 다른 창에서 고�
   assert.deepEqual(errors, []);
 });
 
+test('한 창에서 넣은 결과는 그것을 함께 보여 주던 다른 창에서도 거둔다: 두 번 들어가지 않고, 새 장을 받는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open();
+  await compose(a, 3);
+  const b = await open();
+  await b.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 3);
+  await a.bringToFront(); await a.locator('[data-compose-apply]').click();
+  await until(a, async () => (await saved()).slides.length === 4);
+  await b.bringToFront();
+  await b.waitForFunction(() => !document.querySelector('.onba-compose-previews article'));
+  await b.getByText('다른 창에서 이 결과를 이미 넣었거나 버렸어요.').waitFor();
+  await b.getByRole('button', {name: /^4번째 장/}).waitFor();
+  await write(b, '이어서 고친 글');
+  assert.equal(await count(b), 4);
+  assert.equal((await b.evaluate(() => all())).length, 1, '사본이 생기지 않는다');
+  assert.deepEqual(errors, []);
+});
+
+test('장을 고치는 수정안을 보는 동안 다른 창이 저장해도 장을 바꾸지 않는다. 적용하면 둘 다 남고, 버리면 새것을 받는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open(), card = a.locator('[data-assist-card]').last();
+  const ask = async () => { await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor(); };
+  await ask();
+  await write(b, '다른 창 글');
+  await a.bringToFront(); await a.waitForTimeout(2500);
+  assert.match(await first(a).innerText(), /처음 글/);
+  await card.locator('[data-assist-apply]').click();
+  await until(a, async () => (await saved()).slides[0].tr === 'zoomblur');
+  await until(a, async () => (await all()).length === 2);
+  assert.deepEqual((await a.evaluate(() => all())).map(r => r[1]).sort(), ['다른 창 글', '처음 글']);
+  await b.bringToFront(); await b.waitForFunction(() => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes('처음 글'));
+  await a.bringToFront(); await ask();
+  await write(b, '또 고친 글');
+  await a.bringToFront(); await a.waitForTimeout(1500);
+  assert.match(await first(a).innerText(), /처음 글/);
+  await card.locator('[data-assist-drop]').click();
+  await a.waitForFunction(() => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes('또 고친 글'));
+  assert.equal((await a.evaluate(() => all())).length, 2);
+  assert.deepEqual(errors, []);
+});
+
+test('넣지 않은 결과가 있는 채로 다른 창이 저장했어도 앱을 넣을 수 있다. 다른 창의 것은 사본으로 남는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open(), maker = a.locator('.gai-maker');
+  await compose(a, 3);
+  await write(b, '다른 창 글');
+  await a.bringToFront(); await a.waitForTimeout(1500);
+  await a.evaluate(() => document.querySelector('[data-add-gai-app]').click());
+  await maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}).fill('퀴즈 앱');
+  await maker.getByRole('button', {name: '보내기', exact: true}).click();
+  await maker.locator('.gai-maker-log').filter({hasText: '만들었어요 2'}).waitFor();
+  await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
+  await maker.waitFor({state: 'detached'});
+  assert.deepEqual(await a.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || s.items[0].text)), ['처음 글', '앱 2']);
+  const rows = (await a.evaluate(() => all())).map(r => r[1]);
+  assert.equal(rows.length, 2); assert.ok(rows.includes('다른 창 글'), JSON.stringify(rows));
+  assert.deepEqual(errors, []);
+});
+
 test('부탁할 글을 적기만 했으면 자료를 고친 것으로 치지 않는다: 다른 창에서 고친 것을 사본 없이 받는다', options, async t => {
   const {open, errors} = await lab(t), a = await open(), b = await open(), before = await a.evaluate(async () => (await saved()).updatedAt);
   await helper(a, 'compose');
@@ -192,7 +248,8 @@ test('앱 만들기: 앞의 앱에 이어 고치지 않고 새로 만들 수 있
   // 그 자료가 새로 저장되어 차례 번호가 바뀌어도 만들던 대화를 찾는다
   await close(); await write(page, '그사이 고친 글');
   await start(); await log.filter({hasText: '퀴즈 앱'}).waitFor();
-  await again.click(); assert.equal(await log.innerText(), '');
+  await ask.fill('다음 앱을 설명하는 긴 글'); await again.click(); assert.equal(await log.innerText(), '');
+  assert.equal(await ask.inputValue(), '다음 앱을 설명하는 긴 글', '아직 보내지 않은 글은 남는다');
   await revive.click(); await log.filter({hasText: '퀴즈 앱'}).waitFor(); assert.equal(await revive.count(), 0);
   // 새로 시작한 뒤 묻기만 하거나 칸을 닫아도, 넣지 않은 앞의 앱은 되살릴 수 있다
   await again.click(); await turn('질문이 있어요', 2);
@@ -230,6 +287,14 @@ test('장에 넣은 앱을 고치던 대화도 자료가 새로 저장된 뒤에
   await put.click(); await maker.waitFor({state: 'detached'});
   assert.deepEqual(await app(), ['', '앱 2']);
   assert.equal(await page.evaluate(async () => (await saved()).slides[0].items[0].text), '다른 창 글');
+  // 다른 창이 고친 것이 바로 그 앱이면, 닫은 다음에는 만들던 것을 찾지 못한다고 알린다. 앱을 쓰기만 했으면(상태만 다르면) 찾을 수 있다
+  await edit(); await turn('색을 바꿔', 3);
+  const change = (key, value) => other.evaluate(async ([key, value]) => { const {putDesign} = await import('/app/store.js'), r = await saved(), basis = structuredClone(r); r.slides[1].activity[key] = value; await putDesign({...r, updatedAt: Date.now()}, basis); }, [key, value]);
+  await change('state', {answer: 1});
+  await put.click(); await maker.getByText(/만든 앱과 대화는 그대로 남아 있어요/).waitFor();
+  await change('title', '다른 창에서 고친 앱');
+  await put.click(); await maker.getByText(/이 칸을 닫으면 만든 앱과 대화를 다시 불러올 수 없어요/).waitFor();
+  assert.deepEqual(await app(), ['', '다른 창에서 고친 앱']);
   assert.deepEqual(errors, []);
 });
 

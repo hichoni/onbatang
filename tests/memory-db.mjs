@@ -3,7 +3,8 @@
 const tick = () => new Promise((done) => setTimeout(done, 0));
 export function memoryDB() {
   const bases = new Map();
-  return {
+  const memory = {
+    broken: false,                       // 참이면 읽지도 적지도 못한다
     open(name) {
       const request = { result: null, error: null }, fresh = !bases.has(name), base = bases.get(name) || { stores: new Map(), line: Promise.resolve() };
       bases.set(name, base);
@@ -11,6 +12,7 @@ export function memoryDB() {
         createObjectStore: (store) => { base.stores.set(store, new Map()); },
         close() {},
         transaction(store) {
+          if (memory.broken) throw Error('저장소를 쓸 수 없다');
           const rows = base.stores.get(store), jobs = [], tx = {};
           const ask = (work) => { const job = { result: undefined, work }; jobs.push(job); return job; };
           tx.objectStore = () => ({
@@ -32,4 +34,5 @@ export function memoryDB() {
       return request;
     },
   };
+  return memory;
 }

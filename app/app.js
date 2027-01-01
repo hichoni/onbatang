@@ -363,13 +363,14 @@ function swapReady(O) {
   if (S.open !== O || O.closed || O.dirty || O.timer || !O.saved || O.leaving || O.keeping || O.recoveryRequired || O.inlineImport || O.co || O.coBusy || O.aiWorking || O.assistBusy
     || O.activityBusy || O.motionAll || O.undoBusy || O.htmlEditing || O.htmlPresenting || moving || pressing || app.inert || hostFlush || O.editor.busy()) return false;
   // AI 가 일하는 중이거나, 받은 결과를 아직 넣지 않았다: 장이 바뀌면 그 결과를 넣을 수 없게 된다
-  if (O.assist?.busy()) return false;
-  if (O.assist?.holding?.([O.record.id, O.record.revision, O.persistedRecord?.updatedAt, ...(O.materialDeck?.documents || []).map((row) => row.updatedAt)].join())) return false;
+  if (O.assist?.busy() || holdsResult(O)) return false;
   if (document.querySelector('.modal-backdrop, .cv-show, .cv-activity-config, dialog[open]')) return false;      // dialog: 차트 · 수식 · 장면 편집처럼 고른 요소에 적용하는 창
   const at = document.activeElement;
   // 칸을 벗어날 때에야 자료에 적히는 칸(그림 설명 · 선 위의 글 · 크기와 자리 숫자)에 쓰다 만 것이 있으면 바꾸지 않는다: 쓰던 것이 칸과 함께 사라진다. 커서만 남아 있으면 바꾼다.
   return !(at?.isContentEditable || (at?.matches?.('.fe-alt-input, .fe-size-exact, .fe-frame-input') && at.value.trim() !== (at.dataset.shown || '').trim()) || (at === O.nameInput && at.value !== O.record.name));
 }
+/** 받은 AI 결과를 아직 넣지 않았고 지금 장들에 넣을 수 있는가. 그동안에는 다른 곳에서 고친 것을 받지 않는다. */
+const holdsResult = (O) => !!O.assist?.holding?.([O.record.id, O.record.revision, O.persistedRecord?.updatedAt, ...(O.materialDeck?.documents || []).map((row) => row.updatedAt)].join());
 /** 화면을 이 기록으로 바꿔 끼운다(보던 장은 그대로). 되돌리기 기록은 앞의 모습에 딸린 것이라 비운다. */
 function swapOpen(O, record, why, logged = false) {
   const fresh = migrateRecord(record), page = O.slides[O.at]?.id;
@@ -2971,7 +2972,13 @@ async function commitActivityDocument(O,document,pageOrder,selectedPageId,expect
     if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.shell.inert=true;clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;toast('전체 자료에는 저장했어요. 다른 창의 초안을 보존하기 위해 편집을 마쳐요. 내 자료에서 고정 저장본을 확인해주세요.',8000);}
     for(const warning of deck.warnings||[])toast(warning,6500);
   }else{
-    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(error=>{throw error?.message==='DRAFT_CHANGED'?Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. '+again):error;});
+    // 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다). 그러지 않으면 몇 번을 다시 해도 넣지 못한다.
+    if(O.behind&&document.id===O.record.id&&holdsResult(O)){
+      O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
+      if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');
+      expectedDocument=O.persistedRecord;
+    }
+    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(async error=>{if(error?.message!=='DRAFT_CHANGED')throw error;throw Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. '+(typeof again==='function'?await again():again));});
     selectActivityRecord(O,ready,selectedPageId);if(accountFor(ready))pusher.queue(ready);
   }
 }
@@ -3139,6 +3146,7 @@ async function configureGaiActivity(O,editing=false){
   if(editing&&activity?.kind!=='gai-app')return;
   const host=el('section',{class:'cv-activity-config','aria-label':'AI-G 앱 만들기'});
   const cancel=()=>{host.remove();if(O.activityConfig===host)O.activityConfig=null;};
+  const appMark=app=>legacyId('g',editStamp({...app,state:{}}));
   const maker=createGaiMaker({provider:appMaker,activity,
     context:gaiLessonContext(lessonPages(O),selected.id,O.materialDeck?.title||O.record.name),
     entries:lessonPages(O),selectedId:selected.id,title:O.materialDeck?.title||O.record.name,
@@ -3151,7 +3159,7 @@ async function configureGaiActivity(O,editing=false){
       throw Error('참고 화면이 너무 커요. 화면 전달을 끄고 글로 요청해주세요.');
     },
     // 차례 번호는 넣지 않는다: 다른 창이나 다른 기기에서 저장하면 번호가 바뀌어, 만들던 앱과 대화를 다시 찾지 못했다. 고치는 앱은 그 앱의 내용으로 가린다(쓰면서 바뀌는 진행 상태는 뺀다).
-    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,editing?legacyId('g',editStamp({...activity,state:{}})):'new']),
+    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,editing?appMark(activity):'new']),
     // 앞 판(0.184.0까지)은 차례 번호를 넣어 적었다. 새 이름표에 없으면 그것을 이어받는다.
     olderKey:JSON.stringify([storageName(),O.record.id,selected.id,O.record.revision,editing?'edit':'new']),onCancel:cancel,
     onApply:async(value,{afterPageId=selected.id}={})=>{
@@ -3178,7 +3186,12 @@ async function configureGaiActivity(O,editing=false){
         const document=updated(record);
         if(new TextEncoder().encode(JSON.stringify(document)).length>500000)throw Error('앱이 너무 커서 저장하지 않았어요. 더 작은 앱으로 줄여 달라고 요청해주세요.');
         const ids=entries.map(v=>v.page.id);if(!editing)ids.splice(at+1,0,id);
-        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record,'만든 앱과 대화는 그대로 남아 있어요. 이 칸을 닫았다가 같은 장에서 다시 열어 넣어 주세요.');cancel();
+        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record,async()=>{
+          // 만들던 것은 그 장(고칠 때는 그 앱의 내용까지)으로 찾는다. 다른 곳에서 바로 그것을 고치거나 지웠으면 닫은 다음에는 찾지 못한다.
+          const kept=(await getDesign(document.id).catch(()=>null))?.slides.find(p=>p.id===selected.id);
+          return kept&&(!editing||appMark(kept.activity)===appMark(activity))?'만든 앱과 대화는 그대로 남아 있어요. 이 칸을 닫았다가 같은 장에서 다시 열어 넣어 주세요.'
+            :'이 앱이나 장도 바뀌어서, 이 칸을 닫으면 만든 앱과 대화를 다시 불러올 수 없어요. 필요한 글은 먼저 복사해 두세요.';
+        });cancel();
         if(O.recoveryRequired)await closeDesign(O);
       }finally{O.activityBusy=false;app.inert=false;}
     }});

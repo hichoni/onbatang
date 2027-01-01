@@ -312,7 +312,7 @@ test('another part changed elsewhere: nothing is overwritten and the teacher is 
     const {putDesign} = await import('/app/store.js'), part = (await window.readParts())[1];
     part.slides[1].items[0].text = text; await putDesign(part);
   }, text);
-  const told = text => page.locator('.toast').filter({hasText: text}).waitFor({timeout: 15000});
+  const told = text => page.locator('.toast.show').filter({hasText: text}).waitFor({timeout: 15000});
   await page.locator('[data-assist-toggle]').click();
   const panel = page.locator('.cv-assist');
   await panel.locator('input[value="pick"]').check();

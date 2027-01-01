@@ -479,3 +479,12 @@ export function itemName(it) {
   const label = String(itemLabel(it) || '조각');
   return label.length > 20 ? `${label.slice(0, 20)}…` : label;
 }
+/**
+ * 미리 보여 준 결과(made: applyEdits 가 부탁할 때의 장들로 만든 것) 가운데 그 뒤에 고치지 않은 장만 지금 장 목록(current)에 넣는다.
+ * 지시를 지금 장에 다시 돌리지 않는다: 장을 눌러 보면 편집기가 끊긴 연결선을 빼서 조각의 차례가 당겨지고, 그러면 옆 조각이 고쳐진다.
+ */
+export function placeEdits(current, made, ctx) {
+  const stale = ctx.stale(current), changes = made.changes.filter((c) => !stale.includes(c.index)), slides = current.slice();
+  for (const { index } of changes) slides[index] = made.slides[index];
+  return { slides, changes, stale };
+}
