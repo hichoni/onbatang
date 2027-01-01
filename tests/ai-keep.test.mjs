@@ -214,6 +214,20 @@ test('이어받은 창이 늦게 거절당해도, 먼저 받은 결과를 보여
   await until(async () => (await store.read()).state === 'failed', '실패로 적는다');
 });
 
+test('다른 창이 답을 받아 적은 뒤에 늦은 진행 소식이나 실패가 와도, 적어 둔 답을 지우지 않는다', async t => {
+  const store = aiDraftStore('doc-t.task'); let tell;
+  await store.write({...ready('early'), state: 'pending', answer: undefined});
+  const a = await open(t, 'doc-t', {provider: {connect: async () => {}, generate: (input, {onProgress}) => new Promise(() => { tell = onProgress; })}});
+  await until(() => tell, '기다린다');
+  await aiDraftStore('doc-t.task').release('early', ready('early'));
+  tell({message: '만들고 있어요.', stage: 'building', jobId: 'job-1'}); await new Promise(done => setTimeout(done, 30));
+  assert.deepEqual([(await store.read()).state, !!(await store.read()).answer, a.task.busy()], ['ready', true, true]);
+  await store.release('early', {...ready('early'), state: 'failed', answer: undefined});
+  assert.equal((await store.read()).state, 'ready');
+  await store.release('early', {...ready('early'), applied: 'v'});      // 답이 있는 것으로는 바꿀 수 있다
+  assert.equal((await store.read()).applied, 'v');
+});
+
 test('부탁 단추를 두 번 눌러도 한 번만 나가고, 그 답을 보여 준다', async t => {
   const store = aiDraftStore('doc-q.task'), sent = [];
   await store.write(ready('before'));

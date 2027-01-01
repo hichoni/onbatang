@@ -286,6 +286,31 @@ test('결과를 넣은 다음 초안을 비우기 전에 창이 닫혔어도, �
   assert.deepEqual(errors, []);
 });
 
+for (const [act, name] of [['apply', '넣어도'], ['drop', '버려도']]) test(`작업 이름표가 없는 예전 초안의 발표를 ${name}, 따로 받아 둔 수정안의 기록은 지우지 않는다`, options, async t => {
+  const {open, errors} = await lab(t), page = await open(), articles = page.locator('.onba-compose-previews article'), card = page.locator('[data-assist-card][data-state="ready"]');
+  await compose(page, 3);
+  await helper(page, 'edit'); await page.locator('[data-assist-ask]').click(); await card.waitFor();
+  const task = (await taskRecord(page)).id;
+  // 예전 판이 적은 초안에는 작업 이름표가 없다
+  await page.evaluate(() => new Promise((done, fail) => {
+    const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
+    q.onsuccess = () => {
+      const tx = q.result.transaction('drafts', 'readwrite'), cursor = tx.objectStore('drafts').openCursor(); let changed = 0;
+      cursor.onsuccess = () => { const row = cursor.result; if (!row) return; if (row.value?.proposal) { delete row.value.proposal.taskId; row.update(row.value); changed++; } row.continue(); };
+      tx.oncomplete = () => { q.result.close(); changed === 1 ? done() : fail(Error('고친 초안 ' + changed)); };
+    };
+  }));
+  await page.reload(); await card.waitFor(); await helper(page, 'compose'); await articles.first().waitFor();
+  assert.equal(await articles.count(), 3);
+  const button = page.locator(`[data-compose-${act}]`); await button.click(); if (act === 'drop') await button.click();
+  await articles.first().waitFor({state: 'detached'});
+  await until(page, async n => (await saved()).slides.length === n, act === 'apply' ? 4 : 1);
+  await page.waitForTimeout(500);
+  assert.equal((await taskRecord(page))?.id, task);
+  await page.reload(); await card.waitFor();
+  assert.deepEqual(errors, []);
+});
+
 test('부탁 단추를 아주 빠르게 두 번 눌러도 한 번만 나가고, 그 결과를 보여 준다', options, async t => {
   const {open, errors} = await lab(t), page = await open();
   await compose(page, 3);
