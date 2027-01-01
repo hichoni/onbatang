@@ -54,8 +54,10 @@ async function lab(t, query = '') {
     try { return await route.fulfill({body: await readFile(new URL('../..' + path, import.meta.url)), contentType: path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' : path.endsWith('.json') ? 'application/json' : 'image/svg+xml'}); }
     catch { return route.fulfill({status: 404}); }
   });
-  const open = async () => {
+  /** deaf: 다른 창이 그 결과를 넣었거나 버렸다는 알림을 듣지 못하는 창. */
+  const open = async ({deaf = false} = {}) => {
     const page = await context.newPage();
+    if (deaf) await page.addInitScript(() => { const Real = BroadcastChannel; window.BroadcastChannel = class extends Real { constructor(name) { super(name === 'onbatang-ai-tasks' ? 'nowhere' : name); } }; });
     page.setDefaultTimeout(15000);
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('https://keep.test/?' + query);
@@ -145,6 +147,32 @@ test('한 창에서 넣은 결과는 그것을 함께 보여 주던 다른 창�
   await write(b, '이어서 고친 글');
   assert.equal(await count(b), 4);
   assert.equal((await b.evaluate(() => all())).length, 1, '사본이 생기지 않는다');
+  assert.deepEqual(errors, []);
+});
+
+test('알림을 듣지 못한 창도 넣기 직전에 알아채고 같은 결과를 또 넣지 않는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open();
+  const used = '다른 창에서 이 결과를 이미 넣었거나 버렸어요.';
+  await compose(a, 3);
+  const b = await open({deaf: true});
+  await b.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 3);
+  await a.bringToFront(); await a.locator('[data-compose-apply]').click();
+  await until(a, async () => (await saved()).slides.length === 4);
+  await b.bringToFront(); await b.waitForTimeout(1500);
+  assert.equal(await b.locator('.onba-compose-previews article').count(), 3, '알림을 듣지 못해 결과가 그대로 보인다');
+  await b.locator('[data-compose-apply]').click(); await b.getByText(used).waitFor();
+  await b.getByRole('button', {name: /^4번째 장/}).waitFor();
+  assert.deepEqual([await count(b), (await b.evaluate(() => all())).length], [4, 1]);
+  // 장을 고치는 수정안도 같다
+  await a.bringToFront(); await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
+  await b.reload(); const card = b.locator('[data-assist-card]'); await card.waitFor();
+  await a.locator('[data-assist-apply]').click(); await until(a, async () => (await saved()).slides.some(s => s.tr === 'zoomblur'));
+  const before = await a.evaluate(async () => (await saved()).slides);
+  await b.bringToFront(); await b.waitForTimeout(1500);
+  await card.locator('[data-assist-apply]').click(); await card.getByText(used).waitFor();
+  assert.equal(await card.getAttribute('data-state'), 'dropped');
+  assert.deepEqual(await b.evaluate(async () => (await saved()).slides), before);
+  assert.equal((await b.evaluate(() => all())).length, 1);
   assert.deepEqual(errors, []);
 });
 
