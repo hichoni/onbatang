@@ -10,7 +10,7 @@ const fixture = `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name
 <link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/app.css"><link rel="stylesheet" href="/app/brand.css">
 <body class="mc-app"><main id="app"></main><script type="module">
 import {startMinican,openSavedDesign} from '/app/app.js';
-import {getDesign,listDesigns,putDesign} from '/app/store.js';
+import {getDesign,listDesigns,putDesign,replaceDesignIfUnchanged} from '/app/store.js';
 import {newRecord} from '/app/designs.js';
 import {GAI_APP_BRIDGE_MARKER,GAI_APP_CHECKPOINT_MARKER} from '/src/gai-app.js';
 import {createCollectionSlides,COLLECTIONS} from '/app/design-collections.js';
@@ -24,10 +24,13 @@ const provider={connect:async()=>({label:'시험'}),generate:async input=>{
   const ops=Array.from({length:input.count},(_,i)=>({op:'page',title:'결과 '+(i+1),bg:'#ffffff',notes:'원고',items:[{t:'text',x:50,y:22,w:80,size:6,color:'#134336',text:'결과 '+(i+1)}]}));
   return {kind:'slides',title:'밤하늘',say:'',ops};
 }};
-await startMinican({storage:'teacher-ai-keep',...(query.has('public')?{}:{activityAuthoring:true,appMaker:provider})});
+// 여러 파트를 잇는 곳(PPT 전체 자료): 저장소의 것이 맞춰 볼 판과 다르면 넣지 않는다(app/standalone.js 와 같다)
+const deck=async()=>{const r=await saved();return {title:r.name,documents:[r],materialRef:{id:'mkeep0001',documentId:id,revision:0},pageOrder:r.slides.map(p=>p.id)};};
+const materialNavigation={load:deck,saveActivity:async({document,expectedDocument})=>{await replaceDesignIfUnchanged(document,expectedDocument).catch(()=>{throw Error('다른 창에서 이 자료를 편집했어요.');});return deck();}};
+await startMinican({storage:'teacher-ai-keep',...(kind==='ppt'?{materialNavigation}:{}),...(query.has('public')?{}:{activityAuthoring:true,appMaker:provider})});
 if(!await saved()){
   const text={id:'p1aaaaaaaaaa',bg:'paper',items:[{id:'e1aaaaaaaaaa',t:'text',x:50,y:50,w:60,size:6,text:'처음 글'}]},base={...newRecord(),id,name:'밤하늘',updatedAt:Date.now()-60000};
-  await putDesign(kind==='set'?{...base,ratio:'16:9',slides:createCollectionSlides(COLLECTIONS[0].id)}:{...base,slides:[text]});
+  await putDesign(kind==='set'?{...base,ratio:'16:9',slides:createCollectionSlides(COLLECTIONS[0].id)}:{...base,slides:[text],...(kind==='ppt'?{source:{kind:'pptx',sourceDocumentId:'skeep000001'}}:{})});
 }
 await openSavedDesign(id);
 </script></html>`;
@@ -161,6 +164,23 @@ test('장을 고치는 수정안을 보는 동안 다른 창이 저장해도 장
 test('넣지 않은 결과가 있는 채로 다른 창이 저장했어도 앱을 넣을 수 있다. 다른 창의 것은 사본으로 남는다', options, async t => {
   const {open, errors} = await lab(t), a = await open(), b = await open(), maker = a.locator('.gai-maker');
   await compose(a, 3);
+  await write(b, '다른 창 글');
+  await a.bringToFront(); await a.waitForTimeout(1500);
+  await a.evaluate(() => document.querySelector('[data-add-gai-app]').click());
+  await maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}).fill('퀴즈 앱');
+  await maker.getByRole('button', {name: '보내기', exact: true}).click();
+  await maker.locator('.gai-maker-log').filter({hasText: '만들었어요 2'}).waitFor();
+  await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
+  await maker.waitFor({state: 'detached'});
+  assert.deepEqual(await a.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || s.items[0].text)), ['처음 글', '앱 2']);
+  const rows = (await a.evaluate(() => all())).map(r => r[1]);
+  assert.equal(rows.length, 2); assert.ok(rows.includes('다른 창 글'), JSON.stringify(rows));
+  assert.deepEqual(errors, []);
+});
+
+test('PPT에서 가져온 자료도 같다: 수정안을 둔 채로 다른 창이 저장했어도 앱을 넣을 수 있다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=ppt'), a = await open(), b = await open(), maker = a.locator('.gai-maker');
+  await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
   await write(b, '다른 창 글');
   await a.bringToFront(); await a.waitForTimeout(1500);
   await a.evaluate(() => document.querySelector('[data-add-gai-app]').click());

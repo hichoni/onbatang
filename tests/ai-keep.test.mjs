@@ -108,14 +108,21 @@ test('알림이 닿지 않아도 넣기 직전에 기록을 보고 안다. 기�
   const store = aiDraftStore('doc-g.task');
   await store.write(ready('same'));
   const a = await open(t, 'doc-g'), b = await open(t, 'doc-g');      // 같은 모듈이라 서로의 알림을 듣지 못한다
+  assert.equal(await b.task.handled('same'), false);
   await a.task.clear('same');
   assert.deepEqual(b.lost, []);
   assert.equal(await b.task.handled('same'), true);
-  assert.equal(await b.task.handled('other'), false);
-  // 새로 부탁해 앞의 결과의 기록을 덮은 것은 넣거나 버린 것이 아니다
+  // 다른 창이 새로 부탁해 앞의 결과의 기록을 덮고, 그것을 넣어 기록이 비었다: 앞의 결과는 아무도 넣지 않았다
+  await store.write(ready('kept'));
+  const c = await open(t, 'doc-g');
   await store.write(ready('next'));
-  assert.equal(await b.task.handled('same'), false);
-  await store.write(null);
+  const d = await open(t, 'doc-g');
+  await d.task.settle('next');
+  await until(async () => await store.read() === null, '넣은 결과의 기록은 지운다');
+  assert.deepEqual([c.shown, await c.task.handled('kept'), await c.task.handled('next'), await c.task.handled('same')], [['kept'], false, true, true]);
+  // 이 창이 새로 부탁한 뒤에 앞의 결과를 넣어도 다른 창이 안다
+  await d.task.settle('kept');
+  await until(() => c.task.handled('kept'), '앞의 결과도 끝난 것으로 적는다');
   globalThis.indexedDB.broken = true;
   try { assert.equal(await b.task.handled('same'), false); } finally { globalThis.indexedDB.broken = false; }
   assert.equal(await b.task.handled('same'), true);
@@ -123,17 +130,30 @@ test('알림이 닿지 않아도 넣기 직전에 기록을 보고 안다. 기�
 
 test('늦게 답을 받은 창이 지워진 기록을 되살리거나 그 뒤에 접수한 작업의 기록을 덮지 않는다', async t => {
   const answers = new Map(), slow = {connect: async () => {}, generate: (input, {requestId}) => new Promise(yes => answers.set(requestId, yes))};
-  for (const next of [null, {...ready('newer'), state: 'pending'}]) {
-    const store = aiDraftStore('doc-h.task');
+  for (const [used, next] of [[true, null], [true, {...ready('newer'), state: 'pending'}], [false, {...ready('newer'), state: 'pending'}]]) {
+    const key = `doc-h${used}${next?.id}`, store = aiDraftStore(key + '.task');
     await store.write({...ready('late'), state: 'pending', answer: undefined});
-    const b = await open(t, 'doc-h', {provider: slow});
+    const b = await open(t, key, {provider: slow});
     await until(() => answers.has('late'), '그 작업을 기다린다');
-    await store.write(next);                     // 먼저 답을 받은 창이 넣었다(그리고 새로 부탁했다)
+    if (used) await store.finish('late');        // 먼저 답을 받은 창이 넣었다
+    if (next) await store.write(next);           // 그리고 새로 부탁했다
     answers.get('late')({ops: []}); answers.delete('late');
-    await until(() => b.lost.length, '이 창은 그 작업을 놓는다');
-    assert.deepEqual([b.shown, b.task.current(), (await store.read())?.id], [[], null, next?.id]);
+    await until(() => b.lost.length + b.shown.length, '답을 받는다');
+    assert.equal((await store.read())?.id, next?.id);
+    assert.deepEqual([b.shown, b.lost, b.task.current()?.id], used ? [[], ['late'], undefined] : [['late'], [], 'late'], '아무도 넣지 않은 결과는 보여 준다');
     b.task.destroy();
   }
+});
+
+test('두 창에서 거의 함께 부탁해도 부탁은 한 번만 나가고, 두 창이 같은 결과를 받는다', async t => {
+  const sent = [], provider = {connect: async () => {}, generate: async (input, {requestId}) => { sent.push(requestId); await new Promise(done => setTimeout(done, 30)); return {ops: []}; }};
+  const prepare = () => new Promise(done => setTimeout(done, 40));          // 자료를 저장하는 동안 다른 창에서도 눌렀다
+  const a = await open(t, 'doc-j', {provider, prepare}), b = await open(t, 'doc-j', {provider, prepare, create: createOtherTask});
+  const asked = await Promise.allSettled([a.task.start({task: 'compose'}, {}), b.task.start({task: 'compose'}, {})]);
+  assert.deepEqual(asked.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.match(asked.find(r => r.reason).reason.message, /다른 창에서 접수한/);
+  await until(() => a.shown.length && b.shown.length, '두 창 모두 결과를 받는다');
+  assert.deepEqual([new Set(sent).size, a.shown], [1, b.shown]);
 });
 
 test('기록 지우기와 다른 창의 새 접수가 겹쳐도 새 기록이 남는다', async () => {

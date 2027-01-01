@@ -24,19 +24,39 @@ export function aiDraftStore(key){
   const job=(pending.get(key)||Promise.resolve()).catch(()=>{}).then(()=>run(key,'readwrite',copy)).then(()=>removeLegacy(key,old));
   pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
  };
- // 그 작업의 기록일 때만 비운다(value 를 주면 그것으로 바꾼다). 읽고 적는 일을 한 번에 해서, 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않는다.
- // 돌려주는 것: 그 작업의 기록이 있어서 바꿨으면 참.
- const release=(id,value=null)=>{
-  if(!key)return Promise.resolve(true);
-  let hit=false;
-  const copy=structuredClone(value),job=(pending.get(key)||Promise.resolve()).catch(()=>{}).then(()=>open()).then(db=>new Promise((resolve,reject)=>{
-   const tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts'),q=store.get(key);
-   q.onsuccess=()=>{if(q.result?.id===id){hit=true;store.put(copy,key);}};
-   tx.oncomplete=()=>resolve(hit);tx.onabort=tx.onerror=()=>reject(tx.error||q.error||Error('draft storage failed'));
+ // 한 묶음(transaction) 안에서 읽고 적는다: 다른 창이 그 사이에 끼어들 수 없다. step 이 say 로 돌려줄 것을 정한다.
+ const turn=step=>{
+  let answer;
+  const job=(pending.get(key)||Promise.resolve()).catch(()=>{}).then(()=>open()).then(db=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('drafts','readwrite');
+   step(tx.objectStore('drafts'),value=>{answer=value;});
+   tx.oncomplete=()=>resolve(answer);tx.onabort=tx.onerror=()=>reject(tx.error||Error('draft storage failed'));
   }));
   pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
  };
- return {write,release,async read(){
+ /** 그 작업의 기록일 때만 value 로 바꾼다(바꿨으면 참). 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않는다. */
+ const release=(id,value=null)=>{
+  if(!key)return Promise.resolve(true);
+  const copy=structuredClone(value);
+  return turn((rows,say)=>{say(false);const q=rows.get(key);q.onsuccess=()=>{if(q.result?.id===id){say(true);rows.put(copy,key);}};});
+ };
+ /** 새로 접수한 작업을 적는다. 다른 창이 접수한 작업이 아직 남아 있으면 적지 않고 그것을 돌려준다(mine: 이 창이 앞서 접수한 작업). */
+ const claim=(value,mine)=>{
+  if(!key)return Promise.resolve(null);
+  const copy=structuredClone(value);
+  return turn((rows,say)=>{say(null);const q=rows.get(key);q.onsuccess=()=>{const row=q.result;if(row?.state==='pending'&&row.id!==mine)say(row);else rows.put(copy,key);};});
+ };
+ /** 결과를 넣었거나 버렸다: 그 작업의 기록이면 비우고, 끝난 작업의 이름표를 따로 적는다(다른 창이 같은 결과를 또 넣지 않게). 가까운 것 20개만 둔다. */
+ const finish=id=>{
+  if(!key)return Promise.resolve();
+  return turn(rows=>{
+   const q=rows.get(key),done=rows.get(key+'.done');
+   q.onsuccess=()=>{if(q.result?.id===id)rows.put(null,key);};
+   done.onsuccess=()=>{rows.put([...(Array.isArray(done.result)?done.result:[]).filter(v=>v!==id),id].slice(-20),key+'.done');};
+  });
+ };
+ const finished=async id=>{if(!key)return false;await pending.get(key)?.catch(()=>{});const done=await run(key+'.done','readonly');return Array.isArray(done)&&done.includes(id);};
+ return {write,release,claim,finish,finished,async read(){
   if(!key)return null;
   await pending.get(key)?.catch(()=>{});
   const stored=await run(key,'readonly');if(stored!==undefined)return stored;

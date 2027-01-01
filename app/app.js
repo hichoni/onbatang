@@ -2942,7 +2942,8 @@ async function importLessonResults(O){
     const first=plan.added[0];
     if(O.materialDeck){
      if(!materialNavigation.saveResults)throw Error('결과 저장 연결을 확인해주세요.');
-     const deck=await materialNavigation.saveResults({designId:O.record.id,materialRef:O.materialDeck.materialRef,documents:plan.documents,pageOrder:plan.pageOrder,expectedDocuments:plan.expectedDocuments});
+     const expectedDocuments=[];for(const row of plan.expectedDocuments)expectedDocuments.push(await keepHeldPages(O,row));
+     const deck=await materialNavigation.saveResults({designId:O.record.id,materialRef:O.materialDeck.materialRef,documents:plan.documents,pageOrder:plan.pageOrder,expectedDocuments});
      O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};selectActivityRecord(O,O.materialDeck.documents.find(d=>d.id===first.documentId),first.pageId);
      if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.dirty=false;clearTimeout(O.timer);O.shell.inert=true;}
      for(const warning of deck.warnings||[])toast(warning,6500);
@@ -2960,9 +2961,20 @@ function selectActivityRecord(O,record,pageId){
   O.editor.setUploads(libraryOf(ready.uploads,ready.slides));O.editor.setDesign(O.slides[O.at]);
   upsert(ready);renderStrip(O);setStatus(O,'활동과 결과를 이 기기에 저장했어요');
 }
+/**
+ * 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다).
+ * 그러지 않으면 앱이나 활동을 몇 번 다시 해도 넣지 못한다. 넣을 때 맞춰 볼 판을 돌려준다.
+ */
+async function keepHeldPages(O,expected){
+  if(!O.behind||expected?.id!==O.record.id||!holdsResult(O))return expected;
+  O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
+  if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');
+  return O.persistedRecord;
+}
 async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument,again='적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'){
   if(O.recoveryRequired)throw Error('전체 자료에는 저장했어요. 발표를 끝내고 내 자료에서 다시 열어주세요.');
   if(O.materialDeck?.loose)throw Error(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC);
+  expectedDocument=await keepHeldPages(O,expectedDocument);
   if(O.materialDeck){
     if(!materialNavigation?.saveActivity)throw Error('이 자료의 활동 저장 기능을 연결하지 못했어요.');
     const deck=await materialNavigation.saveActivity({designId:document.id,materialRef:O.materialDeck.materialRef,document,pageOrder,expectedDocument});
@@ -2972,12 +2984,6 @@ async function commitActivityDocument(O,document,pageOrder,selectedPageId,expect
     if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.shell.inert=true;clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;toast('전체 자료에는 저장했어요. 다른 창의 초안을 보존하기 위해 편집을 마쳐요. 내 자료에서 고정 저장본을 확인해주세요.',8000);}
     for(const warning of deck.warnings||[])toast(warning,6500);
   }else{
-    // 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다). 그러지 않으면 몇 번을 다시 해도 넣지 못한다.
-    if(O.behind&&document.id===O.record.id&&holdsResult(O)){
-      O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
-      if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');
-      expectedDocument=O.persistedRecord;
-    }
     const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(async error=>{if(error?.message!=='DRAFT_CHANGED')throw error;throw Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. '+(typeof again==='function'?await again():again));});
     selectActivityRecord(O,ready,selectedPageId);if(accountFor(ready))pusher.queue(ready);
   }
