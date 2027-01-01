@@ -21,7 +21,13 @@ export function createAiTask({key,provider,prepare=async()=>{},look=()=>'',chang
  const lose=id=>{if(disposed)return;if(task?.id===id){task=null;controller?.abort();emit();}gone(id);};
  const hear=data=>{if(data?.key===key&&typeof data.id==='string')lose(data.id);};hears.add(hear);connect();
  const forget=async id=>{await store.finish(id);try{connect()?.postMessage({key,id});}catch(error){console.warn(error);}};
- const join=other=>{task=other;emit();void follow();throw Error('다른 창에서 접수한 AI 작업이 있어요. 그 작업을 이어서 보여 드릴게요.');};
+ // 다른 창에서 접수했거나 받은 것이 남아 있으면 덮지 않는다(덮으면 그 결과를 다시 받을 길이 없다). 이 창이 이미 보여 준 것은 알고 새로 부탁한 것이다.
+ const others=mine=>row=>!!row&&row.id!==mine&&(row.state==='pending'||(row.state==='ready'&&!row.applied));
+ const join=async other=>{
+  task=other;emit();
+  if(other.state==='ready'){await result(other);throw Error('다른 창에서 받은 결과가 아직 남아 있어 먼저 보여 드려요. 넣거나 버린 다음, 또는 바로 한 번 더 눌러 부탁해 주세요.');}
+  void follow();throw Error('다른 창에서 접수한 AI 작업이 있어요. 그 작업을 이어서 보여 드릴게요.');
+ };
  const looks=()=>{try{return look();}catch(error){console.warn(error);return '';}};
  async function follow(){
   if(disposed||away||controller||task?.state!=='pending')return;
@@ -51,12 +57,11 @@ export function createAiTask({key,provider,prepare=async()=>{},look=()=>'',chang
   task=saved;if(task){emit();if(task.state==='pending')void follow();else if(task.state==='ready')await result(task);}}).catch(()=>{if(!disposed)change({state:'failed',message:'AI 작업 기록을 읽지 못했어요. 다시 열어 주세요.'});});
  return {ready,busy:()=>task?.state==='pending',running:()=>!!controller,current:()=>task,
   async start(input,meta){await ready;if(disposed||task?.state==='pending')throw Error('진행 중인 AI 작업을 먼저 확인해 주세요.');
-   // 같은 자료를 연 다른 창에서 접수한 작업이 남아 있으면 덮지 않고 그것을 이어받는다(덮으면 그 결과를 다시 받을 길이 없다).
-   const other=await store.read().catch(()=>null);
-   if(other?.state==='pending'&&other.id!==task?.id)join(other);
-   const previous=task;let first=null;task={id:crypto.randomUUID(),createdAt:Date.now(),state:'pending',stage:'preparing',message:'발표와 요청을 저장하고 있어요.',input:structuredClone(input),meta:structuredClone(meta)};emit();
-   try{await prepare();first=await store.claim(task,previous?.id);}catch(e){task=previous;emit();throw Error('작업을 안전하게 저장하지 못해 AI 요청을 보내지 않았어요.');}
-   if(first)join(first);                  // 저장하는 사이에 다른 창이 먼저 접수했다
+   const previous=task,held=others(previous?.id),other=await store.read().catch(()=>null);
+   if(held(other))await join(other);
+   let first=null;task={id:crypto.randomUUID(),createdAt:Date.now(),state:'pending',stage:'preparing',message:'발표와 요청을 저장하고 있어요.',input:structuredClone(input),meta:structuredClone(meta)};emit();
+   try{await prepare();first=await store.claim(task,held);}catch(e){task=previous;emit();throw Error('작업을 안전하게 저장하지 못해 AI 요청을 보내지 않았어요.');}
+   if(first)await join(first);                  // 저장하는 사이에 다른 창이 먼저 접수했다
    if(!disposed)void follow();
   },retry(){if(task?.state==='pending')void follow();},async clear(id=task?.id){if(!id)return;if(task?.id===id){task=null;emit();}await forget(id);},
   /** 그 결과를 이미 넣었거나 버렸는가(다른 창에서). 넣기 직전에 본다. 읽지 못하면 아니라고 본다. */

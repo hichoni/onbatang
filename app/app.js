@@ -86,7 +86,7 @@ import { openMyTemplates } from './my-templates-panel.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, putDesignIf, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
+import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, putDesignIf, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign, sameStamp } from './store.js';
 import { setupApp, sheetOf, useFonts, photoToData } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
@@ -2942,7 +2942,9 @@ async function importLessonResults(O){
     const first=plan.added[0];
     if(O.materialDeck){
      if(!materialNavigation.saveResults)throw Error('결과 저장 연결을 확인해주세요.');
-     const expectedDocuments=[];for(const row of plan.expectedDocuments)expectedDocuments.push(await keepHeldPages(O,row));
+     // 지금 파트를 먼저 적기 전에 다른 파트가 그대로인지 본다(다르면 saveResults 가 거절하므로 적지 않는다)
+     const others=await Promise.all(plan.expectedDocuments.map(async row=>row.id===O.record.id||sameStamp(await getDesign(row.id),row)));
+     const expectedDocuments=others.every(Boolean)?await Promise.all(plan.expectedDocuments.map(row=>keepHeldPages(O,row))):plan.expectedDocuments;
      const deck=await materialNavigation.saveResults({designId:O.record.id,materialRef:O.materialDeck.materialRef,documents:plan.documents,pageOrder:plan.pageOrder,expectedDocuments});
      O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};selectActivityRecord(O,O.materialDeck.documents.find(d=>d.id===first.documentId),first.pageId);
      if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.dirty=false;clearTimeout(O.timer);O.shell.inert=true;}
@@ -2964,9 +2966,14 @@ function selectActivityRecord(O,record,pageId){
 /**
  * 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다).
  * 그러지 않으면 앱이나 활동을 몇 번 다시 해도 넣지 못한다. 넣을 때 맞춰 볼 판을 돌려준다.
+ * 여러 파트의 전체 자료가 다른 창에서 새로 저장됐으면 어차피 넣을 수 없다: 다른 창의 것을 덮지 않고 알린다.
  */
 async function keepHeldPages(O,expected){
   if(!O.behind||expected?.id!==O.record.id||!holdsResult(O))return expected;
+  if(O.materialDeck){
+    const now=(await materialNavigation.load({designId:O.record.id}))?.materialRef,open=O.materialDeck.materialRef;
+    if(now?.id!==open?.id||now?.revision!==open?.revision)throw Error('다른 창에서 이 자료에 활동을 넣었거나 쪽 차례를 바꿨어요. 내 자료에서 이 자료를 다시 연 다음 넣어 주세요.');
+  }
   O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
   if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');
   return O.persistedRecord;

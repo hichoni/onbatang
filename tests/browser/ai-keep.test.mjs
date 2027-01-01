@@ -24,9 +24,9 @@ const provider={connect:async()=>({label:'시험'}),generate:async input=>{
   const ops=Array.from({length:input.count},(_,i)=>({op:'page',title:'결과 '+(i+1),bg:'#ffffff',notes:'원고',items:[{t:'text',x:50,y:22,w:80,size:6,color:'#134336',text:'결과 '+(i+1)}]}));
   return {kind:'slides',title:'밤하늘',say:'',ops};
 }};
-// 여러 파트를 잇는 곳(PPT 전체 자료): 저장소의 것이 맞춰 볼 판과 다르면 넣지 않는다(app/standalone.js 와 같다)
-const deck=async()=>{const r=await saved();return {title:r.name,documents:[r],materialRef:{id:'mkeep0001',documentId:id,revision:0},pageOrder:r.slides.map(p=>p.id)};};
-const materialNavigation={load:deck,saveActivity:async({document,expectedDocument})=>{await replaceDesignIfUnchanged(document,expectedDocument).catch(()=>{throw Error('다른 창에서 이 자료를 편집했어요.');});return deck();}};
+// 여러 파트를 잇는 곳(PPT 전체 자료): 저장소의 것이나 전체 자료의 판 번호가 다르면 넣지 않는다(app/standalone.js, app/pptx-import/library.js 와 같다)
+const deck=async()=>{const r=await saved();return {title:r.name,documents:[r],materialRef:{id:'mkeep0001',documentId:id,revision:Number(localStorage.getItem('keep-revision')||0)},pageOrder:r.slides.map(p=>p.id)};};
+const materialNavigation={load:deck,saveActivity:async({document,expectedDocument,materialRef})=>{const now=(await deck()).materialRef.revision;if(materialRef.revision!==now)throw Error('REVISION_CONFLICT');await replaceDesignIfUnchanged(document,expectedDocument).catch(()=>{throw Error('다른 창에서 이 자료를 편집했어요.');});localStorage.setItem('keep-revision',now+1);return deck();}};
 await startMinican({storage:'teacher-ai-keep',...(kind==='ppt'?{materialNavigation}:{}),...(query.has('public')?{}:{activityAuthoring:true,appMaker:provider})});
 if(!await saved()){
   const text={id:'p1aaaaaaaaaa',bg:'paper',items:[{id:'e1aaaaaaaaaa',t:'text',x:50,y:50,w:60,size:6,text:'처음 글'}]},base={...newRecord(),id,name:'밤하늘',updatedAt:Date.now()-60000};
@@ -82,6 +82,15 @@ const write = async (page, words) => {
   await until(page, async words => (await saved()).slides[0].items[0].text === words, words);
 };
 const count = page => page.evaluate(async () => (await saved()).slides.length);
+/** 앱을 하나 만들어 "이 앱을 슬라이드에 넣기"까지 누른다. */
+async function makeApp(page) {
+  const maker = page.locator('.gai-maker');
+  await page.evaluate(() => document.querySelector('[data-add-gai-app]').click());
+  await maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}).fill('퀴즈 앱');
+  await maker.getByRole('button', {name: '보내기', exact: true}).click();
+  await maker.locator('.gai-maker-log').filter({hasText: '만들었어요'}).waitFor();
+  await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
+}
 const taskRecord = page => page.evaluate(() => new Promise(done => {
   const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
   q.onsuccess = () => { const s = q.result.transaction('drafts').objectStore('drafts'), keys = s.getAllKeys(), rows = s.getAll(); rows.onsuccess = () => { q.result.close(); done(rows.result[keys.result.findIndex(k => k.endsWith('.task'))] ?? null); }; };
@@ -162,16 +171,11 @@ test('장을 고치는 수정안을 보는 동안 다른 창이 저장해도 장
 });
 
 test('넣지 않은 결과가 있는 채로 다른 창이 저장했어도 앱을 넣을 수 있다. 다른 창의 것은 사본으로 남는다', options, async t => {
-  const {open, errors} = await lab(t), a = await open(), b = await open(), maker = a.locator('.gai-maker');
+  const {open, errors} = await lab(t), a = await open(), b = await open();
   await compose(a, 3);
   await write(b, '다른 창 글');
   await a.bringToFront(); await a.waitForTimeout(1500);
-  await a.evaluate(() => document.querySelector('[data-add-gai-app]').click());
-  await maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}).fill('퀴즈 앱');
-  await maker.getByRole('button', {name: '보내기', exact: true}).click();
-  await maker.locator('.gai-maker-log').filter({hasText: '만들었어요 2'}).waitFor();
-  await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
-  await maker.waitFor({state: 'detached'});
+  await makeApp(a); await a.locator('.gai-maker').waitFor({state: 'detached'});
   assert.deepEqual(await a.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || s.items[0].text)), ['처음 글', '앱 2']);
   const rows = (await a.evaluate(() => all())).map(r => r[1]);
   assert.equal(rows.length, 2); assert.ok(rows.includes('다른 창 글'), JSON.stringify(rows));
@@ -179,19 +183,26 @@ test('넣지 않은 결과가 있는 채로 다른 창이 저장했어도 앱을
 });
 
 test('PPT에서 가져온 자료도 같다: 수정안을 둔 채로 다른 창이 저장했어도 앱을 넣을 수 있다', options, async t => {
-  const {open, errors} = await lab(t, 'kind=ppt'), a = await open(), b = await open(), maker = a.locator('.gai-maker');
+  const {open, errors} = await lab(t, 'kind=ppt'), a = await open(), b = await open();
   await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
   await write(b, '다른 창 글');
   await a.bringToFront(); await a.waitForTimeout(1500);
-  await a.evaluate(() => document.querySelector('[data-add-gai-app]').click());
-  await maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}).fill('퀴즈 앱');
-  await maker.getByRole('button', {name: '보내기', exact: true}).click();
-  await maker.locator('.gai-maker-log').filter({hasText: '만들었어요 2'}).waitFor();
-  await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
-  await maker.waitFor({state: 'detached'});
+  await makeApp(a); await a.locator('.gai-maker').waitFor({state: 'detached'});
   assert.deepEqual(await a.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || s.items[0].text)), ['처음 글', '앱 2']);
   const rows = (await a.evaluate(() => all())).map(r => r[1]);
   assert.equal(rows.length, 2); assert.ok(rows.includes('다른 창 글'), JSON.stringify(rows));
+  assert.deepEqual(errors, []);
+});
+
+test('PPT에서 가져온 자료에 다른 창이 먼저 활동을 넣었으면, 그것을 덮지 않고 다시 열라고 알린다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=ppt'), a = await open(), b = await open();
+  await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
+  await b.bringToFront(); await makeApp(b); await b.locator('.gai-maker').waitFor({state: 'detached'});
+  const before = await b.evaluate(() => all());
+  await a.bringToFront(); await a.waitForTimeout(1500);
+  await makeApp(a); await a.locator('.gai-maker').getByText(/내 자료에서 이 자료를 다시 연 다음 넣어 주세요/).waitFor();
+  assert.deepEqual(await b.evaluate(() => all()), before, '다른 창이 넣은 활동이 그 자료에 그대로 있다');
+  assert.deepEqual(await b.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || '')), ['', '앱 1']);
   assert.deepEqual(errors, []);
 });
 

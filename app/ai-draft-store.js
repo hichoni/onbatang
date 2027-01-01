@@ -34,17 +34,17 @@ export function aiDraftStore(key){
   }));
   pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
  };
- /** 그 작업의 기록일 때만 value 로 바꾼다(바꿨으면 참). 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않는다. */
+ /** 그 작업의 기록일 때만 value 로 바꾼다(그 작업의 기록이었으면 참). 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않고, 먼저 받은 결과를 '기다리는 중'으로 되돌리지도 않는다. */
  const release=(id,value=null)=>{
   if(!key)return Promise.resolve(true);
   const copy=structuredClone(value);
-  return turn((rows,say)=>{say(false);const q=rows.get(key);q.onsuccess=()=>{if(q.result?.id===id){say(true);rows.put(copy,key);}};});
+  return turn((rows,say)=>{say(false);const q=rows.get(key);q.onsuccess=()=>{if(q.result?.id!==id)return;say(true);if(!(q.result.state==='ready'&&copy?.state==='pending'))rows.put(copy,key);};});
  };
- /** 새로 접수한 작업을 적는다. 다른 창이 접수한 작업이 아직 남아 있으면 적지 않고 그것을 돌려준다(mine: 이 창이 앞서 접수한 작업). */
- const claim=(value,mine)=>{
+ /** 새로 접수한 작업을 적는다. 덮으면 안 되는 기록(held)이 있으면 적지 않고 그것을 돌려준다. */
+ const claim=(value,held)=>{
   if(!key)return Promise.resolve(null);
   const copy=structuredClone(value);
-  return turn((rows,say)=>{say(null);const q=rows.get(key);q.onsuccess=()=>{const row=q.result;if(row?.state==='pending'&&row.id!==mine)say(row);else rows.put(copy,key);};});
+  return turn((rows,say)=>{say(null);const q=rows.get(key);q.onsuccess=()=>{if(held(q.result))say(q.result);else rows.put(copy,key);};});
  };
  /** 결과를 넣었거나 버렸다: 그 작업의 기록이면 비우고, 끝난 작업의 이름표를 따로 적는다(다른 창이 같은 결과를 또 넣지 않게). 가까운 것 20개만 둔다. */
  const finish=id=>{

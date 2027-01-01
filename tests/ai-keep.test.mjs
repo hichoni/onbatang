@@ -156,6 +156,34 @@ test('두 창에서 거의 함께 부탁해도 부탁은 한 번만 나가고, �
   assert.deepEqual([new Set(sent).size, a.shown], [1, b.shown]);
 });
 
+test('다른 창에서 받아 둔 결과가 있으면 새 부탁으로 덮지 않고 먼저 보여 준다. 보고 나서 다시 부탁하면 새로 만든다', async t => {
+  const store = aiDraftStore('doc-k.task'), sent = [], provider = {connect: async () => {}, generate: async (input, {requestId}) => { sent.push(requestId); return {ops: []}; }};
+  const b = await open(t, 'doc-k', {provider});                 // 먼저 열어 두어 그 결과를 모른다
+  await store.write(ready('first'));
+  await assert.rejects(b.task.start({task: 'compose'}, {}), /다른 창에서 받은 결과가 아직 남아 있어/);
+  assert.deepEqual([b.shown, sent, (await store.read()).id], [['first'], [], 'first']);
+  await b.task.start({task: 'compose'}, {});
+  await until(() => b.shown.length === 2, '새로 부탁한 결과를 받는다');
+  assert.deepEqual([sent.length, (await store.read()).id], [1, b.shown[1]]);
+  // 이미 넣은 표시(applied)가 있는 기록은 덮어도 된다
+  await store.write({...ready('used'), applied: '넣은 뒤'});
+  await b.task.start({task: 'compose'}, {});
+  await until(() => b.shown.length === 3, '바로 부탁한다');
+});
+
+test('이어받은 창이 늦게 연결에 실패해도, 먼저 받은 결과의 기록을 기다리는 중으로 되돌리지 않는다', async t => {
+  const store = aiDraftStore('doc-l.task');
+  let fail;
+  await store.write({...ready('joint'), state: 'pending', answer: undefined});
+  const b = await open(t, 'doc-l', {provider: {connect: async () => {}, generate: () => new Promise((yes, no) => { fail = no; })}});
+  await until(() => fail, '그 작업을 기다린다');
+  await store.write(ready('joint'));
+  fail(Error('끊겼다'));
+  await until(() => !b.task.running(), '연결이 끊긴다');
+  await new Promise(done => setTimeout(done, 30));
+  assert.deepEqual([(await store.read()).state, b.task.current().state], ['ready', 'pending']);
+});
+
 test('기록 지우기와 다른 창의 새 접수가 겹쳐도 새 기록이 남는다', async () => {
   const here = aiDraftStore('doc-i.task'), there = otherStore('doc-i.task');
   for (let i = 0; i < 5; i++) {
