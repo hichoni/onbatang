@@ -1733,6 +1733,8 @@ function assistHost(O) {
     /** 지금 장들의 모습(ai-task.js): 이미 넣고 저장한 결과인지 가릴 때 쓴다. */
     look:()=>legacyId('v',(assistPages(O)?.map((row)=>row.page)||currentSlides(O)).map(pageStamp).join('\n')),
     aiState:(state,retry)=>{if(O.closed)return;O.aiProgress.update(state,retry);if(state&&(O.aiSeenId!==state.id||(state.state==='ready'&&O.aiSeenState!=='ready')))toggleAssist(O,true);O.aiSeenId=state?.id;O.aiSeenState=state?.state;},
+    /** 도우미 칸을 닫아 두었을 때만 따로 알린다(열려 있으면 그 안에 적혀 있다). */
+    tell:text=>{if(!O.closed&&!O.shell.classList.contains('assist-open'))toast(text,5000);},
     selectedId:()=>O.editor.selectedId(),
     preserveSpeech: !!O.record.story,
     // 여러 파트로 나뉜 자료(PPT 전체 자료 · 온바탕 파일의 묶음)는 모든 파트의 장을 쪽 차례대로 보여 준다(장 목록 띠와 같다)
@@ -2827,6 +2829,7 @@ async function offerSlideFlow(O){
         if(O.closed||S.open!==O||O.co)throw Error('편집 화면을 다시 확인해 주세요.');
         const changes=new Map();
         next.forEach((page,i)=>{if(JSON.stringify(page)!==JSON.stringify(snapshot[i])){const row=entries[i];if(!changes.has(row.record.id))changes.set(row.record.id,[]);changes.get(row.record.id).push({page,before:snapshot[i]});}});
+        if(changes.has(O.record.id))await keepHeldPages(O,O.persistedRecord);      // 넣지 않은 AI 결과를 쥐고 있어 받지 못한 것은 사본으로 남긴다
         const plans=[];
         for(const [id,rows]of changes){
           const record=await getDesign(id);if(!record)throw Error('자료가 다른 창에서 바뀌었어요. 닫고 다시 열어주세요.');
@@ -2981,7 +2984,9 @@ async function keepHeldPages(O,expected){
 async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument,again='적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'){
   if(O.recoveryRequired)throw Error('전체 자료에는 저장했어요. 발표를 끝내고 내 자료에서 다시 열어주세요.');
   if(O.materialDeck?.loose)throw Error(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC);
-  expectedDocument=await keepHeldPages(O,expectedDocument);
+  const kept=await keepHeldPages(O,expectedDocument);
+  // 먼저 적느라 차례 번호가 올라갔다: 전체 자료의 저장(saveActivity)은 넣을 것의 번호도 지금 초안과 같은지 볼 수 있다
+  if(kept!==expectedDocument){document={...document,revision:kept.revision};expectedDocument=kept;}
   if(O.materialDeck){
     if(!materialNavigation?.saveActivity)throw Error('이 자료의 활동 저장 기능을 연결하지 못했어요.');
     const deck=await materialNavigation.saveActivity({designId:document.id,materialRef:O.materialDeck.materialRef,document,pageOrder,expectedDocument});
