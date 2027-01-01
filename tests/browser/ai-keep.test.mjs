@@ -1,0 +1,251 @@
+// 받은 AI 결과와 만들던 앱을 잃지 않는지 화면에서 본다: 넣지 않은 결과가 있는 동안의 다른 창 저장, 보기만 한 장, 결과 버리기, 앱 새로 만들기와 앞 판의 대화.
+// AI 는 시험 안의 것이라 부탁이 나가지 않는다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+
+const ID = 'daikeep00001', options = {skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 120000};
+const fixture = `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="/src/editor.css"><link rel="stylesheet" href="/app/app.css"><link rel="stylesheet" href="/app/brand.css">
+<body class="mc-app"><main id="app"></main><script type="module">
+import {startMinican,openSavedDesign} from '/app/app.js';
+import {getDesign,listDesigns,putDesign} from '/app/store.js';
+import {newRecord} from '/app/designs.js';
+import {GAI_APP_BRIDGE_MARKER,GAI_APP_CHECKPOINT_MARKER} from '/src/gai-app.js';
+import {createCollectionSlides,COLLECTIONS} from '/app/design-collections.js';
+const id='${ID}',query=new URLSearchParams(location.search),kind=query.get('kind');
+window.saved=()=>getDesign(id);window.all=async()=>(await listDesigns()).map(r=>[r.name,r.slides.flatMap(s=>s.items.map(i=>i.text||'')).join('|')]);window.requests=[];
+const provider={connect:async()=>({label:'시험'}),generate:async input=>{
+  requests.push(structuredClone(input));
+  if(!input.kind&&input.prompt.startsWith('질문'))return {kind:'answer',answer:'만들었어요 '+requests.length+' (답만)'};
+  if(!input.kind)return {kind:'app',summary:'만들었어요 '+requests.length,activity:{title:'앱 '+requests.length,document:'<!doctype html><title>앱</title><p>앱 '+requests.length+'</p><script type="application/json">'+JSON.stringify(GAI_APP_BRIDGE_MARKER)+GAI_APP_CHECKPOINT_MARKER+'<'+'/script>',project:{title:'앱 '+requests.length,template:'freeform',mode:'free',specification:{}}}};
+  if(input.task==='polish')return {kind:'slides',say:'장을 넘기는 모습을 바꿨어요.',ops:input.slides.map(s=>({op:'slide',slide:s.key,tr:'zoomblur'}))};
+  const ops=Array.from({length:input.count},(_,i)=>({op:'page',title:'결과 '+(i+1),bg:'#ffffff',notes:'원고',items:[{t:'text',x:50,y:22,w:80,size:6,color:'#134336',text:'결과 '+(i+1)}]}));
+  return {kind:'slides',title:'밤하늘',say:'',ops};
+}};
+await startMinican({storage:'teacher-ai-keep',...(query.has('public')?{}:{activityAuthoring:true,appMaker:provider})});
+if(!await saved()){
+  const text={id:'p1aaaaaaaaaa',bg:'paper',items:[{id:'e1aaaaaaaaaa',t:'text',x:50,y:50,w:60,size:6,text:'처음 글'}]},base={...newRecord(),id,name:'밤하늘',updatedAt:Date.now()-60000};
+  await putDesign(kind==='set'?{...base,ratio:'16:9',slides:createCollectionSlides(COLLECTIONS[0].id)}:{...base,slides:[text]});
+}
+await openSavedDesign(id);
+</script></html>`;
+
+/** 저장한 것을 되풀이해 묻는다. page.waitForFunction 은 비동기 조건을 기다리지 않는다(약속을 받은 것만으로 참으로 본다). */
+async function until(page, check, arg) {
+  for (const end = Date.now() + 15000; ; await new Promise(done => setTimeout(done, 100))) {
+    if (await page.evaluate(check, arg)) return;
+    assert.ok(Date.now() < end, String(check));
+  }
+}
+
+async function lab(t, query = '') {
+  const pw = await import(pathToFileURL(process.env.MINICAN_PLAYWRIGHT_PATH)), browser = await pw.chromium.launch({headless: true, channel: process.env.MINICAN_BROWSER || 'msedge'});
+  t.after(() => browser.close());
+  const context = await browser.newContext({viewport: {width: 1360, height: 900}, reducedMotion: 'reduce'}), errors = [];
+  await context.addInitScript(() => { try { for (const key of ['editor', 'news-0.45']) localStorage.setItem('onbatang-tour-seen-v1:' + key, '1'); } catch { /* 앱 미리보기 틀에는 저장소가 없다 */ } });
+  await context.route('https://keep.test/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/') return route.fulfill({contentType: 'text/html', body: fixture});
+    try { return await route.fulfill({body: await readFile(new URL('../..' + path, import.meta.url)), contentType: path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' : path.endsWith('.json') ? 'application/json' : 'image/svg+xml'}); }
+    catch { return route.fulfill({status: 404}); }
+  });
+  const open = async () => {
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto('https://keep.test/?' + query);
+    await page.getByRole('button', {name: '발표', exact: true}).waitFor();
+    return page;
+  };
+  return {open, errors};
+}
+const helper = async (page, mode) => {
+  const tab = page.locator(`[data-assist-mode="${mode}"]`);
+  if (!await tab.isVisible()) await page.locator('[data-assist-toggle]').click();
+  await tab.click();
+};
+async function compose(page, count) {
+  await helper(page, 'compose');
+  await page.getByRole('textbox', {name: '만들 발표'}).fill('밤하늘의 달을 소개해 줘');
+  await page.getByRole('spinbutton', {name: '발표 장 수'}).fill(String(count));
+  await page.locator('[data-compose-ask]').click();
+  await page.waitForFunction(n => document.querySelectorAll('.onba-compose-previews article').length === n, count);
+}
+const first = page => page.locator('.cv-canvas .fe-stage .fi').first();
+const write = async (page, words) => {
+  await first(page).dblclick(); await page.keyboard.press('Control+a'); await page.keyboard.type(words); await page.keyboard.press('Escape');
+  await until(page, async words => (await saved()).slides[0].items[0].text === words, words);
+};
+const count = page => page.evaluate(async () => (await saved()).slides.length);
+const taskRecord = page => page.evaluate(() => new Promise(done => {
+  const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
+  q.onsuccess = () => { const s = q.result.transaction('drafts').objectStore('drafts'), keys = s.getAllKeys(), rows = s.getAll(); rows.onsuccess = () => { q.result.close(); done(rows.result[keys.result.findIndex(k => k.endsWith('.task'))] ?? null); }; };
+}));
+
+test('받은 AI 결과를 아직 넣지 않았으면 다른 창이 저장해도 장을 바꾸지 않는다. 넣은 뒤에는 둘 다 남는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open();
+  await compose(a, 3);
+  await write(b, '다른 창 글');
+  await a.bringToFront(); await a.waitForTimeout(2500);
+  assert.match(await first(a).innerText(), /처음 글/);
+  await a.locator('[data-compose-apply]').click();
+  await until(a, async () => (await saved()).slides.length === 4);
+  await until(a, async () => (await all()).length === 2);
+  const rows = await a.evaluate(() => all());
+  assert.ok(rows.some(r => r[1] === '처음 글|결과 1|결과 2|결과 3'), JSON.stringify(rows));
+  assert.ok(rows.some(r => r[1] === '다른 창 글'), JSON.stringify(rows));
+  assert.deepEqual(errors, []);
+});
+
+test('넣지 않을 결과는 버릴 수 있고, 버리면 다른 창에서 고친 것을 받는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open();
+  await compose(a, 3);
+  await write(b, '다른 창 글');
+  await a.bringToFront();
+  const drop = a.locator('[data-compose-drop]');
+  await drop.click();
+  assert.equal(await drop.innerText(), '한 번 더 누르면 버려요');
+  await drop.click();
+  await a.waitForFunction(() => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes('다른 창 글'));
+  assert.equal(await a.locator('.onba-compose-previews article').count(), 0);
+  assert.equal(await drop.isVisible(), false);
+  assert.equal(await a.getByRole('textbox', {name: '만들 발표'}).inputValue(), '밤하늘의 달을 소개해 줘', '부탁한 글은 남는다');
+  assert.equal(await taskRecord(a), null);
+  await a.reload(); await a.getByRole('button', {name: '발표', exact: true}).waitFor(); await a.waitForTimeout(800);
+  assert.equal(await a.locator('.onba-compose-previews article').count(), 0);
+  assert.equal((await a.evaluate(() => all())).length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('부탁할 글을 적기만 했으면 자료를 고친 것으로 치지 않는다: 다른 창에서 고친 것을 사본 없이 받는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open(), before = await a.evaluate(async () => (await saved()).updatedAt);
+  await helper(a, 'compose');
+  await a.getByRole('textbox', {name: '만들 발표'}).fill('밤하늘의 달을 소개해 줘');
+  await a.waitForTimeout(1500);
+  assert.equal(await a.evaluate(async () => (await saved()).updatedAt), before, '자료를 새로 저장하지 않는다');
+  await write(b, '다른 창 글');
+  await a.bringToFront();
+  await a.waitForFunction(() => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes('다른 창 글'));
+  assert.equal(await a.getByRole('textbox', {name: '만들 발표'}).inputValue(), '밤하늘의 달을 소개해 줘');
+  assert.equal((await a.evaluate(() => all())).length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('결과를 받은 뒤 다른 장을 보기만 했으면 그대로 넣을 수 있다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=set'), page = await open(), before = await count(page);
+  await compose(page, 3);
+  for (const n of [2, 3, 4]) await page.getByRole('button', {name: new RegExp(`^${n}번째 장`)}).click();
+  await page.locator('[data-compose-apply]').click();
+  await until(page, async n => (await saved()).slides.length === n, before + 3);
+  // 장을 고쳐 달라는 부탁도 같다: 여러 장을 부탁하고 그 장들을 눌러 보았다
+  await helper(page, 'edit');
+  await page.locator('.cv-assist input[value="pick"]').check();
+  for (const i of [0, 1, 2]) await page.locator(`[data-assist-pick="${i}"]`).check();
+  await page.locator('[data-assist-ask]').click();
+  await page.locator('[data-assist-apply]').waitFor();
+  for (const n of [1, 2, 3]) await page.getByRole('button', {name: new RegExp(`^${n}번째 장`)}).click();
+  await page.locator('[data-assist-apply]').click();
+  await until(page, async () => (await saved()).slides.slice(0, 3).every(s => s.tr === 'zoomblur'));
+  assert.deepEqual(errors, []);
+});
+
+test('결과를 넣고 저장한 직후에 창이 닫혀 작업 기록이 남았어도, 다시 열 때 또 내밀지 않는다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=set'), page = await open(), before = await count(page);
+  await compose(page, 3);
+  // 기록을 비우는 일(null 적기)만 닿지 않게 한다
+  await page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (value, key) { return value === null && String(key).endsWith('.task') ? this.get(key) : put.call(this, value, key); }; });
+  await page.locator('[data-compose-apply]').click();
+  await until(page, async n => (await saved()).slides.length === n, before + 3);
+  await page.locator('[data-compose-done]').waitFor();
+  assert.ok((await taskRecord(page)).applied);
+  await page.reload(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); await page.waitForTimeout(1200);
+  assert.equal(await page.locator('.onba-compose-previews article').count(), 0);
+  assert.equal(await page.locator('.cv-assist-box').isVisible(), false, '도우미를 저절로 열지 않는다');
+  assert.equal(await taskRecord(page), null);
+  assert.equal(await count(page), before + 3);
+  assert.deepEqual(errors, []);
+});
+
+test('앱 만들기: 앞의 앱에 이어 고치지 않고 새로 만들 수 있고, 앞 판에서 만들던 대화를 이어받는다', options, async t => {
+  const {open, errors} = await lab(t), page = await open(), maker = page.locator('.gai-maker'), log = maker.locator('.gai-maker-log');
+  const ask = maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}), send = maker.getByRole('button', {name: '보내기', exact: true});
+  const start = () => page.evaluate(() => document.querySelector('[data-add-gai-app]').click());
+  const close = async () => { await maker.getByRole('button', {name: '편집으로 돌아가기', exact: true}).click(); await maker.waitFor({state: 'detached'}); };
+  const turn = async (words, n) => { await ask.fill(words); await send.click(); await page.waitForFunction(n => requests.length === n, n); await log.filter({hasText: '만들었어요 ' + n}).waitFor(); };
+  // 0.184.0 까지의 이름표: 자료의 차례 번호가 들어 있다
+  const old = await page.evaluate(async () => {
+    const r = await saved(), key = JSON.stringify(['teacher-ai-keep', r.id, r.slides[0].id, r.revision, 'new']);
+    await new Promise((done, fail) => {
+      const q = indexedDB.open('onbatang-gai-drafts-v1', 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('drafts');
+      q.onsuccess = () => { const tx = q.result.transaction('drafts', 'readwrite'); tx.objectStore('drafts').put({version: 1, prompt: '', turns: [{prompt: '앞 판에서 부탁한 말', summary: '앞 판의 답'}], candidate: null, share: true}, key); tx.oncomplete = () => { q.result.close(); done(); }; tx.onabort = fail; };
+    });
+    return key;
+  });
+  await start(); await log.filter({hasText: '앞 판에서 부탁한 말'}).waitFor();
+  assert.equal(await page.evaluate(async key => new Promise(done => { const q = indexedDB.open('onbatang-gai-drafts-v1', 1); q.onsuccess = () => { const g = q.result.transaction('drafts').objectStore('drafts').get(key); g.onsuccess = () => { q.result.close(); done(g.result === undefined); }; }; }), old), true, '옮긴 다음에는 옛 이름표를 비운다');
+  const again = maker.getByRole('button', {name: '새로 만들기', exact: true}), revive = maker.getByRole('button', {name: '만들던 것 되살리기', exact: true});
+  await turn('퀴즈 앱', 1);
+  assert.equal(await page.evaluate(() => requests[0].conversation.length), 1);
+  // 그 자료가 새로 저장되어 차례 번호가 바뀌어도 만들던 대화를 찾는다
+  await close(); await write(page, '그사이 고친 글');
+  await start(); await log.filter({hasText: '퀴즈 앱'}).waitFor();
+  await again.click(); assert.equal(await log.innerText(), '');
+  await revive.click(); await log.filter({hasText: '퀴즈 앱'}).waitFor(); assert.equal(await revive.count(), 0);
+  // 새로 시작한 뒤 묻기만 하거나 칸을 닫아도, 넣지 않은 앞의 앱은 되살릴 수 있다
+  await again.click(); await turn('질문이 있어요', 2);
+  assert.deepEqual(await page.evaluate(() => [requests[1].project, requests[1].conversation]), [null, []], '새로 시작하면 앞의 앱과 대화를 보내지 않는다');
+  await close(); await start(); await maker.getByText(/만들던 것 되살리기"로 다시/).waitFor();
+  await revive.click(); await log.filter({hasText: '퀴즈 앱'}).waitFor(); assert.match(await log.innerText(), /질문이 있어요/);
+  await turn('글자를 크게', 3); assert.equal(await page.evaluate(() => requests[2].project.title), '앱 1');
+  await again.click(); await turn('자리 뽑기 앱', 4); assert.equal(await page.evaluate(() => requests[3].project), null); assert.equal(await revive.count(), 0);
+  await turn('색을 바꿔', 5); assert.equal(await page.evaluate(() => requests[4].project.title), '앱 4');
+  assert.deepEqual(errors, []);
+});
+
+test('장에 넣은 앱을 고치던 대화도 자료가 새로 저장된 뒤에 다시 찾는다. 다른 창이 먼저 저장해 넣지 못했으면 그 대화에서 다시 넣는다', options, async t => {
+  const {open, errors} = await lab(t), page = await open(), maker = page.locator('.gai-maker'), log = maker.locator('.gai-maker-log');
+  const ask = maker.getByRole('textbox', {name: 'AI-G에게 요청', exact: true}), send = maker.getByRole('button', {name: '보내기', exact: true}), put = maker.getByRole('button', {name: /^(이 앱을 슬라이드에 넣기|앱 수정 내용 반영)$/});
+  const turn = async (words, n) => { await ask.fill(words); await send.click(); await page.waitForFunction(n => requests.length === n, n); await log.filter({hasText: '만들었어요 ' + n}).waitFor(); };
+  const app = () => page.evaluate(async () => (await saved()).slides.map(s => s.activity?.title || ''));
+  const edit = () => page.evaluate(() => document.querySelector('[data-edit-activity]').click());
+  const close = async () => { await maker.getByRole('button', {name: '편집으로 돌아가기', exact: true}).click(); await maker.waitFor({state: 'detached'}); };
+  const slide = n => page.getByRole('button', {name: new RegExp(`^${n}번째 장`)}).click();
+  await page.evaluate(() => document.querySelector('[data-add-gai-app]').click());
+  await turn('퀴즈 앱', 1); await put.click(); await maker.waitFor({state: 'detached'});
+  assert.deepEqual(await app(), ['', '앱 1']);
+  await edit(); await turn('글자를 크게', 2); assert.equal(await page.evaluate(() => requests[1].project.title), '앱 1');
+  await close(); await slide(1); await write(page, '그사이 고친 글'); await slide(2);
+  await edit(); await log.filter({hasText: '글자를 크게'}).waitFor();
+  await maker.getByRole('button', {name: '처음 앱에서 다시', exact: true}).waitFor();
+  // 만드는 칸이 열린 동안 다른 창이 저장했다
+  const other = await open(); await write(other, '다른 창 글'); await page.bringToFront();
+  await put.click(); await maker.getByText(/만든 앱과 대화는 그대로 남아 있어요/).waitFor();
+  assert.deepEqual(await app(), ['', '앱 1']);
+  await close(); await until(page, () => !document.querySelector('.cv-activity-config'));
+  await page.waitForFunction(() => /다른 창에서 고친 것을 받았어요/.test(document.body.innerText));
+  await edit(); await log.filter({hasText: '글자를 크게'}).waitFor();
+  await put.click(); await maker.waitFor({state: 'detached'});
+  assert.deepEqual(await app(), ['', '앱 2']);
+  assert.equal(await page.evaluate(async () => (await saved()).slides[0].items[0].text), '다른 창 글');
+  assert.deepEqual(errors, []);
+});
+
+// AI 연결이 없는 공용 온바탕의 "움직임 다듬기"
+test('움직임 다듬기: 미리 보는 동안 다른 장을 눌러 보아도 모든 장에 적용한다', options, async t => {
+  const {open, errors} = await lab(t, 'public&kind=set'), page = await open(), total = await count(page);
+  await page.locator('[data-assist-toggle]').click();
+  await page.locator('.cv-assist-select').selectOption('all'); await page.locator('[data-assist-polish]').click();
+  const card = page.locator('[data-assist-card]');
+  await card.waitFor();
+  const pages = Number((await card.locator('.cv-assist-count').innerText()).match(/(\d+)장/)[1]);
+  assert.ok(pages > 1);
+  for (let n = 2; n <= total; n++) await page.getByRole('button', {name: new RegExp(`^${n}번째 장`)}).click();
+  await card.locator('[data-assist-apply]').click();
+  await page.waitForFunction(() => document.querySelector('[data-assist-card]').dataset.state === 'applied');
+  assert.doesNotMatch(await card.innerText(), /그대로 두었어요/, '보기만 한 장은 고친 장이 아니다');
+  await until(page, async n => (await saved()).slides.filter(s => s.tr || s.items.some(i => i.an)).length >= n, pages);
+  assert.deepEqual(errors, []);
+});

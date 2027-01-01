@@ -31,7 +31,8 @@ export function gaiLessonContext(entries, selectedId, title = '', options) {
   return JSON.stringify(value);
 }
 
-function draftStore(key) {
+// older: 앞 판이 쓰던 이름표. 새 이름표에 적힌 것이 없으면 그것을 새 이름표로 옮겨 온다.
+function draftStore(key, older) {
   let database;
   const open = () => database ||= new Promise((resolve, reject) => {
     const request = indexedDB.open('onbatang-gai-drafts-v1', 1);
@@ -45,14 +46,21 @@ function draftStore(key) {
       transaction.oncomplete = () => resolve(request.result); transaction.onabort = () => reject(transaction.error); transaction.onerror = () => reject(transaction.error);
     });
   };
-  return { read: () => run('readonly'), write: value => run('readwrite', value) };
+  const move = async () => {
+    const db = await open(); return new Promise((resolve, reject) => {
+      const transaction = db.transaction('drafts', 'readwrite'), store = transaction.objectStore('drafts'), old = store.get(older);
+      old.onsuccess = () => { if (old.result) { store.put(old.result, key); store.delete(older); } };
+      transaction.oncomplete = () => resolve(old.result); transaction.onabort = () => reject(transaction.error); transaction.onerror = () => reject(transaction.error);
+    });
+  };
+  return { read: async () => await run('readonly') || (older ? move() : undefined), write: value => run('readwrite', value) };
 }
 
-export function createGaiMaker({ provider, activity, context, entries=[], selectedId, title='', previewSlide, referenceImage, draftKey, onApply, onCancel }) {
+export function createGaiMaker({ provider, activity, context, entries=[], selectedId, title='', previewSlide, referenceImage, draftKey, olderKey, onApply, onCancel }) {
   const root = el('section', { class: 'gai-maker', 'aria-label': 'AI-G로 수업 앱 만들기' });
-  const store = draftStore(draftKey);
+  const store = draftStore(draftKey, olderKey);
   let candidate = activity, turns = [], busy = false, disposed = false, preview, controller, initialized = false, connecting = false;
-  let saveChain = Promise.resolve();
+  let saveChain = Promise.resolve(), aside = null;      // aside: '새로 만들기'로 치워 둔 앱과 대화(새 앱을 만들 때까지 초안에 함께 둔다)
   const status = el('p', { class: 'gai-maker-status', role: 'status', 'aria-live': 'polite' });
   const log = el('div', { class: 'gai-maker-log', role: 'log', 'aria-label': 'AI-G 대화' });
   const prompt = el('textarea', { 'aria-label': 'AI-G에게 요청', maxLength: 1300, minLength: 3, rows: 3, placeholder: '예: 이 픽셀아트 설명 다음에 쓸 8×8 그림 만들기 앱을 만들어줘. 완성한 그림도 남기고 싶어.' });
@@ -88,6 +96,12 @@ export function createGaiMaker({ provider, activity, context, entries=[], select
       .catch(error => { if (!disposed) status.textContent = error.message; }).finally(() => { connecting = false; connect.disabled = false; });
   } }, 'AI-G 연결');
   const send = el('button', { type: 'submit', class: 'btn primary' }, '보내기');
+  const again = el('button', { type: 'button', class: 'btn', onClick: () => {
+    if (busy || !initialized) return;
+    if (aside) { candidate = aside.candidate; turns = [...aside.turns, ...turns].slice(-12); prompt.value ||= aside.prompt; aside = null; status.textContent = '만들던 앱과 대화를 다시 가져왔어요.'; }
+    else { aside = { candidate, turns, prompt: prompt.value }; candidate = activity; turns = []; prompt.value = ''; status.textContent = activity ? '슬라이드에 있는 앱에서 다시 시작해요.' : '새 앱을 만들어요. 앞의 앱에 이어 고치지 않아요.'; }
+    showTurns(); showPreview(); save(); update(); prompt.focus();
+  } });
   const stop = el('button', { type: 'button', class: 'btn', hidden: true, onClick: () => controller?.abort() }, '생성 취소');
   const apply = el('button', { type: 'button', class: 'btn primary', disabled: !candidate, onClick: async () => {
     if (!candidate || busy || disposed) return;
@@ -100,10 +114,10 @@ export function createGaiMaker({ provider, activity, context, entries=[], select
   const save = () => {
     if(details.open)details.querySelector('pre').textContent=share.checked?(entries.length?gaiLessonContext(entries,afterPageId,title,{referenceIds:[...referenceIds],editing:!!activity}):context):'수업 흐름을 전달하지 않아요.';
     if (!initialized) return;
-    const value = { version: 1, prompt: prompt.value, turns, candidate, share: share.checked, screens:screens.checked, referenceIds:[...referenceIds],afterPageId };
+    const value = { version: 1, prompt: prompt.value, turns, candidate, aside, share: share.checked, screens:screens.checked, referenceIds:[...referenceIds],afterPageId };
     saveChain = saveChain.catch(() => {}).then(() => store.write(value)).catch(() => { if (!disposed) status.textContent = '대화 초안을 기기에 저장하지 못했어요. 창을 닫기 전에 만든 앱을 슬라이드에 넣어주세요.'; });
   };
-  function update() { send.disabled = busy || !initialized || connecting; prompt.disabled = busy || !initialized; share.disabled = busy || !initialized; screens.disabled=busy||!initialized||!share.checked;for(const node of references.querySelectorAll('button,input,select'))node.disabled=busy||!initialized||node===placement&&!!activity;connect.disabled = busy || connecting; apply.disabled = busy || !candidate || !initialized; stop.hidden = !busy; }
+  function update() { again.hidden = !aside && !turns.length && candidate === activity; again.disabled = busy || !initialized; again.textContent = aside ? '만들던 것 되살리기' : activity ? '처음 앱에서 다시' : '새로 만들기'; send.disabled = busy || !initialized || connecting; prompt.disabled = busy || !initialized; share.disabled = busy || !initialized; screens.disabled=busy||!initialized||!share.checked;for(const node of references.querySelectorAll('button,input,select'))node.disabled=busy||!initialized||node===placement&&!!activity;connect.disabled = busy || connecting; apply.disabled = busy || !candidate || !initialized; stop.hidden = !busy; }
   function showTurns() {
     log.replaceChildren(...turns.flatMap(turn => [el('p', { class: 'gai-maker-teacher', text: turn.prompt }), el('p', { class: 'gai-maker-answer', text: turn.summary })]));
     log.scrollTop = log.scrollHeight;
@@ -130,10 +144,10 @@ export function createGaiMaker({ provider, activity, context, entries=[], select
         showPreview();
       } else if (response?.kind !== 'answer' || typeof response.answer !== 'string') throw Error('앱 응답을 읽지 못했어요. 현재 앱은 유지했어요.');
       turns = [...turns, { prompt: request, summary: String(response.summary || response.answer || '앱을 만들었어요. 미리보기에서 확인해주세요.').slice(0, 2000) }].slice(-12);
-      prompt.value = ''; showTurns(); save(); status.textContent = response.kind === 'app' ? '앱을 눌러 확인하고, 마음에 들면 슬라이드에 넣어주세요.' : '원하는 모습을 이어서 이야기해주세요.';
+      if (response.kind === 'app') aside = null; prompt.value = ''; showTurns(); save(); status.textContent = response.kind === 'app' ? '앱을 눌러 확인하고, 마음에 들면 슬라이드에 넣어주세요.' : '원하는 모습을 이어서 이야기해주세요.';
     } catch (error) { if (!disposed) status.textContent = error.message || '생성을 마치지 못했어요. 대화와 이전 앱은 남아 있어요.'; }
     finally { busy = false; controller = null; update(); }
-  } }, prompt, el('div', { class: 'gai-maker-actions' }, send, stop));
+  } }, prompt, el('div', { class: 'gai-maker-actions' }, send, stop, again));
   prompt.addEventListener('input', save); share.addEventListener('change', ()=>{save();update();});screens.addEventListener('change',save);
   const details=el('details',{},el('summary',{},'전달할 수업 글 확인'),el('pre'));
   details.addEventListener('toggle',()=>{if(details.open)details.querySelector('pre').textContent=share.checked?(entries.length?gaiLessonContext(entries,afterPageId,title,{referenceIds:[...referenceIds],editing:!!activity}):context):'수업 흐름을 전달하지 않아요.';});
@@ -148,14 +162,20 @@ export function createGaiMaker({ provider, activity, context, entries=[], select
   store.read().then(saved => {
     if (disposed || !saved || saved.version !== 1) return;
     // Existing slide is authoritative; only an unfinished edit draft can replace
-    // it, and only within this exact document/page/revision draft key.
-    if (saved.candidate) candidate = cleanGaiActivity(saved.candidate);
+    // it, and only within this exact document/page (and, when editing, app) draft key.
+    const appOf = raw => { if (!raw) return activity; const kept = cleanGaiActivity(raw); return activity && kept.document === activity.document ? activity : kept; };
+    const turnsOf = rows => Array.isArray(rows) ? rows.filter(t => typeof t?.prompt === 'string' && typeof t?.summary === 'string').slice(-12).map(t => ({ prompt: t.prompt.slice(0, 2000), summary: t.summary.slice(0, 2000) })) : [];
+    candidate = appOf(saved.candidate);
+    if (saved.aside) aside = { candidate: appOf(saved.aside.candidate), turns: turnsOf(saved.aside.turns), prompt: String(saved.aside.prompt || '').slice(0, 2000) };
     prompt.value = typeof saved.prompt === 'string' ? saved.prompt.slice(0, 2000) : '';
-    turns = Array.isArray(saved.turns) ? saved.turns.filter(t => typeof t?.prompt === 'string' && typeof t?.summary === 'string').slice(-12).map(t => ({ prompt: t.prompt.slice(0, 2000), summary: t.summary.slice(0, 2000) })) : [];
+    turns = turnsOf(saved.turns);
     share.checked = saved.share !== false;screens.checked=saved.screens!==false;
     if(Array.isArray(saved.referenceIds))referenceIds=new Set(saved.referenceIds.filter(id=>entries.some(v=>v.page.id===id)).slice(0,3));
     if(!activity&&entries.some(v=>v.page.id===saved.afterPageId))afterPageId=saved.afterPageId;refreshReferences();showSlide(afterPageId);
-    showTurns(); showPreview(); status.textContent = '이 쪽에서 만들던 대화를 이어왔어요.';
+    showTurns(); showPreview();
+    const more = turns.length || candidate !== activity;
+    if (aside) status.textContent = '앞에 만들던 앱은 "만들던 것 되살리기"로 다시 가져올 수 있어요.';
+    else if (more || prompt.value) status.textContent = '이 쪽에서 만들던 대화를 이어왔어요.' + (more ? ' 다른 앱을 만들려면 "' + (activity ? '처음 앱에서 다시' : '새로 만들기') + '"를 눌러 주세요.' : '');
   }).catch(() => { if (!disposed) status.textContent = '저장한 대화를 읽지 못했어요. 슬라이드 원본은 유지돼요.'; }).finally(() => { initialized = true; update(); });
   return root;
 }

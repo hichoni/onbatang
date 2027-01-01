@@ -12,7 +12,7 @@ import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
-import {newId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
+import {newId,legacyId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
 import {newPixelActivity,pixelArtCover,pixelArtResult} from '../src/pixel-art.js';
 import {mountPixelArt,createPixelArtSetup,pixelArtImage} from './pixel-art.js';
 import {photoStudySetup,studyBitmap} from './photo-study.js';
@@ -56,7 +56,7 @@ import {createStoryAuthor,storyAuditView} from './story-author.js';
 import {emptyAiPage,insertAiPages} from './ai-insert.js';
 import {createStoryPhotoManager} from './story-photos.js';
 import {createStoryBoard} from './story-board.js';
-import {editCost} from './ai-edits.js';
+import {editCost,editStamp,pageStamp,samePages} from './ai-edits.js';
 import {
   createEditor, designView, designToBlob, designToCanvas, configure, settings, reshapeItems, layoutList, layoutItems, icon, cleanDesign, hasMotion, playDesign, playTransition,
   COMBOS, TRANSITIONS, designsToVideo, canMakeVideo, canFilmScenes, filmPlan, readCheck, READ, liveBackdrops, leaveLooks, morphs, MAX_FILM_SECONDS, videoSize, STAYS, DEFAULT_STAY, scenePlayer, dropScene, sceneUrl, sceneBlob, youTubePlayers,
@@ -362,6 +362,9 @@ let pressing = false;
 function swapReady(O) {
   if (S.open !== O || O.closed || O.dirty || O.timer || !O.saved || O.leaving || O.keeping || O.recoveryRequired || O.inlineImport || O.co || O.coBusy || O.aiWorking || O.assistBusy
     || O.activityBusy || O.motionAll || O.undoBusy || O.htmlEditing || O.htmlPresenting || moving || pressing || app.inert || hostFlush || O.editor.busy()) return false;
+  // AI 가 일하는 중이거나, 받은 결과를 아직 넣지 않았다: 장이 바뀌면 그 결과를 넣을 수 없게 된다
+  if (O.assist?.busy()) return false;
+  if (O.assist?.holding?.([O.record.id, O.record.revision, O.persistedRecord?.updatedAt, ...(O.materialDeck?.documents || []).map((row) => row.updatedAt)].join())) return false;
   if (document.querySelector('.modal-backdrop, .cv-show, .cv-activity-config, dialog[open]')) return false;      // dialog: 차트 · 수식 · 장면 편집처럼 고른 요소에 적용하는 창
   const at = document.activeElement;
   // 칸을 벗어날 때에야 자료에 적히는 칸(그림 설명 · 선 위의 글 · 크기와 자리 숫자)에 쓰다 만 것이 있으면 바꾸지 않는다: 쓰던 것이 칸과 함께 사라진다. 커서만 남아 있으면 바꾼다.
@@ -1725,7 +1728,9 @@ function assistHost(O) {
   const host = {
     provider: appMaker,
     draftKey:storageName()+'.native-helper-v1.'+O.record.id,
-    prepareAi:async()=>{O.aiDraft=true;touched(O);if(!await save(O))throw Error('발표 저장을 확인해 주세요.');},
+    prepareAi:async()=>{O.aiDraft=true;if(!O.saved)touched(O);const ok=await save(O);if(O.putting)await O.putting;if(!ok||O.localOk===false)throw Error('발표 저장을 확인해 주세요.');},
+    /** 지금 장들의 모습(ai-task.js): 이미 넣고 저장한 결과인지 가릴 때 쓴다. */
+    look:()=>legacyId('v',(assistPages(O)?.map((row)=>row.page)||currentSlides(O)).map(pageStamp).join('\n')),
     aiState:(state,retry)=>{if(O.closed)return;O.aiProgress.update(state,retry);if(state&&(O.aiSeenId!==state.id||(state.state==='ready'&&O.aiSeenState!=='ready')))toggleAssist(O,true);O.aiSeenId=state?.id;O.aiSeenState=state?.state;},
     selectedId:()=>O.editor.selectedId(),
     preserveSpeech: !!O.record.story,
@@ -1750,7 +1755,11 @@ function assistHost(O) {
     close: () => toggleAssist(O, false),
   };
   if(activityAuthoring&&appMaker)host.compose={
-    draftChanged:()=>{O.aiDraft=true;touched(O);},
+    // 부탁 글을 적거나 결과를 받은 것은 그림을 고친 것이 아니다(초안은 따로 저장된다). 아직 저장하지 않은 새 자료만 저장해 둔다.
+    // 고친 것으로 적으면, 그사이 다른 창이나 다른 기기에서 정말 고친 것이 사본으로 밀려난다.
+    draftChanged:()=>{O.aiDraft=true;if(!O.saved)touched(O);},
+    /** 부탁할 때의 장들과 화면 비율이 그대로인가(apply 가 보는 것과 같다). */
+    unchanged:context=>!context||(context.doc===O.record.id&&context.storage===storageName()&&context.ratio===O.record.ratio&&samePages(currentSlides(O),context.base)),
     blocked:()=>host.blocked()||(O.materialDeck?'여러 파트로 된 자료는 새 발표에서 장을 만든 뒤 가져와 주세요.':O.record.story?'원고와 발화가 연결된 발표는 장을 자동 추가할 수 없어요. 요소 추가·수정은 그대로 쓸 수 있어요.':''),
     destination:()=>emptyAiPage(currentSlides(O)[O.at])?`비어 있는 ${O.at+1}장부터 채워요. 적용 뒤에도 글·도형·사진을 직접 고칠 수 있어요.`:`지금 ${O.at+1}장 뒤에 새 장을 넣어요. 기존 장과 원고는 그대로 두어요.`,
     capture:request=>{const base=structuredClone(currentSlides(O));if(base.length+request.count-(emptyAiPage(base[O.at])?1:0)>MAX_SLIDES)throw Error(`한 발표에는 ${MAX_SLIDES}장까지 넣을 수 있어요.`);return {base,at:O.at,doc:O.record.id,storage:storageName(),ratio:O.record.ratio};},
@@ -1797,7 +1806,7 @@ async function applyAssist(O, slides, base) {
   if (parts.length) {
     O.assistBusy = true;
     try { await writeAssistParts(O, parts, 'after'); }
-    catch (error) { toast(assistError(error, '다른 파트를 저장하지 못했어요. 아무것도 바꾸지 않았어요.'), 5000); return null; }
+    catch (error) { toast(message(error, '다른 파트를 저장하지 못했어요. 아무것도 바꾸지 않았어요.'), 5000); return null; }
     finally { O.assistBusy = false; }
     if (O.closed || S.open !== O) return null;
   }
@@ -2726,7 +2735,7 @@ async function stepUndo(O, back) {
         // 도우미가 여러 파트의 장을 함께 바꾼 일: 다른 파트의 저장본부터 되돌리고(못 하면 그대로 두고 알린다), 지금 파트를 되돌린다
         if (e.parts.length) {
           try { await writeAssistParts(O, e.parts, back ? 'before' : 'after'); }
-          catch (error) { from.push(e); toast(assistError(error, '다른 파트를 되돌리지 못했어요.'), 5000); break; }
+          catch (error) { from.push(e); toast(message(error, '다른 파트를 되돌리지 못했어요.'), 5000); break; }
           if (O.closed || S.open !== O || O.undo !== U) return;
         }
         applyDeck(O, back ? e.before : e.after);
@@ -2950,7 +2959,7 @@ function selectActivityRecord(O,record,pageId){
   O.editor.setUploads(libraryOf(ready.uploads,ready.slides));O.editor.setDesign(O.slides[O.at]);
   upsert(ready);renderStrip(O);setStatus(O,'활동과 결과를 이 기기에 저장했어요');
 }
-async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument){
+async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument,again='적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'){
   if(O.recoveryRequired)throw Error('전체 자료에는 저장했어요. 발표를 끝내고 내 자료에서 다시 열어주세요.');
   if(O.materialDeck?.loose)throw Error(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC);
   if(O.materialDeck){
@@ -2962,7 +2971,7 @@ async function commitActivityDocument(O,document,pageOrder,selectedPageId,expect
     if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.shell.inert=true;clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;toast('전체 자료에는 저장했어요. 다른 창의 초안을 보존하기 위해 편집을 마쳐요. 내 자료에서 고정 저장본을 확인해주세요.',8000);}
     for(const warning of deck.warnings||[])toast(warning,6500);
   }else{
-    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(error=>{throw error?.message==='DRAFT_CHANGED'?Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. 적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'):error;});
+    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(error=>{throw error?.message==='DRAFT_CHANGED'?Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. '+again):error;});
     selectActivityRecord(O,ready,selectedPageId);if(accountFor(ready))pusher.queue(ready);
   }
 }
@@ -3141,7 +3150,10 @@ async function configureGaiActivity(O,editing=false){
       }
       throw Error('참고 화면이 너무 커요. 화면 전달을 끄고 글로 요청해주세요.');
     },
-    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,O.record.revision,editing?'edit':'new']),onCancel:cancel,
+    // 차례 번호는 넣지 않는다: 다른 창이나 다른 기기에서 저장하면 번호가 바뀌어, 만들던 앱과 대화를 다시 찾지 못했다. 고치는 앱은 그 앱의 내용으로 가린다(쓰면서 바뀌는 진행 상태는 뺀다).
+    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,editing?legacyId('g',editStamp({...activity,state:{}})):'new']),
+    // 앞 판(0.184.0까지)은 차례 번호를 넣어 적었다. 새 이름표에 없으면 그것을 이어받는다.
+    olderKey:JSON.stringify([storageName(),O.record.id,selected.id,O.record.revision,editing?'edit':'new']),onCancel:cancel,
     onApply:async(value,{afterPageId=selected.id}={})=>{
       if(O.closed||O.activityBusy||S.open!==O)throw Error('현재 작업을 마친 뒤 다시 시도해주세요.');
       O.activityBusy=true;app.inert=true;
@@ -3166,7 +3178,7 @@ async function configureGaiActivity(O,editing=false){
         const document=updated(record);
         if(new TextEncoder().encode(JSON.stringify(document)).length>500000)throw Error('앱이 너무 커서 저장하지 않았어요. 더 작은 앱으로 줄여 달라고 요청해주세요.');
         const ids=entries.map(v=>v.page.id);if(!editing)ids.splice(at+1,0,id);
-        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record);cancel();
+        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record,'만든 앱과 대화는 그대로 남아 있어요. 이 칸을 닫았다가 같은 장에서 다시 열어 넣어 주세요.');cancel();
         if(O.recoveryRequired)await closeDesign(O);
       }finally{O.activityBusy=false;app.inert=false;}
     }});

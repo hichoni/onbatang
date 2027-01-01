@@ -24,7 +24,17 @@ export function aiDraftStore(key){
   const job=(pending.get(key)||Promise.resolve()).catch(()=>{}).then(()=>run(key,'readwrite',copy)).then(()=>removeLegacy(key,old));
   pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
  };
- return {write,async read(){
+ // 그 작업의 기록일 때만 비운다(value 를 주면 그것으로 바꾼다). 읽고 적는 일을 한 번에 해서, 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않는다.
+ const release=(id,value=null)=>{
+  if(!key)return Promise.resolve();
+  const copy=structuredClone(value),job=(pending.get(key)||Promise.resolve()).catch(()=>{}).then(()=>open()).then(db=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('drafts','readwrite'),store=tx.objectStore('drafts'),q=store.get(key);
+   q.onsuccess=()=>{if(q.result?.id===id)store.put(copy,key);};
+   tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||q.error||Error('draft storage failed'));
+  }));
+  pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
+ };
+ return {write,release,async read(){
   if(!key)return null;
   await pending.get(key)?.catch(()=>{});
   const stored=await run(key,'readonly');if(stored!==undefined)return stored;

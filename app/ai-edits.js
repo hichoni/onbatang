@@ -9,7 +9,7 @@
 //   { op: 'move',  items: [...], step?, … }                  여러 조각을 같은 움직임으로, 차례대로 step 초씩 늦춰서(한 줄의 카드 · 사진)
 //   { op: 'slide', slide, tr?, pa?, topic?, notes? }         장의 전환 · 조합 효과 · 주제 · 발표자 노트
 // item · slide 는 요청마다 새로 붙이는 짧은 이름표(p1, p1.3)다. 저장된 이름표가 없는 그림에서도 쓸 수 있다.
-import { cleanItem, itemLabel, textLimit, settings } from '../src/model.js';
+import { cleanDesign, cleanItem, itemLabel, textLimit, settings } from '../src/model.js';
 import { ENTERS, IDLES, EMPHASES, EXITS, TRANSITIONS, COMBOS, SPEEDS, STILL, DELAY_MAX } from '../src/motion.js';
 import { cleanNotes, cleanTopic, newId, LOGO_ALT } from '../src/document.js';
 import { cleanRuns } from '../src/runs.js';
@@ -120,6 +120,14 @@ const MOTION_KEYS = ['an', 'lp', 'em', 'ex', 'sp'];
 // array position in the guard; only serialization order is insignificant.
 // 배경색은 대소문자를 가리지 않는다: 틀은 대문자로 적어 두지만 편집 화면은 장을 한 번 열면 소문자로 적는다.
 export const editStamp = value => JSON.stringify(value,(key,v)=>key==='bg'&&typeof v==='string'?v.toLowerCase():v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+/** 한 장의 내용을 비교하는 도장. 편집기에서 한 번 연 장은 빠진 속성이 채워지고 숫자가 반올림되지만(cleanDesign), 아직 열지 않은 장은 저장된 모양 그대로다.
+ * 둘 다 정리한 모양으로 재야, 보기만 한 장이나 저장했다 다시 연 장을 고친 것으로 여기지 않는다. 정리할 수 없는 장(모르는 활동이 든 장)은 있는 그대로 잰다. */
+export const pageStamp = page => {
+  if (!page || typeof page !== 'object') return '';
+  try { return editStamp(cleanDesign(page)); } catch { return editStamp(page); }
+};
+/** 두 장 목록의 내용이 같은가. */
+export const samePages = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((page, i) => page === b[i] || pageStamp(page) === pageStamp(b[i]));
 
 // 장 밖으로 조금 나간 조각은 장 안에 든 만큼만 적는다: 서버는 장 밖에 걸친 조각의 배치 지시를 색만 바꾸는 것까지 버린다.
 function inPage(at, size) {
@@ -169,7 +177,7 @@ export function editContext(slides, picks, { title = '', aspect = 16 / 9, limits
     let dropped = 0;
     indexes.forEach((index, n) => {
       const slide = list[index], key = `p${n + 1}`, items = Array.isArray(slide.items) ? slide.items : [];
-      stamps.set(index, editStamp(slide));
+      stamps.set(index, pageStamp(slide));
       map.set(key, { slide: index });
       const itemKeys = new Array(items.length).fill('');
       keys.set(index, { key, items: itemKeys });
@@ -212,7 +220,7 @@ export function editContext(slides, picks, { title = '', aspect = 16 / 9, limits
     find: (key) => map.get(key) || null,
     keyOf: (slide, item) => (item === undefined ? keys.get(slide)?.key : keys.get(slide)?.items[item]) || '',
     locked: (key) => frozen.has(key),
-    stale: (now) => chosen.filter((i) => editStamp(now?.[i]) !== stamps.get(i)),
+    stale: (now) => chosen.filter((i) => pageStamp(now?.[i]) !== stamps.get(i)),
   };
 }
 

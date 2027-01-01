@@ -106,7 +106,7 @@ export function createAiHelper(host) {
   const tabs=el('div',{class:'cv-assist-modes',...(provider?{'aria-label':'AI-G 작업 고르기'}:{hidden:true})});
   function setMode(next,applied=false){if(!applied&&(asking||readingPhoto||composer?.busy()))return;mode=next;editPane.hidden=mode!=='edit';composePane.hidden=mode!=='compose';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.assistMode===mode));if(mode==='compose')composer?.focus();else wish.focus();}
   if(provider&&host.compose){
-    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta),taskBusy:()=>!!task?.busy(),clearTask:async()=>{await host.prepareAi?.();await task?.clear();},onApplied:token=>{
+    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta),taskBusy:()=>!!task?.busy(),clearTask:id=>id?task.settle(id):host.prepareAi?.(),dropTask:id=>task.clear(id),onApplied:token=>{
       const box=el('article',{class:'cv-assist-card',dataset:{composeDone:''}},el('p',{text:'장을 넣었어요. 아래 장 목록에서 골라 글·요소·움직임을 계속 고칠 수 있어요.'}));
       const undo=el('button',{class:'btn',type:'button',dataset:{composeUndo:''},onClick:async()=>{if(await host.undo(token)){box.replaceChildren(el('p',{text:'생성한 장을 넣기 전으로 되돌렸어요.'}));}else undo.disabled=true;}},'생성 적용 되돌리기');
       box.append(undo);box._sync=()=>{undo.disabled=!host.canUndo(token);};log.append(box);setMode('edit',true);scrollTo(box);
@@ -129,7 +129,10 @@ export function createAiHelper(host) {
     polishButton.disabled = polishScope.value === 'scope' && !n;
     if (peek.open) shown.textContent = peekText();
   }
-  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),change:state=>{
+  let receiving=0;
+  const waiting=new Set();                // 받아서 아직 적용하지도 버리지도 않은 AI-G 수정안
+  let heldKey='',held=false,cards=0;
+  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,change:state=>{
     const busy=state?.state==='pending';taskNotice.hidden=!state;
     taskNotice.dataset.state=state?.state||'';
     taskLabel.textContent=busy?'AI-G가 발표를 만들고 있어요':state?.state==='ready'?'완성된 결과를 확인해 주세요':'AI 작업을 확인해 주세요';
@@ -139,8 +142,11 @@ export function createAiHelper(host) {
     for(const part of [tabs,composePane,editPane,log])part.inert=busy;
     composer.refresh();host.aiState?.(state,()=>task?.retry());if(state)setMode(state.input?.task==='compose'?'compose':'edit',true);update();
   },result:async state=>{
-    if(state.input.task==='compose'){await composer.acceptTask(state);return;}
-    receiveEdit(state.answer,state.meta,state.id);
+    receiving++;                          // 답을 받아 보여 줄 때까지도 일하는 중이다
+    try{
+      if(state.input.task==='compose'){await composer.acceptTask(state);return;}
+      receiveEdit(state.answer,state.meta,state.id);
+    }finally{receiving--;}
   }});
   const say = (text) => { status.textContent = text; };
   const bubble = (who, text) => { const p = el('p', { class: `cv-assist-bubble ${who}`, text }); log.append(p); return p; };
@@ -165,7 +171,7 @@ export function createAiHelper(host) {
   }
 
   // ---------- 결과 카드(미리 보기 → 적용) ----------
-  function card({ ctx, base, checked, limits, note = [], tail = '',taskId=null }) {
+  function card({ ctx, base, checked, limits, note = [], tail = '',taskId=null,ai=false }) {
     const skip = new Set();
     let state = 'ready', token = null;
     const box = el('article', { class: 'cv-assist-card', dataset: { assistCard: '', state } });
@@ -180,8 +186,10 @@ export function createAiHelper(host) {
     const extra = [...note];
     if (checked.dropped.length) extra.push(`지시 ${checked.dropped.length}개는 온바탕이 쓸 수 없는 것이라 뺐어요.`);
     for (const why of full.dropped) if (!extra.includes(why)) extra.push(why);
+    const offer={id:++cards,usable:slides=>{const stale=ctx.stale(slides);return full.changes.some(change=>!stale.includes(change.index));}};
     const draw = () => {
       stopPlays();
+      if(ai&&state==='ready'&&full.changes.length)waiting.add(offer);else waiting.delete(offer);
       const now = preview();
       summary.textContent = state === 'applied' ? '적용했어요. Ctrl+Z 한 번으로 통째로 되돌릴 수 있어요.' : state === 'undone' ? '되돌렸어요.' : state === 'dropped' ? '버렸어요. 아무것도 바뀌지 않았어요.'
         : now.count ? `바꿀 것 ${now.count}가지 · ${now.changes.length}장` : '고른 것이 없어요.';
@@ -263,7 +271,7 @@ export function createAiHelper(host) {
       if (!token) { notes.hidden = false; notes.textContent = '지금은 적용할 수 없어요. 편집 화면을 확인한 뒤 다시 눌러 주세요.'; return; }
       if (done.stale.length) extra.push(`부탁한 뒤에 고친 ${done.stale.map((i) => `${i + 1}장`).join(' · ')}은 그대로 두었어요.`);
       state = 'applied';
-      if(taskId){await host.prepareAi?.();await task.clear(taskId);}
+      if(taskId)await task.settle(taskId);
       draw();
     };
     box._stops = [];
@@ -318,7 +326,7 @@ export function createAiHelper(host) {
         bubble('ai', checked.say || '지금 그대로가 좋아 보여요. 바꿀 것이 없어요.');
         if (checked.dropped.length) bubble('note', `받은 지시 ${checked.dropped.length}개는 온바탕이 쓸 수 없는 것이라 뺐어요.`);
         say(tail);
-      } else { card({ ctx, base, checked, limits: EDIT_LIMITS, note, tail }); say('미리 보고 "적용"을 눌러요. 누르기 전에는 아무것도 바뀌지 않아요.'); wish.value = ''; }
+      } else { card({ ctx, base, checked, limits: EDIT_LIMITS, note, tail, ai: true }); say('미리 보고 "적용"을 눌러요. 누르기 전에는 아무것도 바뀌지 않아요.'); wish.value = ''; }
     } catch (error) {
       const text = error?.name === 'AbortError' ? '부탁을 그만뒀어요. 이미 시작된 요청은 질문권이 쓰일 수 있어요.' : message(error, 'AI-G가 답하지 못했어요. 잠시 뒤 다시 부탁해 주세요. 움직임 자동 다듬기는 지금도 쓸 수 있어요.');
       bubble('note', text);
@@ -333,7 +341,7 @@ export function createAiHelper(host) {
     const {base,picks,options}=meta,ctx=editContext(base,picks,options);
     const safe=host.preserveSpeech?{...answer,ops:answer.ops.map(op=>{if(op.op!=='slide')return op;const {notes,...rest}=op;return rest;})}:answer;
     const checked=checkEdits(safe,ctx,{slides:base});
-    card({ctx,base,checked,limits:EDIT_LIMITS,tail:answer.receipt||'',taskId});say('결과를 미리 보고 적용해 주세요.');
+    card({ctx,base,checked,limits:EDIT_LIMITS,tail:answer.receipt||'',taskId,ai:true});say('결과를 미리 보고 적용해 주세요.');
   }
   function polish() {
     const blocked = host.blocked();
@@ -366,7 +374,14 @@ export function createAiHelper(host) {
       for (const box of log.children) box._sync?.();
     },
     focus() { if(mode==='compose')composer.focus();else (provider ? wish : polishButton).focus({ preventScroll: true }); },
-    busy: () => !!asking||readingPhoto||!!composer?.busy()||!!task?.busy(),
+    busy: () => !!asking||readingPhoto||receiving>0||!!composer?.busy()||!!task?.busy(),
+    /** 받은 AI 결과를 아직 넣지 않았고, 지금 장들에 그대로 넣을 수 있는가. mark(자료의 판)가 같으면 다시 재지 않는다(사진까지 비교하는 일이라 가볍지 않다). */
+    holding(mark=''){
+      const made=composer?.offer();if(!made&&!waiting.size)return false;
+      const key=[mark,made?.taskId||'',...[...waiting].map(v=>v.id)].join('|');
+      if(key!==heldKey){const slides=host.slides();held=[...waiting].some(v=>v.usable(slides))||!!made&&host.compose.unchanged(made.context);heldKey=key;}
+      return held;
+    },
     destroy() { disposed = true;clearInterval(ticker);task?.destroy();asking?.abort();composer?.destroy(); for (const stop of stops) stop(); stops.clear(); node.remove(); },
   };
 }
