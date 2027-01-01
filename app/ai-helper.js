@@ -14,7 +14,7 @@ import { gaiOwl } from './brand.js';
 import { cleanTopic } from '../src/document.js';
 import { editContext, checkEdits, applyEdits, placeEdits, motionCatalog, titleOf, EDIT_LIMITS, LOCAL_LIMITS } from './ai-edits.js';
 import { polishMotion } from './motion-polish.js';
-import {createAiCompose,TAKEN} from './ai-compose.js';
+import {createAiCompose,TAKEN,DONE} from './ai-compose.js';
 import {emptyAiPage} from './ai-insert.js';
 import {autoSized,settings} from '../src/model.js';
 import {fitRooms} from '../src/text-fit.js';
@@ -107,10 +107,12 @@ export function createAiHelper(host) {
   function setMode(next,applied=false){if(!applied&&(asking||readingPhoto||composer?.busy()))return;mode=next;editPane.hidden=mode!=='edit';composePane.hidden=mode!=='compose';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.assistMode===mode));if(mode==='compose')composer?.focus();else wish.focus();}
   const UNSAVED='하지만 아직 저장하지 못했어요. 위쪽의 "다시 저장하기"를 눌러 주세요.';
   /** 결과를 넣은 다음 자료를 저장하고 작업을 마친다. 저장하지 못했으면 거짓: 장에는 이미 들어갔으므로 다시 부탁하게 하지 않는다(작업 기록은 남는다). */
-  const settle=async id=>{try{await(id?task.settle(id):host.prepareAi?.());return true;}catch(error){console.warn(error);taskNotice.hidden=true;return false;}};
+  const settle=async id=>{try{await(id?task.settle(id):host.prepareAi?.());return true;}catch(error){console.warn(error);taskNotice.hidden=true;if(id)unsaved.push(()=>task.clear(id).catch(e=>console.warn(e)));return false;}};
+  const unsaved=[];                       // 장에는 넣었지만 저장하지 못한 결과: 자료를 저장하고 나면 마친다(saved)
   if(provider&&host.compose){
-    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta).catch(e=>{if(mode==='edit')say(e.message);throw e;}),taskBusy:()=>!!task?.busy(),clearTask:settle,dropTask:id=>task.clear(id),handled:id=>task.handled(id),onApplied:(token,stored)=>{
-      const box=el('article',{class:'cv-assist-card',dataset:{composeDone:''}},el('p',{text:(stored?'장을 넣었어요. ':'장을 넣었어요. '+UNSAVED+' ')+'아래 장 목록에서 골라 글·요소·움직임을 계속 고칠 수 있어요.'}));
+    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta).catch(e=>{if(mode==='edit')say(e.message);throw e;}),taskBusy:()=>!!task?.busy(),clearTask:settle,dropTask:id=>task.clear(id),handled:id=>task.handled(id),look:host.look,onApplied:(token,stored,finish)=>{
+      const box=el('article',{class:'cv-assist-card',dataset:{composeDone:''}}),words=el('p'),tell=late=>{words.textContent=`장을 넣었어요. ${late?UNSAVED+' ':''}아래 장 목록에서 골라 글·요소·움직임을 계속 고칠 수 있어요.`;};
+      box.append(words);tell(!stored);if(!stored)unsaved.push(finish,()=>tell(false));
       const undo=el('button',{class:'btn',type:'button',dataset:{composeUndo:''},onClick:async()=>{if(await host.undo(token)){box.replaceChildren(el('p',{text:'생성한 장을 넣기 전으로 되돌렸어요.'}));}else undo.disabled=true;}},'생성 적용 되돌리기');
       box.append(undo);box._sync=()=>{undo.disabled=!host.canUndo(token);};log.append(box);setMode('edit',true);scrollTo(box);
     }});composePane.append(composer.node);
@@ -136,8 +138,8 @@ export function createAiHelper(host) {
   const waiting=new Set();                // 받아서 아직 적용하지도 버리지도 않은 AI-G 수정안
   const offers=[];                        // 카드마다 하나: 다른 창이 같은 결과를 넣었거나 버리면 거둔다
   let heldKey='',held=false,cards=0;
-  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,gone:(id,unseen)=>{
-    composer.drop(id);for(const offer of offers)if(offer.taskId===id)offer.withdraw();
+  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,gone:(id,unseen,mine)=>{
+    composer.drop(id,mine?DONE:TAKEN);for(const offer of offers)if(offer.taskId===id)offer.withdraw();
     if(unseen){say(TAKEN);composer.tell(TAKEN);host.tell?.(TAKEN);}
   },crowds:other=>{const mine=composer.offer();return !!mine&&other.input?.task==='compose'&&other.id!==mine.taskId;},      // 발표는 한 번에 하나만 보여 준다
   change:state=>{
@@ -285,7 +287,7 @@ export function createAiHelper(host) {
       if (!token) { notes.hidden = false; notes.textContent = '지금은 적용할 수 없어요. 편집 화면을 확인한 뒤 다시 눌러 주세요.'; return; }
       if (done.stale.length) extra.push(`부탁한 뒤에 고친 ${done.stale.map((i) => `${i + 1}장`).join(' · ')}은 그대로 두었어요.`);
       state = 'applied';
-      if(taskId&&!await settle(taskId))extra.push(UNSAVED);
+      if(taskId&&!await settle(taskId)){extra.push(UNSAVED);unsaved.push(()=>{extra.splice(extra.indexOf(UNSAVED),1);draw();});}
       draw();
     };
     box._stops = [];
@@ -388,6 +390,8 @@ export function createAiHelper(host) {
       for (const box of log.children) box._sync?.();
     },
     focus() { if(mode==='compose')composer.focus();else (provider ? wish : polishButton).focus({ preventScroll: true }); },
+    /** 자료를 저장했다: 저장하지 못한 채 넣어 둔 결과가 있으면 이제 마친다(다시 내밀지 않는다). */
+    saved(){for(const done of unsaved.splice(0))try{void done();}catch(error){console.warn(error);}},
     busy: () => !!asking||readingPhoto||receiving>0||!!composer?.busy()||!!task?.busy(),
     /** 받은 AI 결과를 아직 넣지 않았고, 지금 장들에 그대로 넣을 수 있는가. mark(자료의 판)가 같으면 다시 재지 않는다(사진까지 비교하는 일이라 가볍지 않다). */
     holding(mark=''){

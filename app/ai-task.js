@@ -65,10 +65,10 @@ export function createAiTask({key,provider,prepare=async()=>{},look=()=>'',chang
  const ready=store.read().then(async saved=>{if(disposed)return;
   // 결과를 넣고 저장까지 마쳤는데 기록을 지우기 전에 창이 닫혔다: 이미 넣은 결과를 다시 내밀지 않는다.
   // 넣은 뒤의 모습 그대로일 때만 그렇게 본다. 저장하지 못했거나 그 뒤에 달라졌으면 다시 내민다(질문권을 쓴 결과를 말없이 버리지 않는다).
-  if(saved?.state==='ready'&&saved.applied&&saved.applied===looks()){await forget(saved.id);gone(saved.id,false);return;}
+  if(saved?.state==='ready'&&saved.applied&&saved.applied===looks()){await forget(saved.id);gone(saved.id,false,true);return;}
   task=saved;if(task){emit();if(task.state==='pending')void follow();else if(task.state==='ready')await result(task);}}).catch(()=>{if(!disposed)change({state:'failed',message:'AI 작업 기록을 읽지 못했어요. 다시 열어 주세요.'});});
  return {ready,busy:()=>task?.state==='pending',running:()=>!!controller,current:()=>task,
-  async start(input,meta){await ready;if(disposed||task?.state==='pending')throw Error('진행 중인 AI 작업을 먼저 확인해 주세요.');
+  async start(input,meta){await ready;if(disposed||sending||task?.state==='pending')throw Error('진행 중인 AI 작업을 먼저 확인해 주세요.');
    if(Date.now()<calm)throw Error(SHOWN);
    const previous=task;let first=null;sending=true;task={id:crypto.randomUUID(),createdAt:Date.now(),state:'pending',stage:'preparing',message:'발표와 요청을 저장하고 있어요.',input:structuredClone(input),meta:structuredClone(meta)};emit();
    try{

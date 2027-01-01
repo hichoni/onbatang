@@ -66,6 +66,13 @@ export function aiDraftStore(key){
   const value=JSON.parse(text);await write(value);return value;
  }};
 }
+// 발표 초안에는 받은 결과를 셋까지 둔다: 같은 자료를 연 창마다 다른 결과를 쥐고 있을 수 있다. proposal 이 가장 최근 것, more 가 나머지다(앞 판은 proposal 만 읽는다).
+export const draftResults=row=>[row?.proposal,...(Array.isArray(row?.more)?row.more:[])].filter(Boolean);
+export function withResults(row,list){
+ const [proposal=null,...more]=list.slice(0,3),next={...row,proposal};
+ if(more.length)next.more=more;else delete next.more;
+ return next;
+}
 export async function listAiTasks(prefix){
  const db=await open();return new Promise((resolve,reject)=>{
   const tx=db.transaction('drafts'),s=tx.objectStore('drafts'),keys=s.getAllKeys(),values=s.getAll();

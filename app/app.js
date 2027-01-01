@@ -2829,13 +2829,18 @@ async function offerSlideFlow(O){
         if(O.closed||S.open!==O||O.co)throw Error('편집 화면을 다시 확인해 주세요.');
         const changes=new Map();
         next.forEach((page,i)=>{if(JSON.stringify(page)!==JSON.stringify(snapshot[i])){const row=entries[i];if(!changes.has(row.record.id))changes.set(row.record.id,[]);changes.get(row.record.id).push({page,before:snapshot[i]});}});
-        if(changes.has(O.record.id))await keepHeldPages(O,O.persistedRecord);      // 넣지 않은 AI 결과를 쥐고 있어 받지 못한 것은 사본으로 남긴다
-        const plans=[];
-        for(const [id,rows]of changes){
+        const plan=async(id,rows)=>{
           const record=await getDesign(id);if(!record)throw Error('자료가 다른 창에서 바뀌었어요. 닫고 다시 열어주세요.');
           for(const {before}of rows){const current=record.slides.find(p=>p.id===before.id);if(!current||JSON.stringify(cleanDesign(current))!==JSON.stringify(cleanDesign(before)))throw Error('다른 창에서 고친 장이 있어요. 덮어쓰지 않았습니다. 닫고 다시 열어주세요.');}
-          const byId=new Map(rows.map(v=>[v.page.id,v.page]));plans.push({expected:record,record:{...record,slides:record.slides.map(page=>byId.get(page.id)||page),synced:false}});
-        }
+          const byId=new Map(rows.map(v=>[v.page.id,v.page]));return {expected:record,record:{...record,slides:record.slides.map(page=>byId.get(page.id)||page),synced:false}};
+        };
+        // 다른 파트부터 본다: 거기서 막히면 지금 파트에도 아무것도 적지 않는다
+        const own=changes.get(O.record.id),plans=[];
+        for(const [id,rows]of changes)if(id!==O.record.id)plans.push(await plan(id,rows));
+        if(own)plans.push(await plan(O.record.id,own).catch(async error=>{
+          if(!O.behind||!holdsResult(O))throw error;
+          await keepHeldPages(O,O.persistedRecord);return plan(O.record.id,own);      // 넣지 않은 AI 결과를 쥐고 있어 받지 못한 장이다: 그것은 사본으로 남기고 이 창의 것에 적는다
+        }));
         let saved;
         try{saved=await replaceDesignsIfUnchanged(plans);}catch(error){throw Error(error.message==='DRAFT_CHANGED'?'다른 창에서 자료가 바뀌었어요. 어느 파트도 덮어쓰지 않았습니다. 닫고 다시 열어주세요.':'저장하지 못했어요. 기존 파트는 그대로입니다. 저장 공간을 확인해 주세요.');}
         for(const kept of saved){
@@ -4014,6 +4019,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
   }
   O.localOk = ok;                              // 이 기기에 적혔는지(영상 파일을 정리해도 되는지 볼 때 쓴다)
   if (ok) {
+    O.assist?.saved?.();
     upsert(kept);
     if (accountFor(kept)) pusher.queue(kept);
     if (typeof shareAction?.saved === 'function') { try { shareAction.saved(kept); } catch (error) { console.warn(error); } }   // 공유 링크가 있으면 호스트가 고친 것을 링크에도 반영한다

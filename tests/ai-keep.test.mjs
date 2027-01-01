@@ -239,6 +239,18 @@ test('부탁 단추를 두 번 눌러도 한 번만 나가고, 그 답을 보여
   assert.deepEqual([sent.length, a.shown[1], (await store.read()).id, (await store.read()).state], [1, sent[0], sent[0], 'ready']);
 });
 
+test('다른 창의 결과를 보여 주는 사이에 또 부탁해도 나가지 않는다', async t => {
+  const store = aiDraftStore('doc-u.task'), sent = []; let shown;
+  const a = await open(t, 'doc-u', {provider: {connect: async () => {}, generate: async (input, {requestId}) => { sent.push(requestId); return {ops: []}; }}, result: () => new Promise(done => { shown = done; })});
+  await store.write(ready('other'));
+  const first = a.task.start({task: 'polish'}, {}); first.catch(() => {});
+  await until(() => shown, '다른 창의 결과를 보여 준다');
+  await assert.rejects(a.task.start({task: 'polish'}, {}), /진행 중인 AI 작업/);
+  shown(); await assert.rejects(first, /다른 창에서 받은 결과가 아직 남아 있어/);
+  await new Promise(done => setTimeout(done, 30));
+  assert.deepEqual([sent, (await store.read()).id], [[], 'other']);
+});
+
 test('아직 적지 않은 부탁은 이어받기를 눌러도 나가지 않는다', async t => {
   const sent = []; let saved;
   const a = await open(t, 'doc-r', {prepare: () => new Promise(done => { saved = done; }), provider: {connect: async () => {}, generate: async (input, {requestId}) => { sent.push(requestId); return {ops: []}; }}});
