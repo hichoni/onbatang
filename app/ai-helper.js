@@ -14,7 +14,7 @@ import { gaiOwl } from './brand.js';
 import { cleanTopic } from '../src/document.js';
 import { editContext, checkEdits, applyEdits, placeEdits, motionCatalog, titleOf, EDIT_LIMITS, LOCAL_LIMITS } from './ai-edits.js';
 import { polishMotion } from './motion-polish.js';
-import {createAiCompose} from './ai-compose.js';
+import {createAiCompose,TAKEN} from './ai-compose.js';
 import {emptyAiPage} from './ai-insert.js';
 import {autoSized,settings} from '../src/model.js';
 import {fitRooms} from '../src/text-fit.js';
@@ -106,7 +106,7 @@ export function createAiHelper(host) {
   const tabs=el('div',{class:'cv-assist-modes',...(provider?{'aria-label':'AI-G 작업 고르기'}:{hidden:true})});
   function setMode(next,applied=false){if(!applied&&(asking||readingPhoto||composer?.busy()))return;mode=next;editPane.hidden=mode!=='edit';composePane.hidden=mode!=='compose';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.assistMode===mode));if(mode==='compose')composer?.focus();else wish.focus();}
   if(provider&&host.compose){
-    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta),taskBusy:()=>!!task?.busy(),clearTask:id=>id?task.settle(id):host.prepareAi?.(),dropTask:id=>task.clear(id),handled:id=>task.handled(id),onApplied:token=>{
+    composer=createAiCompose({provider,onIdle:()=>update(),draftKey:host.draftKey,inline:true,view:host.view,aspect:host.aspect,blocked:host.compose.blocked,capture:host.compose.capture,onCreate:host.compose.apply,destination:host.compose.destination,onDraft:host.compose.draftChanged,startTask:(input,meta)=>task.start(input,meta).catch(e=>{if(mode==='edit')say(e.message);throw e;}),taskBusy:()=>!!task?.busy(),clearTask:id=>id?task.settle(id):host.prepareAi?.(),dropTask:id=>task.clear(id),handled:id=>task.handled(id),onApplied:token=>{
       const box=el('article',{class:'cv-assist-card',dataset:{composeDone:''}},el('p',{text:'장을 넣었어요. 아래 장 목록에서 골라 글·요소·움직임을 계속 고칠 수 있어요.'}));
       const undo=el('button',{class:'btn',type:'button',dataset:{composeUndo:''},onClick:async()=>{if(await host.undo(token)){box.replaceChildren(el('p',{text:'생성한 장을 넣기 전으로 되돌렸어요.'}));}else undo.disabled=true;}},'생성 적용 되돌리기');
       box.append(undo);box._sync=()=>{undo.disabled=!host.canUndo(token);};log.append(box);setMode('edit',true);scrollTo(box);
@@ -133,7 +133,11 @@ export function createAiHelper(host) {
   const waiting=new Set();                // 받아서 아직 적용하지도 버리지도 않은 AI-G 수정안
   const offers=[];                        // 카드마다 하나: 다른 창이 같은 결과를 넣었거나 버리면 거둔다
   let heldKey='',held=false,cards=0;
-  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,gone:id=>{composer.drop(id);for(const offer of offers)if(offer.taskId===id)offer.withdraw();},change:state=>{
+  if(composer)task=createAiTask({key:host.draftKey,provider,prepare:()=>host.prepareAi?.(),look:host.look,gone:(id,unseen)=>{
+    composer.drop(id);for(const offer of offers)if(offer.taskId===id)offer.withdraw();
+    if(unseen){say(TAKEN);composer.tell(TAKEN);}
+  },crowds:other=>{const mine=composer.offer();return !!mine&&other.input?.task==='compose'&&other.id!==mine.taskId;},      // 발표는 한 번에 하나만 보여 준다
+  change:state=>{
     const busy=state?.state==='pending';taskNotice.hidden=!state;
     taskNotice.dataset.state=state?.state||'';
     taskLabel.textContent=busy?'AI-G가 발표를 만들고 있어요':state?.state==='ready'?'완성된 결과를 확인해 주세요':'AI 작업을 확인해 주세요';
@@ -194,7 +198,7 @@ export function createAiHelper(host) {
       stopPlays();
       if(ai&&state==='ready'&&full.changes.length)waiting.add(offer);else waiting.delete(offer);
       const now = preview();
-      summary.textContent = state === 'applied' ? '적용했어요. Ctrl+Z 한 번으로 통째로 되돌릴 수 있어요.' : state === 'undone' ? '되돌렸어요.' : state === 'dropped' ? taken ? '다른 창에서 이 결과를 이미 넣었거나 버렸어요.' : '버렸어요. 아무것도 바뀌지 않았어요.'
+      summary.textContent = state === 'applied' ? '적용했어요. Ctrl+Z 한 번으로 통째로 되돌릴 수 있어요.' : state === 'undone' ? '되돌렸어요.' : state === 'dropped' ? taken ? TAKEN : '버렸어요. 아무것도 바뀌지 않았어요.'
         : now.count ? `바꿀 것 ${now.count}가지 · ${now.changes.length}장` : '고른 것이 없어요.';
       box.dataset.state = state;
       if (state !== 'ready') { list.querySelectorAll('input').forEach((input) => { input.disabled = true; }); }
@@ -304,7 +308,7 @@ export function createAiHelper(host) {
     if(task){
       const wants=choices.filter(([id])=>want.has(id)&&(scope!=='selection'||id!=='notes')).map(([id])=>id),prompt=wish.value.trim();
       const options={title:host.title(),aspect:host.aspect(),fonts:nativeComposeCatalog(settings().fonts).fonts,photos,...(scope==='selection'?{selectedIds:[host.selectedId?.()||'']}:{})};
-      try{await task.start({kind:'slides',task:'polish',want:wants,prompt,...ctx.request,catalog:motionCatalog()},{base,picks:ctx.picks,options});}catch(e){say(e.message);}return;
+      try{await task.start({kind:'slides',task:'polish',want:wants,prompt,...ctx.request,catalog:motionCatalog()},{base,picks:ctx.picks,options});}catch(e){say(e.message);if(mode==='compose')composer.tell(e.message);}return;      // 다른 창의 작업을 이어받으면 보이는 칸이 바뀐다: 까닭은 보이는 칸에 적는다
     }
     // 연결 창은 누른 그 순간에 열어야 막히지 않는다: 기다리기 전에 connect 를 부른다.
     let connection; try { connection = provider.connect(); } catch (error) { connection = Promise.reject(error); }

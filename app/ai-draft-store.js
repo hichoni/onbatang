@@ -34,12 +34,14 @@ export function aiDraftStore(key){
   }));
   pending.set(key,job);void job.finally(()=>{if(pending.get(key)===job)pending.delete(key);}).catch(()=>{});return job;
  };
- /** 그 작업의 기록일 때만 value 로 바꾼다(그 작업의 기록이었으면 참). 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않고, 먼저 받은 결과를 '기다리는 중'으로 되돌리지도 않는다. */
+ /** 그 작업의 기록일 때만 value 로 바꾼다(그 작업의 기록이었으면 참). 다른 창이 그사이 새로 접수한 작업의 기록은 건드리지 않고, 먼저 받은 답을 답이 없는 것(기다리는 중, 실패)으로 바꾸지도 않는다. */
  const release=(id,value=null)=>{
   if(!key)return Promise.resolve(true);
   const copy=structuredClone(value);
-  return turn((rows,say)=>{say(false);const q=rows.get(key);q.onsuccess=()=>{if(q.result?.id!==id)return;say(true);if(!(q.result.state==='ready'&&copy?.state==='pending'))rows.put(copy,key);};});
+  return turn((rows,say)=>{say(false);const q=rows.get(key);q.onsuccess=()=>{if(q.result?.id!==id)return;say(true);if(!(q.result.answer&&copy&&!copy.answer))rows.put(copy,key);};});
  };
+ /** 지금 적혀 있는 것을 바탕으로 고쳐 적는다. change 가 아무것도 돌려주지 않으면 그대로 둔다. */
+ const amend=change=>key?turn(rows=>{const q=rows.get(key);q.onsuccess=()=>{const next=change(q.result);if(next!==undefined)rows.put(next,key);};}):Promise.resolve();
  /** 새로 접수한 작업을 적는다. 덮으면 안 되는 기록(held)이 있으면 적지 않고 그것을 돌려준다. */
  const claim=(value,held)=>{
   if(!key)return Promise.resolve(null);
@@ -56,7 +58,7 @@ export function aiDraftStore(key){
   });
  };
  const finished=async id=>{if(!key)return false;await pending.get(key)?.catch(()=>{});const done=await run(key+'.done','readonly');return Array.isArray(done)&&done.includes(id);};
- return {write,release,claim,finish,finished,async read(){
+ return {write,amend,release,claim,finish,finished,async read(){
   if(!key)return null;
   await pending.get(key)?.catch(()=>{});
   const stored=await run(key,'readonly');if(stored!==undefined)return stored;

@@ -17,7 +17,7 @@ import {createCollectionSlides,COLLECTIONS} from '/app/design-collections.js';
 const id='${ID}',query=new URLSearchParams(location.search),kind=query.get('kind');
 window.saved=()=>getDesign(id);window.all=async()=>(await listDesigns()).map(r=>[r.name,r.slides.flatMap(s=>s.items.map(i=>i.text||'')).join('|')]);window.requests=[];
 const provider={connect:async()=>({label:'시험'}),generate:async input=>{
-  requests.push(structuredClone(input));
+  requests.push(structuredClone(input));await window.wait;
   if(!input.kind&&input.prompt.startsWith('질문'))return {kind:'answer',answer:'만들었어요 '+requests.length+' (답만)'};
   if(!input.kind)return {kind:'app',summary:'만들었어요 '+requests.length,activity:{title:'앱 '+requests.length,document:'<!doctype html><title>앱</title><p>앱 '+requests.length+'</p><script type="application/json">'+JSON.stringify(GAI_APP_BRIDGE_MARKER)+GAI_APP_CHECKPOINT_MARKER+'<'+'/script>',project:{title:'앱 '+requests.length,template:'freeform',mode:'free',specification:{}}}};
   if(input.task==='polish')return {kind:'slides',say:'장을 넘기는 모습을 바꿨어요.',ops:input.slides.map(s=>({op:'slide',slide:s.key,tr:'zoomblur',notes:'원고 '+requests.length}))};
@@ -54,9 +54,10 @@ async function lab(t, query = '') {
     try { return await route.fulfill({body: await readFile(new URL('../..' + path, import.meta.url)), contentType: path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' : path.endsWith('.json') ? 'application/json' : 'image/svg+xml'}); }
     catch { return route.fulfill({status: 404}); }
   });
-  /** deaf: 다른 창이 그 결과를 넣었거나 버렸다는 알림을 듣지 못하는 창. */
-  const open = async ({deaf = false} = {}) => {
+  /** deaf: 다른 창이 그 결과를 넣었거나 버렸다는 알림을 듣지 못하는 창. slow: answer() 를 부를 때까지 AI 의 답이 오지 않는 창. */
+  const open = async ({deaf = false, slow = false} = {}) => {
     const page = await context.newPage();
+    if (slow) await page.addInitScript(() => { window.wait = new Promise(done => { window.answer = done; }); });
     if (deaf) await page.addInitScript(() => { const Real = BroadcastChannel; window.BroadcastChannel = class extends Real { constructor(name) { super(name === 'onbatang-ai-tasks' ? 'nowhere' : name); } }; });
     page.setDefaultTimeout(15000);
     page.on('pageerror', e => errors.push(e.message));
@@ -93,6 +94,11 @@ async function makeApp(page) {
   await maker.locator('.gai-maker-log').filter({hasText: '만들었어요'}).waitFor();
   await maker.getByRole('button', {name: '이 앱을 슬라이드에 넣기', exact: true}).click();
 }
+/** 적어 둔 부탁 글과 결과(발표 초안). 창마다 따로 있지 않고 같은 자료를 연 창이 함께 쓴다. */
+const draftRecord = page => page.evaluate(() => new Promise(done => {
+  const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
+  q.onsuccess = () => { const rows = q.result.transaction('drafts').objectStore('drafts').getAll(); rows.onsuccess = () => { q.result.close(); done(rows.result.find(r => typeof r?.prompt === 'string') ?? null); }; };
+}));
 const taskRecord = page => page.evaluate(() => new Promise(done => {
   const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
   q.onsuccess = () => { const s = q.result.transaction('drafts').objectStore('drafts'), keys = s.getAllKeys(), rows = s.getAll(); rows.onsuccess = () => { q.result.close(); done(rows.result[keys.result.findIndex(k => k.endsWith('.task'))] ?? null); }; };
@@ -173,6 +179,62 @@ test('알림을 듣지 못한 창도 넣기 직전에 알아채고 같은 결과
   assert.equal(await card.getAttribute('data-state'), 'dropped');
   assert.deepEqual(await b.evaluate(async () => (await saved()).slides), before);
   assert.equal((await b.evaluate(() => all())).length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test('이 창에 넣지 않은 발표가 있으면 다른 창에서 따로 부탁한 발표로 바꾸지 않는다. 버린 다음에 보여 준다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open(), articles = page => page.locator('.onba-compose-previews article').count();
+  await compose(a, 3);
+  // 다른 창에서는 그 결과를 먼저 보고 나서 두 장짜리를 새로 부탁했다
+  await b.bringToFront(); await helper(b, 'compose');
+  await b.getByRole('textbox', {name: '만들 발표'}).fill('별자리를 소개해 줘'); await b.getByRole('spinbutton', {name: '발표 장 수'}).fill('2');
+  await b.locator('[data-compose-ask]').click(); await b.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 3);
+  await b.locator('[data-compose-ask]').click(); await b.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 2);
+  // 장을 고쳐 달라고만 했는데 발표가 바뀌면 안 된다
+  const why = '다른 창에서 부탁한 발표가 따로 있어요. 이 창의 결과를 먼저 넣거나 버린 다음 다시 눌러 주세요.';
+  await a.bringToFront(); await helper(a, 'edit'); await a.locator('[data-assist-ask]').click();
+  await a.waitForTimeout(1000); assert.equal(await articles(a), 3, '이 창의 발표가 남아 있다');
+  await a.locator('[data-assist-pane="edit"]').getByText(why).waitFor();
+  await helper(a, 'compose'); await a.locator('[data-compose-ask]').click(); await a.locator('.onba-compose').getByText(why).waitFor();
+  assert.deepEqual([await articles(a), await a.evaluate(() => requests.length)], [3, 1]);
+  const drop = a.locator('[data-compose-drop]'); await drop.click(); await drop.click(); await a.waitForFunction(() => !document.querySelector('.onba-compose-previews article'));
+  await a.locator('[data-compose-ask]').click(); await a.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 2);
+  assert.equal(await a.evaluate(() => requests.length), 1, '다른 창의 결과를 보여 줄 뿐 새로 부탁하지 않는다');
+  assert.deepEqual(errors, []);
+});
+
+test('장을 고쳐 달라고 했는데 다른 창의 발표가 먼저 나오면, 보이는 칸에 까닭을 적는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), b = await open();
+  await compose(a, 3);
+  await b.bringToFront(); await helper(b, 'edit'); await b.locator('[data-assist-ask]').click();
+  await b.locator('.onba-compose').getByText('다른 창에서 받은 결과가 아직 남아 있어 먼저 보여 드려요.').waitFor();
+  assert.equal(await b.locator('.onba-compose-previews article').count(), 3);
+  assert.deepEqual(errors, []);
+});
+
+test('다른 창에서 결과를 버려도, 그 창에 새로 적은 부탁 글을 옛 글로 덮지 않는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open();
+  await compose(a, 3);
+  const b = await open(); await b.waitForFunction(() => document.querySelectorAll('.onba-compose-previews article').length === 3);
+  await helper(b, 'compose'); await b.getByRole('textbox', {name: '만들 발표'}).fill('새로 적은 글');
+  const drop = b.locator('[data-compose-drop]'); await drop.click(); await drop.click();
+  await a.bringToFront(); await a.locator('.onba-compose').getByText('다른 창에서 이 결과를 이미 넣었거나 버렸어요.').waitFor();
+  const draft = await draftRecord(a);
+  assert.deepEqual([draft.prompt, draft.proposal], ['새로 적은 글', null]);
+  assert.deepEqual(errors, []);
+});
+
+test('함께 기다리던 결과를 다른 창이 먼저 받아 넣으면, 기다리던 창에 까닭을 알린다', options, async t => {
+  const {open, errors} = await lab(t), a = await open({slow: true}), used = '다른 창에서 이 결과를 이미 넣었거나 버렸어요.';
+  await helper(a, 'compose'); await a.getByRole('textbox', {name: '만들 발표'}).fill('밤하늘의 달을 소개해 줘'); await a.getByRole('spinbutton', {name: '발표 장 수'}).fill('3');
+  await a.locator('[data-compose-ask]').click(); await until(a, () => requests.length === 1);
+  const b = await open({slow: true}); await until(b, () => requests.length === 1);
+  await a.bringToFront(); await a.evaluate(() => answer()); await a.locator('[data-compose-apply]:enabled').click();
+  await until(a, async () => (await saved()).slides.length === 4);
+  await b.bringToFront(); await helper(b, 'compose'); await b.locator('.onba-compose').getByText(used).waitFor();
+  await b.evaluate(() => answer()); await b.waitForTimeout(600);
+  assert.equal(await b.locator('.onba-compose-previews article').count(), 0);
+  assert.equal(await count(b), 4);
   assert.deepEqual(errors, []);
 });
 

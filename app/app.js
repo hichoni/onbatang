@@ -2972,7 +2972,7 @@ async function keepHeldPages(O,expected){
   if(!O.behind||expected?.id!==O.record.id||!holdsResult(O))return expected;
   if(O.materialDeck){
     const now=(await materialNavigation.load({designId:O.record.id}))?.materialRef,open=O.materialDeck.materialRef;
-    if(now?.id!==open?.id||now?.revision!==open?.revision)throw Error('다른 창에서 이 자료에 활동을 넣었거나 쪽 차례를 바꿨어요. 내 자료에서 이 자료를 다시 연 다음 넣어 주세요.');
+    if(now?.id!==open?.id||now?.revision!==open?.revision)throw Error('다른 창에서 이 전체 자료를 새로 저장했어요. 내 자료에서 이 자료를 다시 연 다음 넣어 주세요.');
   }
   O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
   if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');

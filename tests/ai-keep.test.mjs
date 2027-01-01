@@ -184,6 +184,74 @@ test('이어받은 창이 늦게 연결에 실패해도, 먼저 받은 결과의
   assert.deepEqual([(await store.read()).state, b.task.current().state], ['ready', 'pending']);
 });
 
+test('이어받은 창이 늦게 거절당해도, 먼저 받은 결과의 기록을 실패로 바꾸지 않는다. 받은 답을 보여 줄 수 없을 때는 실패로 적는다', async t => {
+  const store = aiDraftStore('doc-m.task'), waiting = {...ready('joint'), state: 'pending', answer: undefined}, refused = () => Object.assign(Error('없는 작업'), {code: 'job_missing'});
+  let fail;
+  await store.write(waiting);
+  const b = await open(t, 'doc-m', {provider: {connect: async () => {}, generate: () => new Promise((yes, no) => { fail = no; })}});
+  await until(() => fail, '그 작업을 기다린다');
+  await store.write(ready('joint'));
+  fail(refused());
+  await until(() => !b.task.running(), '거절당한다');
+  await new Promise(done => setTimeout(done, 30));
+  assert.deepEqual([(await store.read()).state, b.task.current().state], ['ready', 'failed']);
+  await store.write({...waiting, id: 'odd'});
+  const c = await open(t, 'doc-m', {provider: {connect: async () => {}, generate: async () => ({ops: []})}, result: () => { throw Error('모양이 다르다'); }});
+  await until(() => c.task.current()?.state === 'failed', '보여 주지 못한다');
+  await until(async () => (await store.read()).state === 'failed', '실패로 적는다');
+});
+
+test('이 창에 남아 있는 결과가 밀려날 때는 다른 창의 작업을 이어받지 않는다', async t => {
+  const store = aiDraftStore('doc-n.task'), sent = [];
+  let full = true;
+  await store.write(ready('mine'));
+  const a = await open(t, 'doc-n', {provider: {connect: async () => {}, generate: async (input, {requestId}) => { sent.push(requestId); return {ops: []}; }}, crowds: other => full && other.input.task === 'compose'});
+  const why = /이 창의 결과를 먼저 넣거나 버린 다음/, state = async () => [a.shown, sent, a.task.current()?.id, (await store.read()).id];
+  for (const other of [ready('other'), {...ready('other'), state: 'pending', answer: undefined}]) {
+    await store.write(other);
+    await assert.rejects(a.task.start({task: 'polish'}, {}), why);
+    assert.deepEqual(await state(), [['mine'], [], 'mine', 'other']);
+  }
+  // 저장하는 사이에 다른 창이 먼저 접수했어도 같다
+  await store.write(ready('mine'));
+  const late = await open(t, 'doc-n', {crowds: () => true, prepare: () => store.write(ready('other'))});
+  await assert.rejects(late.task.start({task: 'polish'}, {}), why);
+  assert.deepEqual([late.task.current().id, (await store.read()).id], ['mine', 'other']);
+  full = false;
+  await assert.rejects(a.task.start({task: 'polish'}, {}), /다른 창에서 받은 결과가 아직 남아 있어/);
+  assert.deepEqual(a.shown, ['mine', 'other']);
+});
+
+test('기다리기만 한 결과를 다른 창이 먼저 넣었는지, 보여 준 결과를 거두는지 가려 알린다', async t => {
+  const store = aiDraftStore('doc-o.task'), told = [], gone = (id, unseen) => { told.push([id, unseen]); };
+  await store.write({...ready('joint'), state: 'pending', answer: undefined});
+  const a = await open(t, 'doc-o', {create: createOtherTask}), waits = await open(t, 'doc-o', {gone});
+  let answer;
+  const late = await open(t, 'doc-o', {gone: (id, unseen) => { told.push(['late', unseen]); }, provider: {connect: async () => {}, generate: () => new Promise(done => { answer = done; })}});
+  await until(() => answer, '답을 기다린다');
+  await a.task.clear('joint');
+  await until(() => told.length === 2, '두 창이 듣는다');
+  assert.deepEqual(told.sort(), [['joint', true], ['late', true]].sort());
+  assert.equal(waits.task.current(), null);
+  answer({ops: []}); await new Promise(done => setTimeout(done, 30));
+  assert.deepEqual([late.shown, told.length], [[], 2]);
+  told.length = 0; await store.write(ready('seen'));
+  const shows = await open(t, 'doc-o', {gone}); assert.deepEqual(shows.shown, ['seen']);
+  await a.task.clear('seen'); await until(() => told.length, '듣는다');
+  assert.deepEqual(told.find(v => v[0] === 'seen' && v[1] !== undefined && !v[1]), ['seen', false]);
+});
+
+test('초안을 고쳐 적을 때는 그사이 다른 창이 적은 것을 바탕으로 한다', async () => {
+  const mine = aiDraftStore('draft-p'), other = otherStore('draft-p');
+  for (const late of [0, 1, 3, 8]) {
+    await mine.write({prompt: '옛 글', proposal: {taskId: 'one'}});
+    await Promise.all([mine.amend(row => row?.proposal?.taskId === 'one' ? {...row, proposal: null} : undefined), new Promise(done => setTimeout(done, late)).then(() => other.write({prompt: '새 글', proposal: null}))]);
+    assert.deepEqual(await mine.read(), {prompt: '새 글', proposal: null}, String(late));
+  }
+  await mine.amend(() => undefined);
+  assert.deepEqual(await mine.read(), {prompt: '새 글', proposal: null});
+});
+
 test('기록 지우기와 다른 창의 새 접수가 겹쳐도 새 기록이 남는다', async () => {
   const here = aiDraftStore('doc-i.task'), there = otherStore('doc-i.task');
   for (let i = 0; i < 5; i++) {
