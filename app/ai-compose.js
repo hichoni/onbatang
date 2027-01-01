@@ -39,7 +39,7 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  }},inline?'이 발표에 장 넣기':'이 발표를 온바탕에서 편집하기');
  // 넣지 않을 결과를 버린다. 넣지 않은 결과가 있는 동안에는 다른 창과 다른 기기에서 고친 것을 받지 않는다(ai-helper.js holding).
  /** 다른 창이 이 결과를 이미 넣었거나 버렸다: 여기서도 거둔다(또 넣으면 같은 장이 두 번 들어간다). */
- const taken=async()=>{const made=proposal;proposal=null;offered=false;draw();await forget(made);if(!disposed)status.textContent=dropped.get(made.taskId)||TAKEN;};
+ const taken=async()=>{const made=proposal;proposal=null;offered=false;draw();older.delete(slot(made));await forget(made);if(!disposed)status.textContent=dropped.get(made.taskId)||TAKEN;};
  let sure=0;
  const calm=()=>{clearTimeout(sure);sure=0;discard.textContent='결과 버리기';};
  const discard=el('button',{class:'btn btn-ghost',type:'button',dataset:{composeDrop:''},hidden:true,onClick:async()=>{
@@ -67,19 +67,24 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  const words=p=>JSON.stringify([p.request,p.result]),slot=made=>'result:'+tag(made);
  /** 같은 결과인가. 앞 판(0.184.0)은 이름표 없이 적는다: 내용이 같으면 같은 것으로 본다(따로 두면 넣거나 버린 뒤에 또 나온다). */
  const same=(p,made)=>tag(p)===tag(made)||(!tag(p)&&words(p)===words(made));
- /** 초안에 결과 하나를 넣는다. replaces: 그것을 보고 나서 새로 부탁한 결과(새 결과가 처음 들어갈 때 뺀다). */
- const add=(row,made,replaces=[])=>{const list=draftResults(row),fresh=!list.some(p=>same(p,made));return withResults(row,[made,...list.filter(p=>!same(p,made)&&!(fresh&&replaces.includes(tag(p))))]);};
+ /** 아직 초안에 적지 못한 결과마다, 그것으로 바꾼 앞의 결과들. 바로 앞의 것부터 둔다(그것도 적지 못했으면 그보다 앞의 것이 뒤따른다). 적고 나면 지운다: 그 뒤에 보이는 앞의 결과는 다른 창이 되살린 것이다. */
+ const older=new Map(),replaced=made=>older.get(slot(made))||[];
+ /** made 로 바꾼 앞의 결과 가운데 초안에 남아 있는 것. */
+ const before=(list,made)=>list.some(p=>same(p,made))?undefined:replaced(made).find(old=>list.some(p=>tag(p)===old));
+ /** 초안에 결과 하나를 넣는다. 처음 들어갈 때 그것으로 바꾼 앞의 결과를 뺀다. */
+ const add=(row,made)=>{const list=draftResults(row),old=before(list,made);return withResults(row,[made,...list.filter(p=>!same(p,made)&&tag(p)!==old)]);};
  const write=change=>store.amend(change).catch(error=>console.warn(error));
- /** 초안에서 그 결과만 뺀다. 다른 창이 받아 둔 결과와 부탁 글은 그대로 둔다. */
+ /** 초안에서 그 결과만 뺀다(적지 못했던 결과이면 그것으로 바꾼 앞의 결과를 뺀다). 다른 창이 받아 둔 결과와 부탁 글은 그대로 둔다. */
  const forget=async made=>{
   owed.delete(slot(made));                // 빼는 사이에 다시 적히지 않게. 적는 중이던 것이 늦게 실패하면 도로 들어오므로 뺀 다음에도 지운다
-  await write(row=>{const list=draftResults(row),left=list.filter(p=>!same(p,made));return left.length===list.length?undefined:withResults(row,left);});
+  const cut=row=>{const list=draftResults(row),old=before(list,made),left=list.filter(p=>!same(p,made)&&tag(p)!==old);return left.length===list.length?undefined:withResults(row,left);};
+  try{await store.amend(cut);}catch(error){console.warn(error);owed.set('cut:'+tag(made),cut);}      // 고쳐 적지도 못했으면 자리가 난 뒤에 뺀다
   owed.delete(slot(made));warn();await put();      // 큰 결과가 빠져 자리가 났으면 적지 못했던 글을 적는다
  };
  const now={prompt:()=>prompt.value,count:()=>count.value,reference:()=>reference.value,photos:()=>structuredClone(photos)};
  /** late: 적지 못해 나중에 다시 적는 것이다. 그사이 다른 창이 같은 칸에 더 나중에 적었으면 덮지 않는다(at: 칸마다 적은 때). */
  const save=field=>{const value=now[field](),when=Date.now();return put(field,(row,late)=>late&&row.at?.[field]>when?undefined:{...row,[field]:value,at:{...row.at,[field]:when}});};
- const keep=replaces=>{const made=pack(proposal);for(const old of replaces||[])owed.delete('result:'+old);return put(slot(made),row=>add(row,made,replaces));};
+ const keep=()=>{const made=pack(proposal);for(const old of replaced(made))owed.delete('result:'+old);return put(slot(made),row=>add(row,made));};
  const owed=new Map();                   // 적지 못한 것: 다음에 적을 때 함께 적고, 모두 적을 때까지 알린다
  const warn=()=>{if(!disposed){draftError.hidden=!owed.size;draftError.textContent='이 기기에 초안을 저장하지 못했어요. 창을 닫기 전에 온바탕 발표로 저장해 주세요.';}};
  async function put(field,change){
@@ -87,7 +92,7 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
   const jobs=[...owed].filter(([name])=>name!==field).map(([name,job])=>[name,job,true]);if(field)jobs.unshift([field,change,false]);if(!jobs.length)return;
   if(prompt.value.trim()||reference.value.trim()||photos.length||proposal)onDraft();
   // 하나씩 따로 적는다: 큰 결과가 들어가지 않아도 글은 적힌다
-  await Promise.all(jobs.map(async([name,job,late])=>{try{await store.amend(row=>job(row||{},late));owed.delete(name);}catch(error){console.warn(error);owed.set(name,job);}}));
+  await Promise.all(jobs.map(async([name,job,late])=>{try{await store.amend(row=>job(row||{},late));owed.delete(name);older.delete(name);}catch(error){console.warn(error);owed.set(name,job);}}));
   warn();
  }
  function drawPhotos(){photoList.replaceChildren(...photos.map(p=>el('div',{class:'onba-compose-photo'},el('img',{src:p.url,alt:p.alt}),el('label',{},'사진 설명',el('input',{value:p.alt,maxLength:160,onInput:e=>{p.alt=e.target.value;save('photos');}})),el('button',{class:'btn',type:'button',onClick:()=>{photos=photos.filter(v=>v!==p);drawPhotos();lock();save('photos');}},'빼기'))));}
@@ -95,7 +100,7 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  async function generate(){
   if(!provider||initializing||asking||reading||saving||disposed||taskBusy())return;let request,context;
   try{const why=blocked();if(why)throw Error(why);request=cleanComposeRequest({kind:'slides',task:'compose',prompt:prompt.value,count:Number(count.value),reference:reference.value,aspect:aspect(),fonts:nativeComposeCatalog(settings().fonts).fonts,photos:photos.map(p=>({id:p.id,alt:p.alt,aspect:p.ratio}))});context=capture(request);}catch(e){status.textContent=e.message;return;}
-  if(startTask){const replaces=proposal?[tag(proposal)]:[];saving=true;lock();try{await put();await startTask(request,{request,context,photos:structuredClone(photos),replaces});}catch(e){status.textContent=e.message;}finally{saving=false;if(!disposed){lock();onIdle();}}return;}
+  if(startTask){saving=true;lock();try{await put();const replaces=proposal?[tag(proposal),...replaced(proposal)]:[];await startTask(request,{request,context,photos:structuredClone(photos),replaces});}catch(e){status.textContent=e.message;}finally{saving=false;if(!disposed){lock();onIdle();}}return;}
   const control=asking=new AbortController();lock();put();status.textContent='AI 연결을 확인하고 있어요.';
   try{
    await provider.connect();control.signal.throwIfAborted();
@@ -117,16 +122,16 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
   if(disposed)return;
   if(left){const checked=validateComposition(left.result,left.request);offered=!!left.taskId;proposal={...left,title:checked.title,slides:compositionSlides(checked,left.request,left.photos||photos)};}
   status.textContent='저장해 둔 초안을 이어서 열었어요. AI를 다시 호출하지 않았어요.';}}catch{if(!disposed){status.textContent='이전 초안을 읽지 못했어요. 저장된 발표는 그대로 있습니다.';proposal=null;offered=false;}}finally{initializing=false;if(!disposed){drawPhotos();draw();}}})();
- drawPhotos();draw();return {node,focus:()=>prompt.focus(),busy:()=>!!asking||reading||saving,offer:()=>offered?proposal:null,drop(id,why=TAKEN){dropped.set(id,why);if(proposal?.taskId===id&&!saving&&!disposed)void taken();},tell(text){status.textContent=text;},refresh(){placement.textContent=destination();lock();},
+ drawPhotos();draw();return {node,focus:()=>prompt.focus(),busy:()=>!!asking||reading||saving,offer:()=>offered?proposal:null,drop(id,why=TAKEN){dropped.set(id,why);older.delete('result:'+id);if(proposal?.taskId===id&&!saving&&!disposed)void taken();},tell(text){status.textContent=text;},refresh(){placement.textContent=destination();lock();},
  /** 자료를 저장했다: 자리가 났을 수 있으니 적지 못했던 것을 다시 적는다. */
  flush(){void put();},async acceptTask(task){
   await restored;if(disposed||dropped.has(task.id))return;
   const {request,context,photos:images,replaces}=task.meta,checked=validateComposition(task.answer,request);
   proposal={title:checked.title,request,result:checked,photos:images,context,taskId:task.id,slides:compositionSlides(checked,request,images)};offered=true;
-  draw();await keep(replaces);if(disposed||!proposal)return;status.textContent=`${proposal.slides.length}장 모두 받았어요. 전체 구성을 확인한 뒤 적용해 주세요.`;
+  older.set(slot(proposal),replaces||[]);draw();await keep();if(disposed||!proposal)return;status.textContent=`${proposal.slides.length}장 모두 받았어요. 전체 구성을 확인한 뒤 적용해 주세요.`;
  },destroy(){
+  for(const job of owed.values())void write(row=>job(row||{},true));      // 먼저 적는다: 앞의 결과를 빼는 일이 여기에 들어 있다
   // 보여 주던 결과가 초안에 없으면(다른 창이 새로 부탁하며 뺐다) 되살려 적는다: 이 창에서는 넣지도 버리지도 않았다. 새로 받은 것을 가리지 않게 맨 뒤에 둔다.
   if(!initializing&&offered&&proposal&&!dropped.has(proposal.taskId)){const made=pack(proposal);void write(row=>{const list=draftResults(row);return list.some(p=>tag(p)===tag(made))?undefined:withResults(row,[...list.filter(p=>!same(p,made)),made]);});}
-  for(const job of owed.values())void write(row=>job(row||{},true));
   disposed=true;clearTimeout(sure);asking?.abort();}};
 }
