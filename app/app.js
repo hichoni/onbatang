@@ -1754,6 +1754,7 @@ function assistHost(O) {
     apply: (slides, base) => applyAssist(O, slides, base),
     canUndo: (entry) => !!entry && !O.closed && O.undo?.past[O.undo.past.length - 1] === entry,
     undo: async (entry) => { if (O.closed || O.undo?.past[O.undo.past.length - 1] !== entry) return false; await stepUndo(O, true); return O.undo?.future[O.undo.future.length - 1] === entry; },
+    undone: (entry) => !!entry?.undone,
     cost: (count) => `질문권 ${editCost(count)}회`,
     close: () => toggleAssist(O, false),
   };
@@ -1762,7 +1763,7 @@ function assistHost(O) {
     // 고친 것으로 적으면, 그사이 다른 창이나 다른 기기에서 정말 고친 것이 사본으로 밀려난다.
     draftChanged:()=>{O.aiDraft=true;if(!O.saved)touched(O);},
     /** 부탁할 때의 장들과 화면 비율이 그대로인가(apply 가 보는 것과 같다). */
-    unchanged:context=>!context||(context.doc===O.record.id&&context.storage===storageName()&&context.ratio===O.record.ratio&&samePages(currentSlides(O),context.base)),
+    unchanged:(context,slides=currentSlides(O))=>!context||(context.doc===O.record.id&&context.storage===storageName()&&context.ratio===O.record.ratio&&samePages(slides,context.base)),
     blocked:()=>host.blocked()||(O.materialDeck?'여러 파트로 된 자료는 새 발표에서 장을 만든 뒤 가져와 주세요.':O.record.story?'원고와 발화가 연결된 발표는 장을 자동 추가할 수 없어요. 요소 추가·수정은 그대로 쓸 수 있어요.':''),
     destination:()=>emptyAiPage(currentSlides(O)[O.at])?`비어 있는 ${O.at+1}장부터 채워요. 적용 뒤에도 글·도형·사진을 직접 고칠 수 있어요.`:`지금 ${O.at+1}장 뒤에 새 장을 넣어요. 기존 장과 원고는 그대로 두어요.`,
     capture:request=>{const base=structuredClone(currentSlides(O));if(base.length+request.count-(emptyAiPage(base[O.at])?1:0)>MAX_SLIDES)throw Error(`한 발표에는 ${MAX_SLIDES}장까지 넣을 수 있어요.`);return {base,at:O.at,doc:O.record.id,storage:storageName(),ratio:O.record.ratio};},
@@ -2745,6 +2746,7 @@ async function stepUndo(O, back) {
       }
       else if (e.t === 'order') { if (!await reorderStrip(O, back ? e.to : e.from, back ? e.from : e.to, { replay: true })) continue; }
       else continue;
+      e.undone = back;                          // 되돌린 채인지: 저장하지 못한 AI 결과를 마칠지 볼 때 쓴다(ai-helper.js saved)
       if (O.undo === U) to.push(e);
       break;
     }
@@ -2837,16 +2839,28 @@ async function offerSlideFlow(O){
         // 다른 파트부터 본다: 거기서 막히면 지금 파트에도 아무것도 적지 않는다
         const own=changes.get(O.record.id),plans=[];
         for(const [id,rows]of changes)if(id!==O.record.id)plans.push(await plan(id,rows));
-        if(own)plans.push(await plan(O.record.id,own).catch(async error=>{
-          if(!O.behind||!holdsResult(O))throw error;
-          await keepHeldPages(O,O.persistedRecord);return plan(O.record.id,own);      // 넣지 않은 AI 결과를 쥐고 있어 받지 못한 장이다: 그것은 사본으로 남기고 이 창의 것에 적는다
-        }));
+        if(own){
+          let job=null,stuck=null;try{job=await plan(O.record.id,own);}catch(error){stuck=error;}
+          // 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이다. 그것을 받으면 부딪치거나 그 결과를 넣을 수 없게 되면, 사본으로 남기고 이 창의 것에 적는다.
+          if(O.behind&&holdsResult(O)&&(!job||!storedFits(O,job.expected))){await keepHeldPages(O,O.persistedRecord);job=await plan(O.record.id,own);}
+          else if(stuck)throw stuck;
+          plans.push(job);
+        }
         let saved;
         try{saved=await replaceDesignsIfUnchanged(plans);}catch(error){throw Error(error.message==='DRAFT_CHANGED'?'다른 창에서 자료가 바뀌었어요. 어느 파트도 덮어쓰지 않았습니다. 닫고 다시 열어주세요.':'저장하지 못했어요. 기존 파트는 그대로입니다. 저장 공간을 확인해 주세요.');}
         for(const kept of saved){
           upsert(kept);
           if(O.materialDeck)O.materialDeck.documents=O.materialDeck.documents.map(row=>row.id===kept.id?kept:row);
-          if(kept.id===O.record.id){O.persistedRecord=structuredClone(kept);O.record={...kept};delete O.record.slides;O.slides=kept.slides;O.editor.setDesign(O.slides[O.at]);O.editor.forget();O.dirty=false;O.saved=true;}
+          if(kept.id===O.record.id){
+            // 보던 장을 이름표로 다시 찾는다: 다른 창이 앞 장을 지웠으면 차례 번호가 달라진다(없는 장을 열면 거기에 쓴 글이 저장되지 않는다)
+            const page=slideKey(O),found=kept.slides.findIndex(p=>p.id===page),at=found>=0?found:Math.min(O.at,kept.slides.length-1),was=new Map(own.map(row=>[row.before.id,row.before])),before=deckState(O);
+            // 이 창에서 바꾼 것뿐이면 되돌릴 수 있게 적는다(받아 둔 발표는 되돌려야 넣을 수 있다). 다른 파트나 다른 창의 것이 섞였으면 전처럼 기록을 비운다.
+            const only=changes.size===1&&samePages(before.slides,kept.slides.map(p=>was.get(p.id)||p));
+            O.persistedRecord=structuredClone(kept);O.record={...kept};delete O.record.slides;
+            if(only){keepStack(O);noteUndo(O,{t:'deck',doc:kept.id,before,after:{slides:kept.slides.slice(),at}});O.slides=kept.slides;O.at=at;showSlide(O);}
+            else{O.slides=kept.slides;O.at=at;O.editor.setDesign(O.slides[at]);O.editor.forget();}
+            O.dirty=false;O.saved=true;
+          }
           if(accountFor(kept))pusher.queue(kept);
           if(typeof shareAction?.saved==='function'){try{shareAction.saved(kept);}catch(error){console.warn(error);}}
         }
@@ -2970,6 +2984,13 @@ function selectActivityRecord(O,record,pageId){
   O.nameInput.value=ready.name;setupApp(ready);markRatio(O,O.shapes);
   O.editor.setUploads(libraryOf(ready.uploads,ready.slides));O.editor.setDesign(O.slides[O.at]);
   upsert(ready);renderStrip(O);setStatus(O,'활동과 결과를 이 기기에 저장했어요');
+}
+/** 지금 파트를 저장소의 것(stored)으로 바꿔도 받아 둔 AI 결과를 그대로 넣을 수 있는가. */
+function storedFits(O,stored){
+  const rows=assistPages(O);if(!rows)return O.assist.fits(stored.slides);
+  // 여러 파트이면 이 파트에서 장을 더하거나 뺐을 때 뒤 파트의 차례까지 밀린다: 넣을 수 없는 것으로 본다
+  const ids=list=>list.map(page=>page.id).join();
+  return ids(stored.slides)===ids(currentSlides(O))&&O.assist.fits(rows.map(row=>row.record.id===O.record.id?stored.slides[row.index]:row.page));
 }
 /**
  * 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다).

@@ -31,7 +31,7 @@ const materialNavigation={load:deck,saveActivity:async({document,expectedDocumen
 await startMinican({storage:'teacher-ai-keep',...(kind==='ppt'?{materialNavigation}:{}),...(query.has('public')?{}:{activityAuthoring:true,appMaker:provider})});
 if(!await saved()){
   const text={id:'p1aaaaaaaaaa',bg:'paper',items:[{id:'e1aaaaaaaaaa',t:'text',x:50,y:50,w:60,size:6,text:'처음 글'}]},base={...newRecord(),id,name:'밤하늘',updatedAt:Date.now()-60000};
-  await putDesign(kind==='set'?{...base,ratio:'16:9',slides:createCollectionSlides(COLLECTIONS[0].id)}:{...base,slides:kind==='two'?[text,{id:'p2aaaaaaaaaa',bg:'paper',items:[{...text.items[0],id:'e2aaaaaaaaaa',text:'둘째 글'}]}]:[text],...(kind==='ppt'?{source:{kind:'pptx',sourceDocumentId:'skeep000001'}}:{})});
+  await putDesign(kind==='set'?{...base,ratio:'16:9',slides:createCollectionSlides(COLLECTIONS[0].id)}:{...base,slides:[text,...['둘째 글','셋째 글'].slice(0,{two:1,three:2}[kind]||0).map((words,i)=>({id:'p'+(i+2)+'aaaaaaaaaa',bg:'paper',items:[{...text.items[0],id:'e'+(i+2)+'aaaaaaaaaa',text:words}]}))],...(kind==='ppt'?{source:{kind:'pptx',sourceDocumentId:'skeep000001'}}:{})});
   // parts: 두 파트로 된 전체 자료(첫 파트 두 장, 둘째 파트 한 장)
   if(query.has('parts')){const one=await saved(),more=(n,text)=>({id:'p'+n+'aaaaaaaaaa',bg:'paper',items:[{...one.slides[0].items[0],id:'e'+n+'aaaaaaaaaa',text}]});await putDesign({...one,slides:[...one.slides,more(2,'둘째 글')]});await putDesign({...one,id:'daikeep00002',name:'밤하늘 2',slides:[more(3,'셋째 글')]});}
 }
@@ -109,6 +109,29 @@ const leave = async page => { await page.bringToFront(); await page.locator('.cv
 const back = async page => { await page.locator(`.cv-item[data-id="${ID}"] button, .cv-item[data-id="${ID}"] a`).first().click(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); await helper(page, 'compose'); };
 /** 저장할 자리가 없게 한다(AI 초안과 작업 기록은 적힌다). window.full 을 켜고 끈다. */
 const limit = page => page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...args) { if (window.full && this.name !== 'drafts') throw new DOMException('자리가 없다', 'QuotaExceededError'); return put.apply(this, args); }; });
+/** '모핑 · 카메라'에서 첫 장과 둘째 장 사이의 이동 시간을 바꾼다. during: 창을 열어 둔 사이에 할 일. */
+const morph = async (page, during) => {
+  await page.bringToFront(); await openTool(page, 'motion'); await page.locator('[data-slide-flow]').click();
+  const panel = page.locator('.flow-panel'); await panel.waitFor(); await panel.getByRole('button', {name: '카메라 구도', exact: true}).click(); await panel.getByLabel('모핑 이동 시간').selectOption('2400');
+  await during?.(); await page.bringToFront();
+  await panel.getByRole('button', {name: '자료에 적용·저장', exact: true}).click(); await panel.waitFor({state: 'detached'});
+};
+/** n 번째 장(0부터)을 열어 첫 글을 바꾼다. */
+const rewrite = async (page, n, was, words) => {
+  await page.bringToFront(); await page.locator('.cv-slide-list .cv-slide:not(.add)').nth(n).click(); await page.waitForFunction(was => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes(was), was);
+  await first(page).dblclick(); await page.keyboard.press('Control+a'); await page.keyboard.type(words); await page.keyboard.press('Escape'); await until(page, async ([n, words]) => (await saved()).slides[n].items[0].text === words, [n, words]);
+};
+const removeAt = async (page, at) => { const n = await count(page); await page.bringToFront(); await page.locator('.cv-slide-list .cv-slide:not(.add)').nth(at).click(); await page.keyboard.press('Delete'); await until(page, async n => (await saved()).slides.length === n, n - 1); };
+const texts = async page => (await page.evaluate(() => all())).map(r => r[1]).sort();
+/** 초안의 발표를 예전 판이 적은 것처럼 만든다: 작업 이름표가 없다. */
+const unlabel = page => page.evaluate(() => new Promise((done, fail) => {
+  const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
+  q.onsuccess = () => {
+    const tx = q.result.transaction('drafts', 'readwrite'), cursor = tx.objectStore('drafts').openCursor(); let changed = 0;
+    cursor.onsuccess = () => { const row = cursor.result; if (!row) return; if (row.value?.proposal) { delete row.value.proposal.taskId; row.update(row.value); changed++; } row.continue(); };
+    tx.oncomplete = () => { q.result.close(); changed === 1 ? done() : fail(Error('고친 초안 ' + changed)); };
+  };
+}));
 async function until2(check) { for (const end = Date.now() + 15000; !await check(); await new Promise(done => setTimeout(done, 100))) assert.ok(Date.now() < end, String(check)); }
 const kept = async page => { const row = await draftRecord(page); return [row?.proposal, ...(row?.more || [])].filter(Boolean).map(p => p.result.ops.length); };
 /** 적어 둔 부탁 글과 결과(발표 초안). 창마다 따로 있지 않고 같은 자료를 연 창이 함께 쓴다. */
@@ -355,12 +378,17 @@ test('받은 발표를 초안에 적지 못했으면 글을 더 적어도 계속
   await compose(page, 3); await warning.waitFor();
   await box.press('End'); await page.keyboard.type('요'); await page.waitForTimeout(400);
   assert.equal(await warning.isVisible(), true);
+  let row = await draftRecord(page); assert.deepEqual([row.prompt, row.proposal ?? null], ['밤하늘의 달을 소개해 줘요', null], '큰 결과가 들어가지 않아도 글은 적힌다');
   await page.evaluate(() => { window.full = false; }); await page.keyboard.type('!'); await warning.waitFor({state: 'hidden'});
-  const row = await draftRecord(page); assert.deepEqual([row.prompt, row.proposal.result.ops.length], ['밤하늘의 달을 소개해 줘요!', 3]);
+  row = await draftRecord(page); assert.deepEqual([row.prompt, row.proposal.result.ops.length], ['밤하늘의 달을 소개해 줘요!', 3]);
+  // 자료를 저장했으면 자리가 난 것이다 / 큰 결과를 버렸으면 자리가 난 것이다
+  const full = value => page.evaluate(value => { window.full = value; }, value), more = async words => { await full(true); await box.press('End'); await page.keyboard.type(words); await warning.waitFor(); };
+  await more(' 하나'); await full(false); await write(page, '고친 글'); await warning.waitFor({state: 'hidden'}); assert.equal((await draftRecord(page)).prompt, '밤하늘의 달을 소개해 줘요! 하나');
+  await more(' 둘'); await dropShown(page); await warning.waitFor({state: 'hidden'}); row = await draftRecord(page); assert.deepEqual([row.prompt, row.proposal], ['밤하늘의 달을 소개해 줘요! 하나 둘', null]);
   assert.deepEqual(errors, []);
 });
 
-for (const both of [true, false]) test(both ? '두 파트의 모핑을 함께 고쳤는데 다른 파트에서 막히면, 지금 파트에도 적지 않고 사본도 만들지 않는다' : '다른 창이 고치지 않은 장의 모핑만 바꾸면, 결과를 둔 채라도 다른 창의 글을 그대로 두고 함께 저장한다', options, async t => {
+for (const both of [true, false]) test(both ? '두 파트의 모핑을 함께 고쳤는데 다른 파트에서 막히면, 지금 파트에도 적지 않고 사본도 만들지 않는다' : '여러 파트의 자료도 같다: 수정안을 받은 장을 다른 창이 고쳤으면, 모핑을 저장한 뒤에도 그 수정안을 넣을 수 있다', options, async t => {
   const {open, errors} = await lab(t, 'kind=ppt&parts=1'), a = await open(), b = await open(), rows = page => page.evaluate(async () => (await all()).map(r => r.join(': ')).sort());
   for (const page of [a, b]) await page.waitForFunction(() => document.querySelectorAll('.cv-slide-list .cv-slide:not(.add)').length === 3);
   await a.bringToFront(); await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
@@ -377,8 +405,112 @@ for (const both of [true, false]) test(both ? '두 파트의 모핑을 함께 �
   if (both) { await panel.locator('.sf-route button').nth(2).click(); await panel.getByLabel('모핑 이동 시간').selectOption('3200'); }
   await panel.getByRole('button', {name: '자료에 적용·저장', exact: true}).click();
   if (both) await panel.getByText('덮어쓰지 않았습니다.').waitFor(); else await panel.waitFor({state: 'detached'});
-  assert.deepEqual(await rows(a), before);
   assert.equal(await a.evaluate(async () => (await saved()).slides[1].travel?.ms ?? null), both ? null : 2400);
+  if (both) assert.deepEqual(await rows(a), before);
+  else {
+    assert.deepEqual(await texts(a), ['다른 창 글|둘째 글', '셋째 글', '처음 글|둘째 글']);
+    await a.locator('[data-assist-apply]').click(); await until(a, async () => (await saved()).slides[0].tr === 'zoomblur');
+  }
+  assert.deepEqual(errors, []);
+});
+
+for (const [name, act, left, length = 3] of [
+  ['다른 창이 고치지 않은 장의 모핑만 바꾸면, 결과를 둔 채라도 사본 없이 함께 저장하고 그 결과도 넣을 수 있다', b => rewrite(b, 2, '셋째 글', '다른 창 글'), ['처음 글|둘째 글|다른 창 글']],
+  ['수정안을 받은 장을 다른 창이 고친 뒤 다른 장의 모핑을 저장해도, 그 수정안을 넣을 수 있다', b => rewrite(b, 0, '처음 글', '다른 창 글'), ['다른 창 글|둘째 글|셋째 글', '처음 글|둘째 글|셋째 글']],
+  ['수정안을 둔 채 다른 창이 장을 지운 뒤 모핑을 저장해도, 이 창의 장과 수정안을 잃지 않는다', b => removeAt(b, 0), ['둘째 글|셋째 글', '처음 글|둘째 글|셋째 글']],
+  ['수정안과 상관없는 장을 다른 창이 지웠으면, 사본 없이 함께 저장하고 그 수정안도 넣을 수 있다', b => removeAt(b, 2), ['처음 글|둘째 글'], 2],
+]) test(name, options, async t => {
+  const {open, errors} = await lab(t, 'kind=three'), a = await open(), b = await open();
+  await a.bringToFront(); await helper(a, 'edit'); await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
+  await act(b);
+  await a.bringToFront(); await a.waitForTimeout(1500); await morph(a);
+  assert.deepEqual(await texts(a), left);
+  await a.locator('[data-assist-apply]').click(); await until(a, async () => (await saved()).slides[0].tr === 'zoomblur');
+  assert.deepEqual(await a.evaluate(async () => { const {slides} = await saved(); return [slides.length, slides[1].travel.ms]; }), [length, 2400]);
+  // 여러 번 되돌려도 다른 창에서 고친 글까지 되돌리지는 않는다
+  await a.locator('.cv-slide[data-slide]').nth(1).click(); for (let i = 0; i < 3; i++) await a.keyboard.press('Control+z');
+  await until(a, async () => !(await saved()).slides[0].tr); await a.waitForTimeout(1500); assert.deepEqual(await texts(a), left);
+  assert.deepEqual(errors, []);
+});
+
+test('다른 파트의 장에 수정안을 받아 둔 채 다른 창이 이 파트의 장을 지웠어도, 모핑을 저장한 뒤 그 수정안을 넣을 수 있다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=ppt&parts=1'), a = await open(), b = await open();
+  for (const page of [a, b]) await page.waitForFunction(() => document.querySelectorAll('.cv-slide-list .cv-slide:not(.add)').length === 3);
+  await a.bringToFront(); await helper(a, 'edit'); await a.getByRole('radio', {name: '장 고르기'}).check(); await a.locator('[data-assist-pick="0"]').click(); await a.locator('[data-assist-pick="2"]').click();      // 누를 때마다 목록이 새로 그려진다
+  await a.locator('[data-assist-ask]').click(); await a.locator('[data-assist-card][data-state="ready"]').waitFor();
+  await removeAt(b, 0); await a.bringToFront(); await a.waitForTimeout(1500); await morph(a);
+  await a.locator('[data-assist-apply]').click(); await until(a, async () => (await part()).slides[0].tr === 'zoomblur');
+  assert.deepEqual(await texts(a), ['둘째 글', '셋째 글', '처음 글|둘째 글']);
+  assert.deepEqual(errors, []);
+});
+
+test('모핑 창을 열어 둔 사이 다른 창이 앞 장을 지웠어도, 저장한 뒤 보던 장이 열려 있고 거기에 쓴 글이 저장된다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=two'), a = await open(), b = await open();
+  await a.bringToFront(); await a.locator('.cv-slide[data-slide]').nth(1).click(); await a.waitForFunction(() => document.querySelector('.cv-canvas .fe-stage .fi')?.innerText.includes('둘째 글'));
+  await morph(a, () => removeAt(b, 0));
+  assert.match(await first(a).innerText(), /둘째 글/);
+  await write(a, '이어서 쓴 글');
+  assert.deepEqual(await texts(a), ['이어서 쓴 글']);
+  assert.deepEqual(errors, []);
+});
+
+test('발표를 받아 둔 채 모핑을 저장했으면, 안내대로 되돌린 다음 그 발표를 넣을 수 있다', options, async t => {
+  const {open, errors} = await lab(t, 'kind=two'), page = await open();
+  await compose(page, 3); await morph(page); assert.equal(await page.evaluate(async () => (await saved()).slides[1].travel.ms), 2400);
+  await page.locator('[data-compose-apply]').click(); await page.getByText('그 뒤에 고치거나 넣은 것을 되돌리면 넣을 수 있어요.').waitFor();
+  await page.locator('.cv-slide[data-slide]').first().click(); await page.keyboard.press('Control+z'); await until(page, async () => !(await saved()).slides[1].travel);
+  await page.locator('[data-compose-apply]').click(); await until(page, async () => (await saved()).slides.length === 5);
+  assert.deepEqual(errors, []);
+});
+
+test('넣은 결과를 저장하지 못해 되돌린 다음 저장하면, 그 결과를 지우지 않고 다시 열 때 보여 준다. 되돌린 것을 다시 하면 마친다', options, async t => {
+  const {open, errors} = await lab(t), page = await open(), full = value => page.evaluate(value => { window.full = value; }, value), card = page.locator('[data-assist-card]').last(), done = page.locator('[data-compose-done]');
+  const again = '받은 결과는 남겨 두었어요. 이 자료를 다시 열면 나와요.', reopen = async () => { await page.reload(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); await limit(page); };
+  await limit(page);
+  // 발표: 카드의 단추로 되돌린다
+  await compose(page, 3); await full(true); await page.locator('[data-compose-apply]').click(); await done.getByText('아직 저장하지 못했어요.').waitFor();
+  await full(false); await page.locator('[data-compose-undo]').click(); await done.getByText(again).waitFor(); await page.getByText('이 기기에 저장했어요').first().waitFor(); await page.waitForTimeout(500);
+  assert.deepEqual([await count(page), await kept(page), (await taskRecord(page))?.state], [1, [3], 'ready']);
+  await reopen(); await helper(page, 'compose'); await shows(page, 3);
+  // 되돌렸다가 다시 하면 그때 마친다
+  await full(true); await page.locator('[data-compose-apply]').click(); await done.getByText('아직 저장하지 못했어요.').waitFor();
+  await full(false); await page.locator('[data-compose-undo]').click(); await done.getByText(again).waitFor();
+  await page.locator('.cv-slide[data-slide]').first().click(); await page.keyboard.press('Control+y'); await until(page, async () => (await saved()).slides.length === 4);
+  await done.getByText('장을 넣었어요.').waitFor(); await until2(async () => (await kept(page)).length === 0 && await taskRecord(page) === null); assert.equal(await done.getByText('아직 저장하지 못했어요.').count(), 0);
+  // 수정안: Ctrl+Z 로 되돌린다
+  await helper(page, 'edit'); await page.locator('[data-assist-ask]').click(); await page.locator('[data-assist-card][data-state="ready"]').waitFor();
+  await full(true); await card.locator('[data-assist-apply]').click(); await card.getByText('아직 저장하지 못했어요.').waitFor();
+  await full(false); await page.locator('.cv-slide[data-slide]').first().click(); await page.keyboard.press('Control+z'); await card.getByText(again).waitFor(); await page.waitForTimeout(1500);
+  assert.equal(await card.getAttribute('data-state'), 'undone'); assert.equal((await taskRecord(page))?.state, 'ready');
+  await reopen(); await page.locator('[data-assist-card][data-state="ready"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('예전 판에서 받아 둔 발표를 새 판으로 열어도 초안에 둘이 되지 않는다: 버리면 다시 나오지 않는다', options, async t => {
+  const {open, errors} = await lab(t), page = await open();
+  await compose(page, 3); await unlabel(page);
+  await page.reload(); await page.getByText('3장 모두 받았어요.').waitFor();      // 받아 둔 결과가 있으면 도우미가 저절로 열린다
+  await page.waitForTimeout(300);
+  assert.deepEqual(await kept(page), [3]);
+  await dropShown(page); assert.deepEqual(await kept(page), []);
+  await page.reload(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); await helper(page, 'compose'); await page.waitForTimeout(800);
+  assert.equal(await articles(page), 0);
+  assert.deepEqual(errors, []);
+});
+
+for (const [act, name] of [['count', '장 수만 바꿔도'], ['leave', '나가도']]) test(`적지 못했던 글이 있는 창에서 ${name}, 그 뒤 다른 창에서 새로 적은 글을 덮지 않는다`, options, async t => {
+  const {open, errors} = await lab(t), a = await open(), box = page => page.getByRole('textbox', {name: '만들 발표'}), prompt = async () => (await draftRecord(a)).prompt;
+  await helper(a, 'compose'); await box(a).fill('처음 적은 글'); await until2(async () => await prompt() === '처음 적은 글');
+  const b = await open(); await helper(b, 'compose');
+  await a.bringToFront(); await a.evaluate(() => { window.full = true; const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...args) { const q = put.apply(this, args); if (window.full && this.name === 'drafts') this.transaction.abort(); return q; }; });
+  await box(a).fill('자리가 없을 때 적은 글'); await a.locator('.onba-compose [role="alert"]').waitFor(); await a.evaluate(() => { window.full = false; });
+  await b.bringToFront(); await box(b).fill('그 뒤에 새로 적은 글'); await until2(async () => await prompt() === '그 뒤에 새로 적은 글');
+  if (act === 'leave') await leave(a);
+  else {
+    await a.bringToFront(); await a.getByRole('spinbutton', {name: '발표 장 수'}).fill('7'); await until2(async () => (await draftRecord(a)).count === '7');
+    await a.locator('.onba-compose [role="alert"]').waitFor({state: 'hidden'});
+  }
+  assert.equal(await prompt(), '그 뒤에 새로 적은 글');
   assert.deepEqual(errors, []);
 });
 
@@ -399,15 +531,7 @@ for (const [act, name] of [['apply', '넣어도'], ['drop', '버려도']]) test(
   await compose(page, 3);
   await helper(page, 'edit'); await page.locator('[data-assist-ask]').click(); await card.waitFor();
   const task = (await taskRecord(page)).id;
-  // 예전 판이 적은 초안에는 작업 이름표가 없다
-  await page.evaluate(() => new Promise((done, fail) => {
-    const q = indexedDB.open('onbatang-native-ai-drafts-v1', 1);
-    q.onsuccess = () => {
-      const tx = q.result.transaction('drafts', 'readwrite'), cursor = tx.objectStore('drafts').openCursor(); let changed = 0;
-      cursor.onsuccess = () => { const row = cursor.result; if (!row) return; if (row.value?.proposal) { delete row.value.proposal.taskId; row.update(row.value); changed++; } row.continue(); };
-      tx.oncomplete = () => { q.result.close(); changed === 1 ? done() : fail(Error('고친 초안 ' + changed)); };
-    };
-  }));
+  await unlabel(page);
   await page.reload(); await card.waitFor(); await helper(page, 'compose'); await articles.first().waitFor();
   assert.equal(await articles.count(), 3);
   const button = page.locator(`[data-compose-${act}]`); await button.click(); if (act === 'drop') await button.click();
