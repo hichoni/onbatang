@@ -16,6 +16,13 @@ export function flowFields(slide){
   const camera=cleanCamera(slide?.camera),travel=cleanTravel(slide?.travel);
   return {...(camera?{camera}:{}),...(travel?{travel}:{})};
 }
+/** '모핑 · 카메라'가 바꾸는 것만 떼어 낸다 / 그것만 장에 도로 넣는다. 되돌릴 때 그 뒤에 적은 발표자 노트 같은 다른 것을 건드리지 않는다. */
+export const flowState=page=>({tr:page.tr,travel:page.travel,camera:page.camera,keys:new Map((page.items||[]).map(it=>[it.id,it.morphKey]))});
+export function withFlow(page,flow){
+  const put=(target,key,value)=>{const next={...target};if(value===undefined)delete next[key];else next[key]=structuredClone(value);return next;};
+  let next=page;for(const key of ['tr','travel','camera'])next=put(next,key,flow[key]);
+  return {...next,items:(page.items||[]).map(it=>flow.keys.has(it.id)?put(it,'morphKey',flow.keys.get(it.id)):it)};
+}
 export function cameraAllowed(slide){return !slide?.activity && !slide?.video && !slide?.web && !slide?.live;}
 export function projectCamera(slide){
   const camera=cameraAllowed(slide)&&cleanCamera(slide?.camera);

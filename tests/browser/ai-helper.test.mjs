@@ -302,3 +302,39 @@ test('a deck in several parts is one deck to the helper: every slide can be chos
   }
   assert.deepEqual(errors, []);
 });
+
+test('another part changed elsewhere: nothing is overwritten and the teacher is told why, when applying and when undoing', options, async t => {
+  const {page, errors} = await setup(t, '/fixture-parts.html');
+  await page.waitForFunction(() => document.querySelectorAll('.cv-slide-list .cv-slide:not(.add)').length === 4);
+  const titles = async () => (await page.evaluate(() => window.readParts())).map(r => r.slides.map(s => s.items[0].text));
+  // The stored second part changes behind this window's back (the same window is not told about its own writes).
+  const change = text => page.evaluate(async text => {
+    const {putDesign} = await import('/app/store.js'), part = (await window.readParts())[1];
+    part.slides[1].items[0].text = text; await putDesign(part);
+  }, text);
+  const told = text => page.locator('.toast.show').filter({hasText: text}).waitFor({timeout: 15000});
+  await page.locator('[data-assist-toggle]').click();
+  const panel = page.locator('.cv-assist');
+  await panel.locator('input[value="pick"]').check();
+  for (const i of [1, 2, 3]) await panel.locator(`[data-assist-pick="${i}"]`).check();
+  await panel.locator('[data-assist-ask]').click();
+  const card = panel.locator('[data-assist-card]');
+  await card.waitFor();
+  const original = (await titles())[1][1];
+  await change('다른 곳에서 고친 장');
+  await card.locator('[data-assist-apply]').click();
+  await told('다른 창에서 고친 장이 있어요');
+  assert.equal(await card.getAttribute('data-state'), 'ready', 'the answer stays so it can be applied later');
+  assert.equal((await titles())[1][1], '다른 곳에서 고친 장');
+  assert.ok((await page.evaluate(() => window.readParts())).every(r => r.slides.every(s => !s.tr)), 'no part was changed');
+  // The same guard on the way back: applied first, then changed elsewhere, then Ctrl+Z.
+  await change(original);
+  await card.locator('[data-assist-apply]').click();
+  await page.waitForFunction(() => document.querySelector('[data-assist-card]').dataset.state === 'applied');
+  await page.waitForFunction(() => !document.querySelector('.toast.show'));
+  await change('또 고친 장');
+  await page.keyboard.press('Control+z');
+  await told('다른 창에서 고친 장이 있어요');
+  assert.equal((await titles())[1][1], '또 고친 장');
+  assert.deepEqual(errors, []);
+});

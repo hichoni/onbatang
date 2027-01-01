@@ -12,7 +12,7 @@ import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
-import {newId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
+import {newId,legacyId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
 import {newPixelActivity,pixelArtCover,pixelArtResult} from '../src/pixel-art.js';
 import {mountPixelArt,createPixelArtSetup,pixelArtImage} from './pixel-art.js';
 import {photoStudySetup,studyBitmap} from './photo-study.js';
@@ -56,7 +56,7 @@ import {createStoryAuthor,storyAuditView} from './story-author.js';
 import {emptyAiPage,insertAiPages} from './ai-insert.js';
 import {createStoryPhotoManager} from './story-photos.js';
 import {createStoryBoard} from './story-board.js';
-import {editCost} from './ai-edits.js';
+import {editCost,editStamp,pageStamp,samePages} from './ai-edits.js';
 import {
   createEditor, designView, designToBlob, designToCanvas, configure, settings, reshapeItems, layoutList, layoutItems, icon, cleanDesign, hasMotion, playDesign, playTransition,
   COMBOS, TRANSITIONS, designsToVideo, canMakeVideo, canFilmScenes, filmPlan, readCheck, READ, liveBackdrops, leaveLooks, morphs, MAX_FILM_SECONDS, videoSize, STAYS, DEFAULT_STAY, scenePlayer, dropScene, sceneUrl, sceneBlob, youTubePlayers,
@@ -86,12 +86,13 @@ import { openMyTemplates } from './my-templates-panel.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
-import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, putDesignIf, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign } from './store.js';
+import { htmlTooBig, listDesigns, listCards, getDesign, putDesign, putDesignIf, replaceDesignIfUnchanged, replaceDesignsIfUnchanged, removeDesign, setStorageName, storageName, listDesignIssues, designIds, getOriginalDesign, sameStamp } from './store.js';
 import { setupApp, sheetOf, useFonts, photoToData } from './setup.js';
 import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets.js';
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
 import {openSlideFlowPanel} from './slide-flow-panel.js';
+import {flowState,withFlow} from '../src/slide-flow.js';
 import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import { stepOpenQuestion,cinemaRemoteState,panelMark } from '../src/effect-player.js';
@@ -362,11 +363,15 @@ let pressing = false;
 function swapReady(O) {
   if (S.open !== O || O.closed || O.dirty || O.timer || !O.saved || O.leaving || O.keeping || O.recoveryRequired || O.inlineImport || O.co || O.coBusy || O.aiWorking || O.assistBusy
     || O.activityBusy || O.motionAll || O.undoBusy || O.htmlEditing || O.htmlPresenting || moving || pressing || app.inert || hostFlush || O.editor.busy()) return false;
+  // AI 가 일하는 중이거나, 받은 결과를 아직 넣지 않았다: 장이 바뀌면 그 결과를 넣을 수 없게 된다
+  if (O.assist?.busy() || holdsResult(O)) return false;
   if (document.querySelector('.modal-backdrop, .cv-show, .cv-activity-config, dialog[open]')) return false;      // dialog: 차트 · 수식 · 장면 편집처럼 고른 요소에 적용하는 창
   const at = document.activeElement;
   // 칸을 벗어날 때에야 자료에 적히는 칸(그림 설명 · 선 위의 글 · 크기와 자리 숫자)에 쓰다 만 것이 있으면 바꾸지 않는다: 쓰던 것이 칸과 함께 사라진다. 커서만 남아 있으면 바꾼다.
   return !(at?.isContentEditable || (at?.matches?.('.fe-alt-input, .fe-size-exact, .fe-frame-input') && at.value.trim() !== (at.dataset.shown || '').trim()) || (at === O.nameInput && at.value !== O.record.name));
 }
+/** 받은 AI 결과를 아직 넣지 않았고 지금 장들에 넣을 수 있는가. 그동안에는 다른 곳에서 고친 것을 받지 않는다. */
+const holdsResult = (O) => !!O.assist?.holding?.([O.record.id, O.record.revision, O.persistedRecord?.updatedAt, ...(O.materialDeck?.documents || []).map((row) => row.updatedAt)].join());
 /** 화면을 이 기록으로 바꿔 끼운다(보던 장은 그대로). 되돌리기 기록은 앞의 모습에 딸린 것이라 비운다. */
 function swapOpen(O, record, why, logged = false) {
   const fresh = migrateRecord(record), page = O.slides[O.at]?.id;
@@ -1725,8 +1730,12 @@ function assistHost(O) {
   const host = {
     provider: appMaker,
     draftKey:storageName()+'.native-helper-v1.'+O.record.id,
-    prepareAi:async()=>{O.aiDraft=true;touched(O);if(!await save(O))throw Error('발표 저장을 확인해 주세요.');},
+    prepareAi:async()=>{O.aiDraft=true;if(!O.saved)touched(O);const ok=await save(O);if(O.putting)await O.putting;if(!ok||O.localOk===false)throw Error('발표 저장을 확인해 주세요.');},
+    /** 지금 장들의 모습(ai-task.js): 이미 넣고 저장한 결과인지 가릴 때 쓴다. */
+    look:()=>legacyId('v',(assistPages(O)?.map((row)=>row.page)||currentSlides(O)).map(pageStamp).join('\n')),
     aiState:(state,retry)=>{if(O.closed)return;O.aiProgress.update(state,retry);if(state&&(O.aiSeenId!==state.id||(state.state==='ready'&&O.aiSeenState!=='ready')))toggleAssist(O,true);O.aiSeenId=state?.id;O.aiSeenState=state?.state;},
+    /** 도우미 칸을 닫아 두었을 때만 따로 알린다(열려 있으면 그 안에 적혀 있다). */
+    tell:text=>{if(!O.closed&&!O.shell.classList.contains('assist-open'))toast(text,5000);},
     selectedId:()=>O.editor.selectedId(),
     preserveSpeech: !!O.record.story,
     // 여러 파트로 나뉜 자료(PPT 전체 자료 · 온바탕 파일의 묶음)는 모든 파트의 장을 쪽 차례대로 보여 준다(장 목록 띠와 같다)
@@ -1746,11 +1755,16 @@ function assistHost(O) {
     apply: (slides, base) => applyAssist(O, slides, base),
     canUndo: (entry) => !!entry && !O.closed && O.undo?.past[O.undo.past.length - 1] === entry,
     undo: async (entry) => { if (O.closed || O.undo?.past[O.undo.past.length - 1] !== entry) return false; await stepUndo(O, true); return O.undo?.future[O.undo.future.length - 1] === entry; },
+    undone: (entry) => !!entry?.undone,
     cost: (count) => `질문권 ${editCost(count)}회`,
     close: () => toggleAssist(O, false),
   };
   if(activityAuthoring&&appMaker)host.compose={
-    draftChanged:()=>{O.aiDraft=true;touched(O);},
+    // 부탁 글을 적거나 결과를 받은 것은 그림을 고친 것이 아니다(초안은 따로 저장된다). 아직 저장하지 않은 새 자료만 저장해 둔다.
+    // 고친 것으로 적으면, 그사이 다른 창이나 다른 기기에서 정말 고친 것이 사본으로 밀려난다.
+    draftChanged:()=>{O.aiDraft=true;if(!O.saved)touched(O);},
+    /** 부탁할 때의 장들과 화면 비율이 그대로인가(apply 가 보는 것과 같다). */
+    unchanged:(context,slides=currentSlides(O))=>!context||(context.doc===O.record.id&&context.storage===storageName()&&context.ratio===O.record.ratio&&samePages(slides,context.base)),
     blocked:()=>host.blocked()||(O.materialDeck?'여러 파트로 된 자료는 새 발표에서 장을 만든 뒤 가져와 주세요.':O.record.story?'원고와 발화가 연결된 발표는 장을 자동 추가할 수 없어요. 요소 추가·수정은 그대로 쓸 수 있어요.':''),
     destination:()=>emptyAiPage(currentSlides(O)[O.at])?`비어 있는 ${O.at+1}장부터 채워요. 적용 뒤에도 글·도형·사진을 직접 고칠 수 있어요.`:`지금 ${O.at+1}장 뒤에 새 장을 넣어요. 기존 장과 원고는 그대로 두어요.`,
     capture:request=>{const base=structuredClone(currentSlides(O));if(base.length+request.count-(emptyAiPage(base[O.at])?1:0)>MAX_SLIDES)throw Error(`한 발표에는 ${MAX_SLIDES}장까지 넣을 수 있어요.`);return {base,at:O.at,doc:O.record.id,storage:storageName(),ratio:O.record.ratio};},
@@ -1797,7 +1811,7 @@ async function applyAssist(O, slides, base) {
   if (parts.length) {
     O.assistBusy = true;
     try { await writeAssistParts(O, parts, 'after'); }
-    catch (error) { toast(assistError(error, '다른 파트를 저장하지 못했어요. 아무것도 바꾸지 않았어요.'), 5000); return null; }
+    catch (error) { toast(message(error, '다른 파트를 저장하지 못했어요. 아무것도 바꾸지 않았어요.'), 5000); return null; }
     finally { O.assistBusy = false; }
     if (O.closed || S.open !== O) return null;
   }
@@ -2649,6 +2663,7 @@ function setSlideHidden(O, hidden) {
 //   { t: 'edit', id }               그 장에서 꾸민 일 한 번(그 장으로 가서 편집기의 기록으로 되돌린다)
 //   { t: 'deck', before, after }    장 목록이 바뀐 일(더하기 · 복제 · 지우기 · 옮기기 · 숨김 · 주제). 앞뒤의 { slides, at } 를 통째로 적는다
 //                                   그림의 모양을 바꾼 일이면 그 모양(shape: { ratio, size })과 처음 모습(reshaped: setRatio)도 함께 적는다
+//   { t: 'flow', id, pages }        '모핑 · 카메라'를 고친 일. 장을 통째로 적지 않고 그것이 바꾼 칸만 적는다(slide-flow.js flowState)
 //   { t: 'order', from, to }        전체 자료(여러 파트)의 쪽 차례를 바꾼 일
 // doc 은 그 일을 한 파트(그림 기록)의 이름표다. 다른 파트의 일이면 그 파트로 먼저 간다.
 // 장마다 편집기의 기록(stacks)을 맡아 두었다가 그 장을 다시 열 때 돌려준다. 다른 장까지 한꺼번에 바꾸는 일은 기록을 모두 비운다(dropUndo).
@@ -2722,17 +2737,19 @@ async function stepUndo(O, back) {
         if (i !== O.at) goSlide(O, i);
         if (O.at !== i || !(back ? O.editor.undoLocal() : O.editor.redoLocal())) continue;
       } else if (e.t === 'deck') applyDeck(O, back ? e.before : e.after);
+      else if (e.t === 'flow') applyDeck(O, { at: O.at, slides: deckState(O).slides.map((page) => { const row = e.pages.get(page.id); return row ? withFlow(page, back ? row.before : row.after) : page; }) });
       else if (e.t === 'assist') {
         // 도우미가 여러 파트의 장을 함께 바꾼 일: 다른 파트의 저장본부터 되돌리고(못 하면 그대로 두고 알린다), 지금 파트를 되돌린다
         if (e.parts.length) {
           try { await writeAssistParts(O, e.parts, back ? 'before' : 'after'); }
-          catch (error) { from.push(e); toast(assistError(error, '다른 파트를 되돌리지 못했어요.'), 5000); break; }
+          catch (error) { from.push(e); toast(message(error, '다른 파트를 되돌리지 못했어요.'), 5000); break; }
           if (O.closed || S.open !== O || O.undo !== U) return;
         }
         applyDeck(O, back ? e.before : e.after);
       }
       else if (e.t === 'order') { if (!await reorderStrip(O, back ? e.to : e.from, back ? e.from : e.to, { replay: true })) continue; }
       else continue;
+      e.undone = back;                          // 되돌린 채인지: 저장하지 못한 AI 결과를 마칠지 볼 때 쓴다(ai-helper.js saved)
       if (O.undo === U) to.push(e);
       break;
     }
@@ -2817,21 +2834,44 @@ async function offerSlideFlow(O){
         if(O.closed||S.open!==O||O.co)throw Error('편집 화면을 다시 확인해 주세요.');
         const changes=new Map();
         next.forEach((page,i)=>{if(JSON.stringify(page)!==JSON.stringify(snapshot[i])){const row=entries[i];if(!changes.has(row.record.id))changes.set(row.record.id,[]);changes.get(row.record.id).push({page,before:snapshot[i]});}});
-        const plans=[];
-        for(const [id,rows]of changes){
+        const plan=async(id,rows)=>{
           const record=await getDesign(id);if(!record)throw Error('자료가 다른 창에서 바뀌었어요. 닫고 다시 열어주세요.');
           for(const {before}of rows){const current=record.slides.find(p=>p.id===before.id);if(!current||JSON.stringify(cleanDesign(current))!==JSON.stringify(cleanDesign(before)))throw Error('다른 창에서 고친 장이 있어요. 덮어쓰지 않았습니다. 닫고 다시 열어주세요.');}
-          const byId=new Map(rows.map(v=>[v.page.id,v.page]));plans.push({expected:record,record:{...record,slides:record.slides.map(page=>byId.get(page.id)||page),synced:false}});
+          const byId=new Map(rows.map(v=>[v.page.id,v.page]));return {expected:record,record:{...record,slides:record.slides.map(page=>byId.get(page.id)||page),synced:false}};
+        };
+        // 다른 파트부터 본다: 거기서 막히면 지금 파트에도 아무것도 적지 않는다
+        const own=changes.get(O.record.id),plans=[];
+        for(const [id,rows]of changes)if(id!==O.record.id)plans.push(await plan(id,rows));
+        if(own){
+          let job=null,stuck=null;try{job=await plan(O.record.id,own);}catch(error){stuck=error;}
+          // 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이다. 그것을 받으면 부딪치거나 그 결과를 넣을 수 없게 되면, 사본으로 남기고 이 창의 것에 적는다.
+          if(O.behind&&holdsResult(O)&&(!job||!storedFits(O,job.expected))){await keepHeldPages(O,O.persistedRecord);job=await plan(O.record.id,own);}
+          else if(stuck)throw stuck;
+          plans.push(job);
         }
         let saved;
         try{saved=await replaceDesignsIfUnchanged(plans);}catch(error){throw Error(error.message==='DRAFT_CHANGED'?'다른 창에서 자료가 바뀌었어요. 어느 파트도 덮어쓰지 않았습니다. 닫고 다시 열어주세요.':'저장하지 못했어요. 기존 파트는 그대로입니다. 저장 공간을 확인해 주세요.');}
         for(const kept of saved){
           upsert(kept);
           if(O.materialDeck)O.materialDeck.documents=O.materialDeck.documents.map(row=>row.id===kept.id?kept:row);
-          if(kept.id===O.record.id){O.persistedRecord=structuredClone(kept);O.record={...kept};delete O.record.slides;O.slides=kept.slides;O.editor.setDesign(O.slides[O.at]);O.editor.forget();O.dirty=false;O.saved=true;}
+          if(kept.id===O.record.id){
+            // 보던 장을 이름표로 다시 찾는다: 다른 창이 앞 장을 지웠으면 차례 번호가 달라진다(없는 장을 열면 거기에 쓴 글이 저장되지 않는다)
+            const page=slideKey(O),found=kept.slides.findIndex(p=>p.id===page),at=found>=0?found:Math.min(O.at,kept.slides.length-1),was=new Map(own.map(row=>[row.before.id,row.before])),before=deckState(O);
+            // 다른 파트나 다른 창의 것이 섞였으면 전처럼 앞의 기록을 비운다
+            const only=changes.size===1&&samePages(before.slides,kept.slides.map(p=>was.get(p.id)||p));
+            O.persistedRecord=structuredClone(kept);O.record={...kept};delete O.record.slides;
+            if(only){keepStack(O);O.slides=kept.slides;O.at=at;showSlide(O);}
+            else{O.slides=kept.slides;O.at=at;O.editor.setDesign(O.slides[at]);O.editor.forget();}
+            // 받아 둔 발표는 모핑을 되돌려야 넣을 수 있다. 다른 파트까지 바꿨으면 지금 파트만 되돌릴 수는 없어 적지 않는다.
+            if(changes.size===1)noteUndo(O,{t:'flow',doc:kept.id,id:own[0].page.id,pages:new Map(own.map(row=>[row.page.id,{before:flowState(row.before),after:flowState(row.page)}]))});
+            O.dirty=false;O.saved=true;
+          }
           if(accountFor(kept))pusher.queue(kept);
           if(typeof shareAction?.saved==='function'){try{shareAction.saved(kept);}catch(error){console.warn(error);}}
         }
+        // 다른 파트의 장을 바꿨으면 그 파트의 앞 기록은 이제 맞지 않는다: 되돌리면 방금 저장한 모핑까지 지워진다
+        if(O.undo)for(const side of ['past','future'])O.undo[side]=O.undo[side].filter(e=>e.doc===O.record.id||!changes.has(e.doc));
+        O.editor.markHistory();
         renderStrip(O);setStatus(O,'모션과 카메라 구도를 이 기기에 저장했어요','ok');toast('모핑과 카메라를 저장했어요. 발표에서 이어지는 흐름을 확인하세요.');
       }});
   }catch(error){toast(error.message||'모션 편집을 열지 못했어요.',5000);}
@@ -2932,7 +2972,10 @@ async function importLessonResults(O){
     const first=plan.added[0];
     if(O.materialDeck){
      if(!materialNavigation.saveResults)throw Error('결과 저장 연결을 확인해주세요.');
-     const deck=await materialNavigation.saveResults({designId:O.record.id,materialRef:O.materialDeck.materialRef,documents:plan.documents,pageOrder:plan.pageOrder,expectedDocuments:plan.expectedDocuments});
+     // 지금 파트를 먼저 적기 전에 다른 파트가 그대로인지 본다(다르면 saveResults 가 거절하므로 적지 않는다)
+     const others=await Promise.all(plan.expectedDocuments.map(async row=>row.id===O.record.id||sameStamp(await getDesign(row.id),row)));
+     const expectedDocuments=others.every(Boolean)?await Promise.all(plan.expectedDocuments.map(row=>keepHeldPages(O,row))):plan.expectedDocuments;
+     const deck=await materialNavigation.saveResults({designId:O.record.id,materialRef:O.materialDeck.materialRef,documents:plan.documents,pageOrder:plan.pageOrder,expectedDocuments});
      O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};selectActivityRecord(O,O.materialDeck.documents.find(d=>d.id===first.documentId),first.pageId);
      if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.dirty=false;clearTimeout(O.timer);O.shell.inert=true;}
      for(const warning of deck.warnings||[])toast(warning,6500);
@@ -2950,9 +2993,35 @@ function selectActivityRecord(O,record,pageId){
   O.editor.setUploads(libraryOf(ready.uploads,ready.slides));O.editor.setDesign(O.slides[O.at]);
   upsert(ready);renderStrip(O);setStatus(O,'활동과 결과를 이 기기에 저장했어요');
 }
-async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument){
+/** 지금 파트를 저장소의 것(stored)으로 바꿔도 받아 둔 AI 결과를 그대로 넣을 수 있는가. */
+function storedFits(O,stored){
+  if(stored.ratio!==O.record.ratio)return false;      // 발표는 부탁할 때와 비율이 같아야 넣을 수 있다
+  const rows=assistPages(O);if(!rows)return O.assist.fits(stored.slides);
+  // 여러 파트이면 이 파트에서 장을 더하거나 뺐을 때 뒤 파트의 차례까지 밀린다: 넣을 수 없는 것으로 본다
+  const ids=list=>list.map(page=>page.id).join();
+  return ids(stored.slides)===ids(currentSlides(O))&&O.assist.fits(rows.map(row=>row.record.id===O.record.id?stored.slides[row.index]:row.page));
+}
+/**
+ * 넣지 않은 AI 결과를 쥐고 있어 다른 곳에서 고친 것을 받지 못한 채이면, 그 결과를 넣을 때처럼 지금 장들을 먼저 적는다(다른 곳의 것은 사본으로 남는다).
+ * 그러지 않으면 앱이나 활동을 몇 번 다시 해도 넣지 못한다. 넣을 때 맞춰 볼 판을 돌려준다.
+ * 여러 파트의 전체 자료가 다른 창에서 새로 저장됐으면 어차피 넣을 수 없다: 다른 창의 것을 덮지 않고 알린다.
+ */
+async function keepHeldPages(O,expected){
+  if(!O.behind||expected?.id!==O.record.id||!holdsResult(O))return expected;
+  if(O.materialDeck){
+    const now=(await materialNavigation.load({designId:O.record.id}))?.materialRef,open=O.materialDeck.materialRef;
+    if(now?.id!==open?.id||now?.revision!==open?.revision)throw Error('다른 창에서 이 전체 자료를 새로 저장했어요. 내 자료에서 이 자료를 다시 연 다음 넣어 주세요.');
+  }
+  O.dirty=true;const ok=await save(O);if(O.putting)await O.putting;
+  if(!ok||O.localOk===false)throw Error('지금 장들을 저장하지 못해 넣지 않았어요. 저장 상태를 확인해 주세요.');
+  return O.persistedRecord;
+}
+async function commitActivityDocument(O,document,pageOrder,selectedPageId,expectedDocument,again='적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'){
   if(O.recoveryRequired)throw Error('전체 자료에는 저장했어요. 발표를 끝내고 내 자료에서 다시 열어주세요.');
   if(O.materialDeck?.loose)throw Error(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC);
+  const kept=await keepHeldPages(O,expectedDocument);
+  // 먼저 적느라 차례 번호가 올라갔다: 전체 자료의 저장(saveActivity)은 넣을 것의 번호도 지금 초안과 같은지 볼 수 있다
+  if(kept!==expectedDocument){document={...document,revision:kept.revision};expectedDocument=kept;}
   if(O.materialDeck){
     if(!materialNavigation?.saveActivity)throw Error('이 자료의 활동 저장 기능을 연결하지 못했어요.');
     const deck=await materialNavigation.saveActivity({designId:document.id,materialRef:O.materialDeck.materialRef,document,pageOrder,expectedDocument});
@@ -2962,7 +3031,7 @@ async function commitActivityDocument(O,document,pageOrder,selectedPageId,expect
     if(deck.recoveryRequired){O.recoveryRequired=true;O.localOk=false;O.shell.inert=true;clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;toast('전체 자료에는 저장했어요. 다른 창의 초안을 보존하기 위해 편집을 마쳐요. 내 자료에서 고정 저장본을 확인해주세요.',8000);}
     for(const warning of deck.warnings||[])toast(warning,6500);
   }else{
-    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(error=>{throw error?.message==='DRAFT_CHANGED'?Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. 적은 것을 복사해 두고, 이 창을 닫았다가 다시 해 주세요.'):error;});
+    const ready=await replaceDesignIfUnchanged(document,expectedDocument).catch(async error=>{if(error?.message!=='DRAFT_CHANGED')throw error;throw Error('다른 창이나 다른 기기에서 이 자료를 고쳤어요. '+(typeof again==='function'?await again():again));});
     selectActivityRecord(O,ready,selectedPageId);if(accountFor(ready))pusher.queue(ready);
   }
 }
@@ -3130,6 +3199,7 @@ async function configureGaiActivity(O,editing=false){
   if(editing&&activity?.kind!=='gai-app')return;
   const host=el('section',{class:'cv-activity-config','aria-label':'AI-G 앱 만들기'});
   const cancel=()=>{host.remove();if(O.activityConfig===host)O.activityConfig=null;};
+  const appMark=app=>legacyId('g',editStamp({...app,state:{}}));
   const maker=createGaiMaker({provider:appMaker,activity,
     context:gaiLessonContext(lessonPages(O),selected.id,O.materialDeck?.title||O.record.name),
     entries:lessonPages(O),selectedId:selected.id,title:O.materialDeck?.title||O.record.name,
@@ -3141,7 +3211,10 @@ async function configureGaiActivity(O,editing=false){
       }
       throw Error('참고 화면이 너무 커요. 화면 전달을 끄고 글로 요청해주세요.');
     },
-    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,O.record.revision,editing?'edit':'new']),onCancel:cancel,
+    // 차례 번호는 넣지 않는다: 다른 창이나 다른 기기에서 저장하면 번호가 바뀌어, 만들던 앱과 대화를 다시 찾지 못했다. 고치는 앱은 그 앱의 내용으로 가린다(쓰면서 바뀌는 진행 상태는 뺀다).
+    draftKey:JSON.stringify([storageName(),O.record.id,selected.id,editing?appMark(activity):'new']),
+    // 앞 판(0.184.0까지)은 차례 번호를 넣어 적었다. 새 이름표에 없으면 그것을 이어받는다.
+    olderKey:JSON.stringify([storageName(),O.record.id,selected.id,O.record.revision,editing?'edit':'new']),onCancel:cancel,
     onApply:async(value,{afterPageId=selected.id}={})=>{
       if(O.closed||O.activityBusy||S.open!==O)throw Error('현재 작업을 마친 뒤 다시 시도해주세요.');
       O.activityBusy=true;app.inert=true;
@@ -3166,7 +3239,12 @@ async function configureGaiActivity(O,editing=false){
         const document=updated(record);
         if(new TextEncoder().encode(JSON.stringify(document)).length>500000)throw Error('앱이 너무 커서 저장하지 않았어요. 더 작은 앱으로 줄여 달라고 요청해주세요.');
         const ids=entries.map(v=>v.page.id);if(!editing)ids.splice(at+1,0,id);
-        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record);cancel();
+        await commitActivityDocument(O,document,ids,id,record.id===O.record.id?O.persistedRecord:record,async()=>{
+          // 만들던 것은 그 장(고칠 때는 그 앱의 내용까지)으로 찾는다. 다른 곳에서 바로 그것을 고치거나 지웠으면 닫은 다음에는 찾지 못한다.
+          const kept=(await getDesign(document.id).catch(()=>null))?.slides.find(p=>p.id===selected.id);
+          return kept&&(!editing||appMark(kept.activity)===appMark(activity))?'만든 앱과 대화는 그대로 남아 있어요. 이 칸을 닫았다가 같은 장에서 다시 열어 넣어 주세요.'
+            :'이 앱이나 장도 바뀌어서, 이 칸을 닫으면 만든 앱과 대화를 다시 불러올 수 없어요. 필요한 글은 먼저 복사해 두세요.';
+        });cancel();
         if(O.recoveryRequired)await closeDesign(O);
       }finally{O.activityBusy=false;app.inert=false;}
     }});
@@ -3971,6 +4049,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
   }
   O.localOk = ok;                              // 이 기기에 적혔는지(영상 파일을 정리해도 되는지 볼 때 쓴다)
   if (ok) {
+    O.assist?.saved?.();
     upsert(kept);
     if (accountFor(kept)) pusher.queue(kept);
     if (typeof shareAction?.saved === 'function') { try { shareAction.saved(kept); } catch (error) { console.warn(error); } }   // 공유 링크가 있으면 호스트가 고친 것을 링크에도 반영한다
