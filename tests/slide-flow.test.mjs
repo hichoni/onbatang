@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanDesign} from '../src/model.js';
 import {newRecord,migrateRecord,copySlide} from '../app/designs.js';
-import {cleanCamera,cleanTravel,projectCamera,connectFlowItems} from '../src/slide-flow.js';
+import {cleanCamera,cleanTravel,projectCamera,connectFlowItems,flowState,withFlow} from '../src/slide-flow.js';
 import {matchItems,transitionPose} from '../src/motion.js';
 import {filmPlan} from '../src/film.js';
 const a={id:'eflowtest01',t:'shape',shape:'circle',x:25,y:50,w:20,h:30,color:'#aa2255'};
@@ -44,4 +44,11 @@ test('invalid framing is bounded and never changes legacy slides or activity con
   assert.deepEqual(cleanCamera({z:NaN}),{x:50,y:50,z:1});assert.equal(cleanTravel({ms:Infinity}).ms,1200);
   const legacy=cleanDesign(pages[0]);assert.ok(!('camera'in legacy));assert.ok(!('travel'in legacy));
   const activity={...pages[0],camera:{x:50,y:50,z:3},activity:{kind:'gai-app'}};assert.equal(projectCamera(activity),activity);
+});
+test('모핑을 되돌릴 때 모핑이 바꾼 칸만 도로 넣는다: 그 뒤에 적은 노트와 옮긴 조각은 그대로다',()=>{
+  const before={...pages[1],tr:'fade'},after={...connectFlowItems(pages,0,a.id,1,'eflowtest04','mflowtest01')[1],tr:'move',travel:{ms:2400,ease:'smooth'},camera:{x:60,y:40,z:2}};
+  const later={...after,notes:'나중에 적은 말',items:after.items.map(it=>({...it,x:it.x+1}))},undone=withFlow(later,flowState(before));
+  assert.deepEqual(undone,{...before,notes:'나중에 적은 말',items:before.items.map(it=>({...it,x:it.x+1}))});
+  assert.deepEqual(withFlow(undone,flowState(after)),later);
+  assert.equal(later.travel.ms,2400,'받은 장은 고치지 않는다');
 });

@@ -72,6 +72,7 @@ export function createAiCompose({provider,draftKey,view,onCreate,onClose,inline=
  const write=change=>store.amend(change).catch(error=>console.warn(error));
  /** 초안에서 그 결과만 뺀다. 다른 창이 받아 둔 결과와 부탁 글은 그대로 둔다. */
  const forget=async made=>{
+  owed.delete(slot(made));                // 빼는 사이에 다시 적히지 않게. 적는 중이던 것이 늦게 실패하면 도로 들어오므로 뺀 다음에도 지운다
   await write(row=>{const list=draftResults(row),left=list.filter(p=>!same(p,made));return left.length===list.length?undefined:withResults(row,left);});
   owed.delete(slot(made));warn();await put();      // 큰 결과가 빠져 자리가 났으면 적지 못했던 글을 적는다
  };

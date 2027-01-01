@@ -238,7 +238,7 @@ export function createAiHelper(host) {
           return detail;
         }));
       }
-      const told = unsaved.includes(late) ? [...extra, state === 'undone' ? KEPT : UNSAVED] : extra;
+      const told = unsaved.includes(late) ? [...extra, ...(state === 'undone' ? [] : [UNSAVED])] : extra;
       notes.textContent = told.join(' ');
       notes.hidden = !told.length;
       const btn = (label, attrs, onClick) => el('button', { class: 'btn', type: 'button', ...attrs, onClick }, label);

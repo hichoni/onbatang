@@ -92,6 +92,7 @@ import { applyMotionSet, createMotionSequence, MOTION_SETS } from './motion-sets
 import {WATER_PHASE,WATER_TIME} from '../src/water-phase.js';
 import { openMotionSetPanel } from './motion-set-panel.js';
 import {openSlideFlowPanel} from './slide-flow-panel.js';
+import {flowState,withFlow} from '../src/slide-flow.js';
 import { COLLECTIONS, createCollectionSlides } from './design-collections.js';
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import { stepOpenQuestion,cinemaRemoteState,panelMark } from '../src/effect-player.js';
@@ -2662,6 +2663,7 @@ function setSlideHidden(O, hidden) {
 //   { t: 'edit', id }               그 장에서 꾸민 일 한 번(그 장으로 가서 편집기의 기록으로 되돌린다)
 //   { t: 'deck', before, after }    장 목록이 바뀐 일(더하기 · 복제 · 지우기 · 옮기기 · 숨김 · 주제). 앞뒤의 { slides, at } 를 통째로 적는다
 //                                   그림의 모양을 바꾼 일이면 그 모양(shape: { ratio, size })과 처음 모습(reshaped: setRatio)도 함께 적는다
+//   { t: 'flow', id, pages }        '모핑 · 카메라'를 고친 일. 장을 통째로 적지 않고 그것이 바꾼 칸만 적는다(slide-flow.js flowState)
 //   { t: 'order', from, to }        전체 자료(여러 파트)의 쪽 차례를 바꾼 일
 // doc 은 그 일을 한 파트(그림 기록)의 이름표다. 다른 파트의 일이면 그 파트로 먼저 간다.
 // 장마다 편집기의 기록(stacks)을 맡아 두었다가 그 장을 다시 열 때 돌려준다. 다른 장까지 한꺼번에 바꾸는 일은 기록을 모두 비운다(dropUndo).
@@ -2735,6 +2737,7 @@ async function stepUndo(O, back) {
         if (i !== O.at) goSlide(O, i);
         if (O.at !== i || !(back ? O.editor.undoLocal() : O.editor.redoLocal())) continue;
       } else if (e.t === 'deck') applyDeck(O, back ? e.before : e.after);
+      else if (e.t === 'flow') applyDeck(O, { at: O.at, slides: deckState(O).slides.map((page) => { const row = e.pages.get(page.id); return row ? withFlow(page, back ? row.before : row.after) : page; }) });
       else if (e.t === 'assist') {
         // 도우미가 여러 파트의 장을 함께 바꾼 일: 다른 파트의 저장본부터 되돌리고(못 하면 그대로 두고 알린다), 지금 파트를 되돌린다
         if (e.parts.length) {
@@ -2854,16 +2857,21 @@ async function offerSlideFlow(O){
           if(kept.id===O.record.id){
             // 보던 장을 이름표로 다시 찾는다: 다른 창이 앞 장을 지웠으면 차례 번호가 달라진다(없는 장을 열면 거기에 쓴 글이 저장되지 않는다)
             const page=slideKey(O),found=kept.slides.findIndex(p=>p.id===page),at=found>=0?found:Math.min(O.at,kept.slides.length-1),was=new Map(own.map(row=>[row.before.id,row.before])),before=deckState(O);
-            // 이 창에서 바꾼 것뿐이면 되돌릴 수 있게 적는다(받아 둔 발표는 되돌려야 넣을 수 있다). 다른 파트나 다른 창의 것이 섞였으면 전처럼 기록을 비운다.
+            // 다른 파트나 다른 창의 것이 섞였으면 전처럼 앞의 기록을 비운다
             const only=changes.size===1&&samePages(before.slides,kept.slides.map(p=>was.get(p.id)||p));
             O.persistedRecord=structuredClone(kept);O.record={...kept};delete O.record.slides;
-            if(only){keepStack(O);noteUndo(O,{t:'deck',doc:kept.id,before,after:{slides:kept.slides.slice(),at}});O.slides=kept.slides;O.at=at;showSlide(O);}
+            if(only){keepStack(O);O.slides=kept.slides;O.at=at;showSlide(O);}
             else{O.slides=kept.slides;O.at=at;O.editor.setDesign(O.slides[at]);O.editor.forget();}
+            // 받아 둔 발표는 모핑을 되돌려야 넣을 수 있다. 다른 파트까지 바꿨으면 지금 파트만 되돌릴 수는 없어 적지 않는다.
+            if(changes.size===1)noteUndo(O,{t:'flow',doc:kept.id,id:own[0].page.id,pages:new Map(own.map(row=>[row.page.id,{before:flowState(row.before),after:flowState(row.page)}]))});
             O.dirty=false;O.saved=true;
           }
           if(accountFor(kept))pusher.queue(kept);
           if(typeof shareAction?.saved==='function'){try{shareAction.saved(kept);}catch(error){console.warn(error);}}
         }
+        // 다른 파트의 장을 바꿨으면 그 파트의 앞 기록은 이제 맞지 않는다: 되돌리면 방금 저장한 모핑까지 지워진다
+        if(O.undo)for(const side of ['past','future'])O.undo[side]=O.undo[side].filter(e=>e.doc===O.record.id||!changes.has(e.doc));
+        O.editor.markHistory();
         renderStrip(O);setStatus(O,'모션과 카메라 구도를 이 기기에 저장했어요','ok');toast('모핑과 카메라를 저장했어요. 발표에서 이어지는 흐름을 확인하세요.');
       }});
   }catch(error){toast(error.message||'모션 편집을 열지 못했어요.',5000);}
@@ -2987,6 +2995,7 @@ function selectActivityRecord(O,record,pageId){
 }
 /** 지금 파트를 저장소의 것(stored)으로 바꿔도 받아 둔 AI 결과를 그대로 넣을 수 있는가. */
 function storedFits(O,stored){
+  if(stored.ratio!==O.record.ratio)return false;      // 발표는 부탁할 때와 비율이 같아야 넣을 수 있다
   const rows=assistPages(O);if(!rows)return O.assist.fits(stored.slides);
   // 여러 파트이면 이 파트에서 장을 더하거나 뺐을 때 뒤 파트의 차례까지 밀린다: 넣을 수 없는 것으로 본다
   const ids=list=>list.map(page=>page.id).join();
