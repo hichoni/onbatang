@@ -666,3 +666,21 @@ test('붙인 이름의 성만 지우거나 바꾸면 이름 표시가 남고, �
   await page.keyboard.press('Control+z'); await page.waitForTimeout(200); await page.keyboard.press('Escape'); await blank(); await until(page, async () => { const p = (await window.pages())[0]; return p.texts[0] === '도서관 이용 안내' && !p.names; }, null, '되돌린 글에는 표시가 없다');
   assert.deepEqual(errors, []);
 });
+test('명단 창은 처음 누를 때 받는다: 받지 못하면 알리고, 여러 번 눌러도 창은 하나다', options, async t => {
+  const {page, errors} = await open(t), asked = []; let cut = true;
+  page.on('request', r => { if (/roster(?:-panel|-read)?\.js/.test(r.url())) asked.push(r.url()); });
+  await page.route('**/app/roster-panel.js*', route => cut ? route.abort() : route.continue());
+  await page.evaluate(() => window.award());
+  await page.locator('.fe-stage .fi').first().waitFor();
+  assert.deepEqual(asked, [], '누르기 전에는 받지 않는다');
+  await slideAction(page, '[data-add-roster]');
+  await page.getByText('명단 창을 열지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.').waitFor();
+  assert.equal(await page.locator('.cv-roster-box').count(), 0);
+  cut = false;
+  await page.evaluate(() => { const b = document.querySelector('[data-add-roster]'); b.click(); b.click(); });
+  await page.locator('.cv-roster-box').waitFor();
+  assert.equal(await page.locator('.cv-roster-box').count(), 1);
+  await paste(page, ROSTER);
+  await page.locator('.cv-roster-pick small').first().waitFor();
+  assert.deepEqual(errors, []);
+});

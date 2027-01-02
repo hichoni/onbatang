@@ -1,7 +1,7 @@
 // 명단으로 여러 장(app/roster.js): 붙인 명단을 읽고, 넣을 자리를 짐작하고, 학생마다 장을 만들거나 표의 칸을 채운다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROSTER_LIMITS, alike, copyPage, fillTable, guessSpots, looksName, makeSlide, makeSlides, nameColumn, readRoster, sameWords, seatsOf, spotsOf, valueFor } from '../app/roster.js';
+import { ROSTER_LIMITS, alike, bare, copyPage, fillTable, guessSpots, looksName, makeSlide, makeSlides, nameColumn, readRoster, sameWords, seatsOf, spotsOf, valueFor } from '../app/roster.js';
 import { cleanRecord } from '../app/designs.js';
 import { DOC_LAYOUTS } from '../app/doc-layouts.js';
 import { cleanDesign, cleanItem } from '../src/model.js';
@@ -359,4 +359,21 @@ test('이름표까지 띄어 쓴 줄은 이름만 바꾸고, 한 장만 꾸며 �
   assert.equal(alike(card, { items: [at(50, { text: '다른 이름' }), at(20), at(80)] }), true);
   assert.equal(alike(card, { items: [at(50), at(10), at(30), at(70), at(90)] }), false, '다른 본');
   assert.equal(alike(card, { items: [] }), false);
+});
+test('보기 이름이 그대로 있으면 거기가 이름 자리다: 본문의 3학년 구구단이나 우리 반 지킴이는 아니다', () => {
+  const words = (...texts) => ({ items: texts.map((text, i) => ({ t: 'text', x: 50, y: 20 + i * 15, w: 60, size: 6, text })) }), two = readRoster('번호\t이름\n7\t박서준\n15\t강하늘');
+  const made = (...texts) => { const page = words(...texts), links = guessSpots(page, two); return makeSlide(page, two, 0, links).page.items.map((it) => it.text); };
+  assert.deepEqual(made('김나래', '위 학생은 3학년 구구단 외우기 대회에서', '12번'), ['박서준', '위 학생은 3학년 구구단 외우기 대회에서', '7번']);
+  assert.deepEqual(made('우리 반 지킴이', '3학년 2반', '김나래'), ['우리 반 지킴이', '3학년 2반', '박서준']);
+  assert.deepEqual(made('김나래의 자리'), ['박서준의 자리']);
+  assert.deepEqual(made('사랑하는 김나래에게'), ['사랑하는 박서준에게']);
+  assert.deepEqual(made('이름:김나래'), ['이름:박서준']);
+  assert.deepEqual(made('김나래야, 생일 축하해!'), ['박서준아, 생일 축하해!'], '토씨를 받침에 맞춘다');
+  for (const [word, want] of [['김나래와', '김나래'], ['김나래(3학년)', '김나래'], ['김나래♡', '김나래'], ['김나래입니다', '김나래'], ['○○○의', '○○○'], ['이솔의', '이솔'], ['이은이', '이은이'], ['이가을', '이가을'], ['김사랑', '김사랑'], ['이름:김나래', '김나래'], ['응우옌티란', '응우옌티란']]) assert.equal(bare({ text: word, start: 0, end: word.length }, true).text, want, word);
+  assert.deepEqual(made('소망반 이도담'), ['소망반 박서준']);
+  assert.deepEqual(made('3학년 2반 이도담'), ['3학년 2반 박서준']);
+});
+test('금상, 은상처럼 짧은 상 이름도 학생마다 바뀐다', () => {
+  const list = readRoster('번호\t이름\t상\n1\t박서준\t금상\n2\t강하늘\t은상\n3\t문가온\t대상'), page = (text) => ({ items: [{ t: 'text', x: 50, y: 20, w: 60, size: 8, text }, { t: 'text', x: 50, y: 50, w: 60, size: 10, text: '김나래' }] });
+  for (const text of ['금상', '대상', '동상', '금 상', '글짓기 대상']) assert.deepEqual([0, 1, 2].map((r) => makeSlide(page(text), list, r, guessSpots(page(text), list)).page.items[0].text.replace(/ /g, '')), ['금상', '은상', '대상'], text);
 });

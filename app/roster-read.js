@@ -5,6 +5,8 @@
 // 글의 모양을 먼저 가리고(표, 번호를 앞에 적은 줄, 옆으로 죽 적은 이름, 모둠마다 한 줄, 칸마다 한 줄) 그 모양에 맞는 한 가지로만 읽는다.
 // 이름이 보이지 않으면 나누지 않고 줄마다 하나로 둔다: 낱말 카드와 문장도 여기로 들어온다.
 import { splitRows } from '../src/table.js';
+import { SEAT_WORD } from '../src/document.js';
+export { SEAT_WORD };
 
 export const ROSTER_LIMITS = Object.freeze({ rows: 500, cols: 20, cell: 1000 });
 
@@ -40,7 +42,8 @@ export function looksName(word, loose = false) {
 const FILE = /\.(?:hwpx?|pdf|docx?|pptx?|xlsx?|jpe?g|png|zip|txt)$/i;      // 걷은 파일의 이름('30201 김나래.hwp')
 const isFamily = (v) => (v.length === 1 ? FAMILY.includes(v) : v.length === 2 && LONG_FAMILY.test(v));
 // 이름 둘레에 붙은 것('3-1 김나래', '김나래(회장)', '이서준A', '김나래 학생')을 떼고 본다
-const bare = (v) => String(v ?? '').replace(FILE, '').replace(/[(（[［][^)）\]］]*[)）\]］]/g, ' ').trim().replace(/^[★☆]\s*/, '').replace(/^(?:\d{1,2}\s*(?:학년\s*|[-./]))?\d{1,5}\s*(?:반|번|[.)）:：])?\s*/, '').replace(/(?:입니다|이에요|예요)\.?$/, '').replace(/\s*(?:학생|어린이|님)$/, '').replace(/([\uac00-\ud7a3])\s?[A-Za-z\d]$/, '$1').trim();
+const STAR = /^[★☆*※]+\s*|\s*[★☆*※]+$/g;
+const bare = (v) => String(v ?? '').replace(FILE, '').replace(/[(（[［][^)）\]］]*[)）\]］]/g, ' ').trim().replace(STAR, '').replace(/^(?:\d{1,2}\s*(?:학년\s*|[-./]))?\d{1,5}\s*(?:반|번|[.)）:：])?\s*/, '').replace(/(?:입니다|이에요|예요)\.?$/, '').replace(/\s*(?:학생|어린이|님)$/, '').replace(/([\uac00-\ud7a3])\s?[A-Za-z\d]$/, '$1').trim();
 /** 칸 하나에 든 글이 사람 이름인가. 띄어 쓴 것은 '김 나래', '남궁 하늘', '김 나 래' 만 이름으로 본다('맑은 하늘' 은 아니다). */
 function person(v, loose = true) {
   if (String(v ?? '').length > 60) return false;
@@ -68,7 +71,7 @@ const NAME_HEAD = /^(?:이름|성명|성함|학생|학생명|수상자|참가자
 /** 이름 칸의 이름인가. 설문의 긴 물음('학생 이름을 적어 주세요')도 본다. */
 const nameHead = (v) => { const h = label(v); return NAME_HEAD.test(h) || (h.length < 40 && !NOT_PUPIL.test(h) && /^(?:(?:학생|자녀|아동|유아|원아|어린이|본인|신청자|참가자|대상자)의?(?:이름|성명|성함)|(?:이름|성명|성함)[을를]?(?:적|써|쓰|입력|작성))/.test(h)); };
 const PLAIN_NAME = /(?:이름|성명|성함)/;
-const WORKER = /^(?:담당|담당자|담당학생|맡은이|맡은사람|맡은학생|당번|당번학생|도우미|발표자|신청자|참여자|대상자|지원자|생일자|수료자|졸업생|선수|선수명|단원|대원|위원)$/;
+const WORKER = /^(?:담당|담당자|담당학생|맡은이|맡은사람|맡은학생|당번|당번학생|도우미|발표자|신청자|참여자|대상자|지원자|생일자|수료자|졸업생|선수|선수명|단원|대원|위원|봉사자|전입생|(?:이용|추천|신청|지원|참여|봉사)학생)$/;
 const OTHER_NAME = /^(?:(?:영어|영문)(?:이름|성명)|(?:이름|성명)(?:영어|영문))$/;      // 다른 이름 칸이 없을 때만 이름 칸으로 본다
 const TEAM_HEAD = /^(?:모둠|모둠이름|모둠명|조|팀|팀명|팀이름|학년|반|학급|학년반|요일)$/;
 const COUNT_HEAD = /^(?:번호|번|연번|순번|순|학번|출석번호|no|number)$/;
@@ -112,8 +115,6 @@ function notPupil(v) {
   const s = flat(v), same = /^([\uac00-\ud7a3]{2,4})[(（]?\d[)）]?$/.exec(s);      // '이상원1' 은 같은 이름을 가른 것이다
   return !(same && looksName(same[1], true)) && (TOTAL.some((t) => t.test(s)) || (groupish(v) && !(/조$/.test(s) && (looksName(s, true) || /^\D{2}$/.test(s)))) || /^(?:담임|교사|지도)[^:：]{0,4}[:：]/.test(s));
 }
-/** 자리표에서 사람이 앉지 않는 칸에 적는 말 */
-export const SEAT_WORD = /^(?:교탁|칠판|통로|복도|창가|창문|앞문|뒷문|출입문|문|빈자리|빈칸|티브이|tv|정수기|선풍기|사물함|앞|뒤)$/i;
 const TITLE = /(?:명단|명렬표|명렬|명부|현황|목록|일람표?|자리표|자리배치표?|좌석표)(?:입니다|이에요|예요|임)?[.!:：]?$/;
 const COUNTED = /[\s,，.]*[(（]?\s*(?:이상|총|합계|모두)\s*(?:총\s*)?\d+\s*명(?:입니다|이에요|임)?\s*[)）]?\s*\.?$/;
 
@@ -146,7 +147,7 @@ function teamLines(lines) {
     const m = TEAM_LINE[second ? 1 : 0].exec(line.replace(/^(\d{1,2}\s?(?:학년|모둠|조|팀|반))\s*[(（]\d+\s*명[)）]/, '$1'));
     if (!m || (!/[:：=–—-]/.test(m[2]) && !groupish(m[1])) || /^\d/.test(m[3]) || (isHead(m[1]) && !(second && (OFFICE.test(label(m[1])) || WORKER.test(label(m[1])) || MORE_HEADS.has(label(m[1])))))) return null;
     const list = pieces(m[3].replace(/^[(（](.*)[)）]$/, '$1')), n = list.filter((v) => person(v)).length;
-    if (!n || (!marked(m[3]) && !(n * 10 >= list.length * 6 && list.every(could)))) return null;
+    if ((!n && !(second && /[:：]/.test(m[2]) && list.every((v) => could(v) && !notPupil(v)))) || (!marked(m[3]) && list.length > 1 && !(n * 10 >= list.length * 6 && list.every(could)))) return null;
     if (/[:：=–—-]/.test(m[2])) every++;
     if (person(m[1], false)) called++;      // '도서', '방송' 처럼 이름 같은 당번이 섞여도 된다
     most = Math.max(most, list.length); pupils += n; rows.push(...list.map((v) => [m[1], v]));
@@ -339,6 +340,8 @@ function readText(raw) {
   if (COUNTED.test(tail) && peopled(lines)) { const rest = (head + tail.replace(COUNTED, '')).trim(); lines = [...lines.slice(0, -1), ...(rest ? [rest] : [])]; blanks = blanks.slice(0, blanks.findLastIndex(Boolean)).concat(rest || []); }
   if (lines.length > 2 && /^(?:끝|이상)(?:입니다)?[.!]*$/.test(lines.at(-1)) && peopled(lines.slice(0, -1))) { lines = lines.slice(0, -1); blanks = blanks.slice(0, blanks.findLastIndex(Boolean)); }
   if (!lines.length) return null;
+  // 모둠 줄 사이에 이름이 없는 줄('3모둠: 없음', '---')이 끼었으면 그 줄을 빼고 읽는다. 뺀 글은 빼고 읽은 글로 보인다.
+  if (second) { const part = lines.filter((line) => { const at = /^[^:：]{1,14}[:：]\s*/.exec(line)?.[0].length || 0, v = pieces(line.slice(at)); return v.length > 0 && (v.filter((w) => person(w)).length * 2 >= v.length || (at > 0 && v.every((w) => could(w) && !notPupil(w)))); }), got = part.length < lines.length && part.length * 2 > lines.length && teamLines(part); if (got) return got; }
   // 모둠마다 적은 글의 위아래에 붙은 제목이나 맺음말은 적게 떼어 내는 것부터 해 본다. 떼어 낸 글은 빼고 읽은 글로 보인다.
   for (let n = 0; n < 5 && lines.length - n > 1; n++) for (let a = Math.min(n, 2); a >= 0 && n - a < 3; a--) { const part = lines.slice(a, lines.length - n + a), got = sections(part) || teamLines(part); if (got) return got; }
   if (lines.length > 1 && (ROOM.test(lines[0]) || /^\d{1,2}반$/.test(flat(lines[0]))) && peopled(lines.slice(1))) shift();
@@ -384,7 +387,10 @@ function across(top, rows, headed) {
   if (C < 3 || !rows.length || rows.some((row) => !row[0]) || new Set(column(0)).size < rows.length) return null;
   const rest = Array.from({ length: C - 1 }, (_, i) => i + 1), filled = rest.filter((c) => column(c).length && !(heads && NOT_PUPIL.test(heads[c]))), full = filled.filter((c) => people(column(c), 0.6) && mostly(column(c), could, 0.8)), alike = heads && full.length === filled.length && (stem(full.map((c) => heads[c])) || (full.length > 1 && new Set(full.map((c) => heads[c])).size === 1 && nameHead(top[full[0]])));
   // 첫 칸이 모둠이거나, 이름 칸이 셋 넘게 나란하고 첫 칸은 이름이 아닌 것('무지개, 김나래, 강하늘, 문가온')
-  const many = full.length > 2 && full.length === filled.filter((c) => !column(c).every((v) => TOTAL.some((t) => t.test(flat(v))))).length && !mostly(column(0), (v) => person(v, rows.length === 1), 0.4) && (!top || alike) && (full.length === filled.length || !column(0).every((v) => /^\d+$/.test(v)));
+  const led = mostly(rows.filter((row) => row.slice(1).some(Boolean)).map((row) => row[0]), (v) => { const w = /^[^:：]{1,14}?(?:[:：]|\s)\s*(.+)$/.exec(v)?.[1]; return !!w && person(w, false) && !person(v); }, 0.5), given = (v) => /^[\uac00-\ud7a3]{2}$/.test(v) && could(v);
+  // 칸마다 두 글자뿐이면 성 없이 이름만 적은 자리표일 수 있다: 첫 칸의 학생이 모둠 이름이 되어 빠지지 않게 한다
+  const short = !top && !column(0).every(groupish) && rows.length > 1 && mostly(rows.flat().filter(Boolean), given, 0.9) && mostly(column(0), given, 0.8);
+  const many = !led && !short && full.length > 2 && full.length === filled.filter((c) => !column(c).every((v) => TOTAL.some((t) => t.test(flat(v))))).length && !mostly(column(0), (v) => person(v, rows.length === 1), 0.4) && (!top || alike) && (full.length === filled.length || !column(0).every((v) => /^\d+$/.test(v)));
   if (full.length < 2 || !(column(0).every((v) => groupish(v) || DAY.test(v)) || TEAM_HEAD.test(heads?.[0] || '') || alike || many)) return null;
   if (heads && !alike && (filled.length > full.length || rest.slice(1).some((c) => nameHead(top[c])) || (nameHead(top[1]) && rest.slice(1).some((c) => heads[c])))) return null;
   const roles = heads && !alike && !nameHead(top[1]) && rest.some((c) => top[c]);
@@ -418,7 +424,8 @@ function blocks(top, rows, over) {
   return { top: top && [...(add ? [groupHead(rooms)] : []), ...groups[0].map((c) => top[c])], rows: groups.flatMap((g, k) => rows.map((row) => [...(add && g.some((c) => row[c]) ? [rooms[k]] : add ? [''] : []), ...g.map((c) => (c < 0 ? '' : row[c]))])).filter((row) => row.some(Boolean)) };
 }
 // 이름처럼 보이는 칸이 여럿이면('소망반, 김나래', '우유, 강하늘') 성씨로 시작하는 말이 많고 서로 다르고 세 글자가 많은 칸
-const likely = (list, column) => list.map((c) => ({ c, n: column(c).filter((v) => person(v, false)).length + new Set(column(c)).size + column(c).filter((v) => flat(v).length === 3).length / 2 })).sort((a, b) => b.n - a.n || a.c - b.c)[0]?.c;
+const likely = (list, column) => { const sure = list.filter((c) => mostly(column(c), (v) => person(v, false), 0.7) && new Set(column(c)).size * 5 >= column(c).length * 4); return list.length === 2 && sure.length === 2 ? sure[0] : likeliest(list, column); };      // 이름 칸이 꼭 둘이면 앞이 학생이고 뒤는 보호자다
+const likeliest = (list, column) => list.map((c) => ({ c, n: column(c).filter((v) => person(v, false)).length + new Set(column(c)).size + column(c).filter((v) => flat(v).length === 3).length / 2 })).sort((a, b) => b.n - a.n || a.c - b.c)[0]?.c;
 function readTable(given, headed) {
   let rows = turned(given.map((row) => row.slice(0, 200).map(tidy)).filter((row) => row.some(Boolean))).map((row) => row.slice(0, ROSTER_LIMITS.cols)).filter((row) => row.some(Boolean)), above = 0;
   if (!rows.length) return null;
@@ -504,7 +511,8 @@ function leftOf(lines, table, name, top) {
     for (const w of rest) { const list = free(w), near = list.find((u) => u.l === best.l && u.k > best.k) || list.find((u) => u.l === best.l) || list[0]; if (near) near.used = true; }
   });
   // 사람 이름 같은가: 학생들 뒤나 사이에 있던 것은 외국 이름이나 드문 성일 수도 있다
-  const human = (v, at) => !/담임|교사|선생|지도|교장|교감|부장|전입|전학|전출|학교/.test(v) && !TITLE.test(flat(v)) && !TOTAL.some((t) => t.test(flat(v))) && (person(v) || namesIn([v], false).length > 0 || (at > 0 && could(v) && !/\d/.test(v)));
+  const moved = (v) => { const w = v.split(/[\s(（]/)[0]; return /전입|전학/.test(v) && w.length > 2 && !/전입|전학/.test(w) && person(w, false); };
+  const human = (v, at) => !/담임|교사|선생|지도|교장|교감|부장|전출|학교/.test(v) && (!/전입|전학/.test(v) || moved(v)) && !TITLE.test(flat(v)) && !TOTAL.some((t) => t.test(flat(v))) && (person(v) || namesIn([v], false).length > 0 || (at > 0 && could(v) && !/\d/.test(v)));
   spots.sort((a, b) => a.l - b.l || a.k - b.k);
   const out = [], stop = cut ? spots.at(-1) : null;
   lines.forEach((line, l) => {
@@ -552,15 +560,15 @@ export function readRoster(text, options = {}) {
   let other; try { other = readOnce(text, options); } finally { second = false; }
   const now = grade(other), found = new Set(now.names);
   // 처음에 찾은 학생을 하나도 잃지 않으면서, 학생이 늘거나 이름이 아닌 것이 줄었을 때만 바꾼다
-  // 다만 처음에 읽은 칸이 '보호자 성명' 칸이면 그 이름들은 학생이 아니다
-  const guardians = was.names.some((v) => NOT_PUPIL.test(label(v)) && PLAIN_NAME.test(v));
+  // 다만 처음에 읽은 칸이 '보호자' 나 '보호자 성명' 칸이면 그 이름들은 학생이 아니다
+  const guardians = was.names.some((v) => NOT_PUPIL.test(label(v)) && isHead(v));
   // '마늘 주스 양파' 처럼 두 글자 낱말뿐이면 이름이 아닐 때가 많다: 낱말 카드의 줄을 빼 버리지 않는다
   const better = now.pupils.filter((v) => v.length > 2).length * 2 < now.pupils.length || !now.pupils.length ? false : guardians ? now.pupils.length > 0 && !now.odd : was.people.every((v) => found.has(v)) && (now.pupils.length - was.pupils.length > Math.max(0, now.odd - was.odd) || (now.pupils.length === was.pupils.length && now.odd + now.lost < was.odd + was.lost));
   return better ? other : first;
 }
 /** 읽은 결과가 얼마나 그럴듯한가: people(사람 이름), pupils(그 가운데 '김나래 1' 처럼 번호가 붙지 않은 것), odd(이름 칸에 든 이름 아닌 것의 수), lost(이름인데 학생으로 읽지 않은 것의 수) */
 function grade(roster) {
-  const c = roster.rows.length ? nameColumn(roster) : 0, names = roster.rows.map((row) => flat(bare(row[c]))), tagged = new Set(names.filter((_, r) => /\d$/.test(roster.rows[r][c]))), people = names.filter((v, r) => person(roster.rows[r][c]) && !MORE_HEADS.has(v)), pupils = people.filter((v) => !tagged.has(v));      // '김나래 1' 은 번호가 붙은 것이다
+  const c = roster.rows.length ? nameColumn(roster) : 0, names = roster.rows.map((row) => flat(bare(row[c]))), tagged = new Set(names.filter((_, r) => /\d$/.test(roster.rows[r][c]))), people = names.filter((v, r) => person(roster.rows[r][c]) && !MORE_HEADS.has(v) && !WORKER.test(label(roster.rows[r][c]))), pupils = people.filter((v) => !tagged.has(v));      // '김나래 1' 은 번호가 붙은 것이다
   return { names, people, pupils, odd: names.length - pupils.length, lost: (roster.left || []).filter((v) => v.name || could(v.text)).length + (roster.aside || []).reduce((n, v) => n + v.names.length, 0) };
 }
 function readOnce(text, { headed, way } = {}) {
@@ -604,6 +612,8 @@ function readOnce(text, { headed, way } = {}) {
     const kept = rows.filter((row, r) => row[name] && !(full && extra(row)) && !(full && (notPupil(row[name]) || ((top || r) && /^(?:이름|성명)$/.test(label(row[name]))))));
     if (kept.length) rows = kept;
   }
+  // '김나래★' 의 별표는 상장에 찍지 않는다
+  if (name >= 0 && !plain) rows = rows.map((row) => { const v = row[name].replace(STAR, ''); return v !== row[name] && person(v) ? row.map((w, c) => (c === name ? v : w)) : row; });
   // '김나래(여)', '김나래 학생' 처럼 대부분에 붙은 말은 떼어 낸다
   if (name >= 0 && !tabbed && !plain) {
     const TAIL = /^(.+?)\s*[(（]([^()（）]*[^\d()（）][^()（）]*)[)）]$/, PUPIL = /\s*(?:학생|어린이)$/;
@@ -614,19 +624,22 @@ function readOnce(text, { headed, way } = {}) {
   const at = name >= 0 ? name : Math.max(0, cols.findIndex((c) => rows.some((row) => row[c] && !/^\d+$/.test(row[c])))), seen = lines.map((line) => { const v = line.split('\t'); return v.length > ROSTER_LIMITS.cols ? v.filter((w, c) => c < ROSTER_LIMITS.cols || person(w, false)).join('\t') : line; }), left = leftOf(seen, [...(top && !got.made ? [top] : []), ...rows], at, top && !got.made ? 1 : 0);
   return { head, rows: rows.slice(0, ROSTER_LIMITS.rows), headed: !!top && !got.made, cut: Math.max(0, rows.length - ROSTER_LIMITS.rows), ...(left.length ? { left } : {}), ...asideOf({ head, rows, top: got.made ? null : top, made: !!got.made, name: plain ? -1 : at, told: headed === true }) };
 }
+const REMARK = /^(?:전입|전학|전출|신입|복학|결석|지각|조퇴|불참|참석|참가|제출|미제출|완료|미완료|확인|쌍둥이|알레르기|임원)$/, ROLEISH = /(?:장|부|반|조|팀|담당|당번|도우미|대표|예정|학생)$/;
 /** 이름 칸이 아닌 곳에 든 이름: 모양을 잘못 읽었을 때도 학생이 조용히 빠지지 않게 한다. 짝이나 보호자처럼 다른 사람을 적는 칸(칸 이름이 있는 칸)은 알리지 않는다. */
 function asideOf({ head, rows, top, made, name, told }) {
   if (name < 0) return {};
   const mine = new Set(rows.map((row) => flat(bare(row[name])))), fresh = (list) => [...new Set(list.filter((v) => v && !mine.has(flat(bare(v)))))], out = [];
   head.forEach((h, c) => {
     if (c === name) return;
-    const cells = rows.map((row) => row[c]).filter((v) => v && !/^\d+$/.test(v)), kind = made ? 'made' : top?.[c] ? 'head' : '';
+    const cells = rows.map((row) => row[c]).filter((v) => v && !/^\d+$/.test(v) && (top || !REMARK.test(v))), kind = made ? 'made' : top?.[c] ? 'head' : '';
     // 펴서 읽은 모둠 이름에 든 사람('김나래 모둠')
     if (kind === 'made') { const list = fresh(cells.map((v) => v.replace(/\s*(?:모둠|조|팀)$/, (w) => (looksName(v, true) ? w : ''))).filter((v) => flat(v).length > 2 && person(v, false))); if (list.length > 1) out.push({ head: h, names: list }); return; }
     // '1모둠: 김나래' 처럼 앞말과 함께 적힌 이름
     const after = cells.map((v) => /^[^:：]{1,14}[:：]\s*(.+)$/.exec(v)?.[1]).filter((v) => v && person(v, false));
     if (after.length * 2 > cells.length) { out.push({ head: h, names: fresh(after) }); return; }
     if (kind === 'head' && !nameHead(h) && !groupish(h) && !person(h, false)) return;
+    // '마리아 산토스' 처럼 띄어 적은 외국 이름이 몇 개만 있으면 뒤의 말이 다른 칸으로 간다: 이름이 반만 들어간다고 알린다
+    if (!top && !made && cells.length * 3 < rows.length) { const torn = rows.filter((row) => row[c] && /^[\uac00-\ud7a3]{2,3}$/.test(row[name]) && /^[\uac00-\ud7a3]{2,5}$/.test(row[c]) && !REMARK.test(row[c]) && !ROLEISH.test(row[c]) && !ORDINARY.has(row[c])).map((row) => `${row[name]} ${row[c]}`); if (torn.length) { out.push({ head: h, names: torn, torn: true }); return; } }
     // 틀림없는 이름이 셋에 하나만 되어도 알린다. 이름만 든 칸이면 칸의 글 모두를, 다른 말과 섞였으면('1반은 김나래') 이름만
     const pure = cells.filter((v) => could(v)), some = namesIn(cells, false).filter((v) => flat(v).length > 2);
     if (pure.length * 5 >= cells.length * 4 && (people(cells, 0.3, false) || people(cells, 0.6))) out.push({ head: h, names: fresh(cells) });
@@ -660,6 +673,8 @@ export function kindOf(roster, c) {
   if (mostly(values, (v) => ROOM.test(v) && /[학반-]/.test(v), 0.9)) return 'room';
   if (mostly(values, (v) => /^\d{1,2}\s*학년$/.test(v), 0.9)) return 'grade';
   if (mostly(values, (v) => /^\d{1,2}\s*반$/.test(v), 0.9)) return 'class';
+  // 이름 바로 앞 칸에 수만 있으면 번호다: 전학생 한 명이나 차례대로가 아닌 명단도
+  if (nameHead(roster.head[c + 1] || '') && values.length * 2 > roster.rows.length && values.every((v) => /^\d{1,3}$/.test(v)) && (values.length === 1 || new Set(values).size > 1)) return 'number';
   if (mostly(values, (v) => /^\d{1,2}\s*번$/.test(v), 0.9) || (values.length > 1 && values.every((v, i) => /^\d{1,3}$/.test(v) && (!i || Number(v) > Number(values[i - 1]))))) return 'number';
   return mostly(values, (v) => /[\uac00-\ud7a3]상$/.test(v), 0.9) ? 'prize' : '';
 }

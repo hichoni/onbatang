@@ -13,7 +13,7 @@ import {parse} from 'acorn';
 import {posix, resolve, relative, sep, isAbsolute} from 'node:path';
 
 export const PAGE='app/index.html',ENTRY='app/index.bundle.js',CHUNK_PREFIX='app/chunk-';
-const OUT='app',LATER_MAX=100000;
+const OUT='app',LATER_MAX=100000,LATER=['app/roster-panel.js','src/qr-dialog.js'];
 const text=bytes=>typeof bytes==='string'?bytes:new TextDecoder().decode(bytes);
 /** 묶지 않고 원래 파일을 부르는 것: 고치지 않고 옮긴 배포본. */
 export const keepOwnFile=path=>/(^|\/)vendor\//.test(path)||path==='app/html-lesson-bundle.js';
@@ -117,10 +117,10 @@ export async function bundleApp(files,{version=''}={}){
  const serialized=checkSerialized(sources,texts),renamed=checkRenamed(sources,texts);
  // 미리 받기: 입구와 모든 조각(과 그것들이 바로 부르는 원래 파일)을 처음부터 함께 받는다. 조각 대부분은 시작하면서 차례로 부르고,
  // 나중에 쓰는 조각은 작아서(모두 합쳐 50KB 안팎) 한꺼번에 받는 편이 한 단계씩 기다리는 것보다 빠르다.
- // 나중에 쓰는데 큰 것(HTML 고치기)은 쓸 때 받는다.
+ // 나중에 쓰는데 큰 것(HTML 고치기)과 가끔 여는 창(LATER: 명단, QR 코드)은 쓸 때 받는다.
  const byFile=new Map(outputs.map(o=>[o.file,o])),preload=[];
  const add=file=>{if(preload.includes(file))return;preload.push(file);for(const i of byFile.get(file)?.imports||[])if(i.kind==='import-statement')add(i.external?posix.normalize(posix.join(OUT,i.path)):i.path.replace(/^\//,''));};
- add(ENTRY);for(const o of outputs)if(o.file.endsWith('.js')&&o.bytes<=LATER_MAX)add(o.file);
+ add(ENTRY);for(const o of outputs)if(o.file.endsWith('.js')&&o.bytes<=LATER_MAX&&!LATER.includes(site(o.entryPoint||'').replace(/^\//,'')))add(o.file);
  const v=version?'?v='+version:'',rel=f=>'./'+posix.relative(OUT,f);
  const links=preload.map(f=>`  <link rel="modulepreload" href="${rel(f)}${f===ENTRY?v:''}" />`).join('\n');
  const page=html.replace(scripts[0][0],`<script type="module" src="${rel(ENTRY)}${v}"></script>`).replace('</head>',links+'\n</head>');

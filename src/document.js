@@ -30,6 +30,8 @@ export function nameTexts(slide) {
   }
   return out.map((text) => String(text || '').trim()).filter(Boolean);
 }
+/** 자리표에서 사람이 앉지 않는 칸에 적는 말 */
+export const SEAT_WORD = /^(?:교탁|칠판|통로|복도|창가|창문|앞문|뒷문|출입문|문|빈자리|빈칸|티브이|tv|정수기|선풍기|사물함|앞|뒤)$/i;
 /** 지금 학생 이름이 든 장인가(나누기 전에 알리는 데 쓴다) */
 export const hasNames = slide => nameTexts(slide).length > 0;
 /** 글(text)에 from 의 이름이 아직 남아 있는가. 이름을 고쳐 쓰는 중('김나래' → '김나라')이면 남은 것으로 본다. */

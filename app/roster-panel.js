@@ -4,7 +4,8 @@
 import { el, openModal, closeModal } from './ui.js';
 import { fitCells, fitWords, loadFonts } from './deck-fit.js';
 import { addPupil, dropPupil, kindOf } from './roster-read.js';
-import { ROSTER_LIMITS, copyPage, crosses, fillTable, guessSpots, makeSlide, nameColumn, readRoster, sameWords, seatsOf, spotsOf, wordsOf } from './roster.js';
+import { ROSTER_LIMITS, bare, copyPage, crosses, fillTable, guessSpots, looksName, makeSlide, nameColumn, readRoster, sameWords, seatsOf, spotsOf, wordsOf } from './roster.js';
+export { alike } from './roster.js';
 import { nameTexts } from '../src/document.js';
 import { autoSized, cleanItem } from '../src/model.js';
 import { growTables, tableLow } from '../src/table-fit.js';
@@ -135,14 +136,16 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
     const here = document.activeElement;
     prev.disabled = state.at < 1; next.disabled = state.at > people() - 2;
     if (here === next && next.disabled) prev.focus(); else if (here === prev && prev.disabled) next.focus();
-    say.classList.toggle('warn', out.over || (!each && !!seated?.left) || (linked() && nameless()));
+    // 장에 적힌 번호('7번')에 이은 칸이 없으면 장마다 그 번호가 찍힌다. 이미 만든 학생의 장이면 앞 학생의 번호라서 더 눈에 띄게 알린다
+    const number = each && state.roster && linked() && !nameless() ? spots.flatMap((s) => [...s.text.matchAll(/(?<!\d)\d{1,2}\s*번(?!째|호|길)/g)].map((m) => ({ key: s.key, start: m.index, end: m.index + m[0].length, text: m[0], alone: s.text.length < 30 }))).find((n) => n.alone && !state.links.flat().some((o) => crosses(o, n)))?.text : '';
+    say.classList.toggle('warn', out.over || (!each && !!seated?.left) || (linked() && nameless()) || (!!number && filled.length > 0));
     const read = told; told = '';      // 막 읽었으면 몇 명인지 먼저 알린다(화면을 읽어 주는 프로그램도 듣게 여기에 적는다)
     say.textContent = read + (!state.roster ? '명단을 붙이면 학생의 장이 여기에 보여요.'
       : !each ? seatText()
       : !spots.some((s) => s.text.trim()) ? '이 장에는 바꿀 글이 없어요. 창을 닫고 이름이 들어갈 글을 먼저 적어 주세요.'
       : !linked() ? '칸을 하나 고르고, 그림에서 바꿀 글을 눌러 주세요.'
       : nameless() ? `이름이 아직 들어가지 않아요. ${state.active === nameColumn(state.roster) ? '그림에서' : '“넣을 자리”에서 이름 칸을 고른 뒤, 그림에서'} 이름이 들어갈 글을 눌러 주세요.`
-      : out.over ? '이 학생의 글은 길어서 아래로 늘어나요. 겹치는 글이 없는지 봐 주세요.' : '테두리가 있는 글이 학생마다 바뀌어요.');
+      : out.over ? '이 학생의 글은 길어서 아래로 늘어나요. 겹치는 글이 없는지 봐 주세요.' : `테두리가 있는 글이 학생마다 바뀌어요.${number ? ` “${number}”은 모든 장에 똑같이 들어가요.` : ''}`);
   }
   const seatText = () => {
     if (!seated) return '';
@@ -191,13 +194,15 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
     }).filter((v) => spots.some((s) => s.key === v.key)).sort((a, b) => a.near - b.near)[0];
     if (!here) return;
     before = null;
-    const ref = here.word ? toSource(here.key, here.word.start, here.word.end) : { key: here.key, start: 0, end: spots.find((s) => s.key === here.key).text.length };
+    const ref = here.word ? trim(toSource(here.key, here.word.start, here.word.end)) : { key: here.key, start: 0, end: spots.find((s) => s.key === here.key).text.length };
     // 이미 다른 칸이 들어가는 글이면 빼앗지 않고 그 칸을 고른다. 칸을 손으로 고른 뒤에 누르면 그 칸으로 바꾼다
     const owner = state.links.findIndex((refs) => refs.some((o) => crosses(o, ref)));
     if (owner >= 0 && owner !== state.active && !picked) { state.active = owner; told = `여기에는 “${short(state.roster.head[owner], 14)}” 칸이 들어가요. 바꾸려면 “넣을 자리”에서 칸을 먼저 골라 주세요. `; paintLinks(); void draw(); return; }
     picked = false;
     link(state.active, ref);
   }
+  // 이름을 이을 때는 누른 낱말에서 이름만: '김나래의 자리' 의 '의' 와 '이름:' 은 남긴다
+  const trim = (ref) => { const text = spots.find((s) => s.key === ref.key)?.text.slice(ref.start, ref.end) || ''; if (state.active !== nameColumn(state.roster) || !text || /\s/.test(text.trim())) return ref; const b = bare({ text, start: ref.start, end: ref.end }, true); return b.end > b.start ? { key: ref.key, start: b.start, end: b.end } : ref; };
   stage.style.setProperty('--roster-ratio', String(aspect));
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => paintMarks()) : null;
   watch?.observe(stage);
@@ -291,7 +296,7 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
         el('thead', {}, el('tr', {}, ...roster.head.map((h) => el('th', { scope: 'col', text: short(h, 14) })), el('th', { scope: 'col', 'aria-label': '빼기' }))),
         el('tbody', {}, ...roster.rows.map((row, r) => el('tr', {}, ...row.map((v) => el('td', { text: short(v, 20) })), el('td', {}, people() > 1 ? el('button', { class: 'cv-roster-drop', type: 'button', title: '명단에서 빼기', 'aria-label': `${nameAt(r) || `${r + 1}번째 줄`} 빼기`, dataset: { rosterDrop: '' }, onClick: () => change(dropPupil(state.roster, r), state.at > r ? state.at - 1 : state.at, r, row[nameColumn(state.roster)]) }, '×') : '')))))),
       el('p', { class: 'cv-roster-total', dataset: { rosterTotal: '' } }, el('b', { text: `모두 ${people()}명` }), `이에요. 빠진 사람이 없는지 위에서 봐 주세요.${roster.cut ? ` ${ROSTER_LIMITS.rows}명까지만 읽어서 뒤의 ${roster.cut}명은 빠졌어요.` : ''}`),
-      skipped(roster), ...(roster.aside || []).map((v) => ({ ...v, names: v.names.filter((n) => v.head === '첫 줄' || roster.rows.some((row) => row.some((w) => w.includes(n)))) })).filter((v) => v.names.length).map((v) => el('p', { class: 'cv-down-note warn', dataset: { rosterAside: '' }, text: `“${short(v.head, 14)}”에도 이름처럼 보이는 글이 ${v.names.length}개 있어요(${v.names.slice(0, 3).map((n) => short(n, 8)).join(', ')}${v.names.length > 3 ? ' 등' : ''}). 이 사람들도 학생이면 읽는 방법을 “사람 이름만 골라서”로 바꿔 주세요.` })),
+      skipped(roster), ...(roster.aside || []).map((v) => ({ ...v, names: v.names.filter((n) => v.torn || v.head === '첫 줄' || roster.rows.some((row) => row.some((w) => w.includes(n)))) })).filter((v) => v.names.length).map((v) => el('p', { class: 'cv-down-note warn', dataset: { rosterAside: '' }, text: v.torn ? `“${short(v.names[0], 16)}”처럼 이름이 두 칸으로 나뉜 학생이 ${v.names.length}명 있어요. 앞의 말만 이름으로 들어가니, 모두 이름이면 붙여 적어서 다시 붙여 주세요.` : `“${short(v.head, 14)}”에도 이름처럼 보이는 글이 ${v.names.length}개 있어요(${v.names.slice(0, 3).map((n) => short(n, 8)).join(', ')}${v.names.length > 3 ? ' 등' : ''}). 이 사람들도 학생이면 읽는 방법을 “사람 이름만 골라서”로 바꿔 주세요.` })),
       wayField(),
       kept.way === 'names' ? '' : el('label', { class: 'cv-roster-check' }, head, ' 첫 줄은 칸 이름이에요'),
       el('div', { class: 'cv-roster-do' },
@@ -347,7 +352,7 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
   const nodes = spots.map((s) => {
     const text = short(s.text, 22), whole = { key: s.key, start: 0, end: s.text.length };
     if (s.cell) return { s, label: '', list: [[whole, `${placeOf(s.key)}: ${text || '빈칸'}`]] };
-    return { s, label: text, list: s.words.length > 1 ? [[whole, `전체: ${text}`], ...s.words.map((w) => [{ key: s.key, start: w.start, end: w.end }, short(w.text)])] : [[whole, text]] };
+    return { s, label: text, list: s.words.length > 1 ? [[whole, `전체: ${text}`], ...s.words.flatMap((w) => { const b = bare(w, true), all = [{ key: s.key, start: w.start, end: w.end }, short(w.text)]; return b.text && b.text !== w.text && looksName(b.text, true) ? [[{ key: s.key, start: b.start, end: b.end }, short(b.text)], all] : [all]; })] : [[whole, text]] };
   }).filter((n) => n.s.cell || n.s.text.trim());
   function choices(now) {
     const option = ([ref, text]) => el('option', { value: valueOf(ref) }, text), extra = now && !nodes.some((n) => n.list.some(([ref]) => valueOf(ref) === valueOf(now)));

@@ -355,3 +355,16 @@ test('시작한 사람이 사진처럼 큰 것을 넣고 바로 닫아도, 마�
   assert.deepEqual(ended, ['host']);
   assert.equal(doc.state.slides.find((d) => d.id === 'p1').items.some((it) => it.id === 'big'), true);
 });
+test('그림을 여는 사이에 시작한 사람이 끝내면, 받은 것을 다 끼운 뒤에 끝났다고 알린다', async (t) => {
+  const b = bus(), hostDoc = fakeDoc(deck()), doc = fakeDoc(), log = [], open = doc.open;
+  doc.open = async (...args) => { log.push('open'); await new Promise((done) => setTimeout(done, 150)); await open(...args); log.push('opened'); };
+  const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: hostDoc, ...fast, beat: 5000 });
+  const guest = createCoSession({ role: 'guest', wire: createWire(b.join(), { me: 'guest0000001' }), me: { id: 'guest0000001', name: '친구' }, doc, ...fast, beat: 5000, on: { end: (reason) => log.push(reason) } });
+  t.after(() => { host.close(); guest.close(); });
+  await until(() => log.includes('open'));
+  hostDoc.state.slides[0].items.push(text('late', { text: '마지막' })); host.changed(); host.close();
+  await until(() => log.includes('host'), 5000);
+  assert.deepEqual(log, ['open', 'opened', 'host']);
+  assert.equal(doc.state.slides.find((d) => d.id === 'p1').items.some((it) => it.id === 'late'), true);
+  assert.equal(guest.live(), false);
+});

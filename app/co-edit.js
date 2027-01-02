@@ -360,6 +360,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
         if (m.k === 'op') take(m);
         else if (m.k === 'commit') commit(m);
         else if (m.k === 'full') { if (host) sendFull(m.to); else await full(m); }
+        else if (m.k === 'end') end('host');
       }
     } finally { draining = false; }
   }
@@ -409,6 +410,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     try {
       if (first) await doc.open(m.state, plain(m.info) ? m.info : {});
       else doc.replace(m.state);
+      if (ended) return;
     } catch (error) {
       console.warn(error);
       if (first) { call(on.error, String(error?.message || error)); close(); return; }
@@ -494,7 +496,8 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       return;
     }
     if (m.k === 'here') { const p = peers.get(m.from); if (p) { where(p, m); tellPeers(); } return; }
-    if (m.k === 'end') end('host');
+    // 그림을 여는 중이거나 아직 끼우지 못한 것이 있으면, 그것을 다 끼운 뒤에 끝낸다
+    if (m.k === 'end') { if (phase !== 'waiting' && (draining || inbox.length)) { inbox.push(m); drain(); } else end('host'); }
   });
 
   if (host) {

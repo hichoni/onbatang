@@ -35,6 +35,11 @@ test('the public 온바탕 page loads one bundle instead of ninety modules found
   assert.match(r.page, /<link rel="stylesheet" href="\.\.\/src\/editor\.css\?v=/, 'styles stay');
   const listed = [...r.page.matchAll(/<link rel="modulepreload" href="\.\/([^"?]+)/g)].map((m) => posix.normalize('app/' + m[1]));      // app/ 밖(src/vendor)의 파일도 있다
   assert.deepEqual(listed, r.preload); assert.equal(listed[0], ENTRY);
+  // 가끔 여는 창(명단, QR 코드)은 첫 화면에서 받지 않는다
+  const first = r.preload.filter((f) => r.outputs[f]).map((f) => r.outputs[f]).join('\n');
+  const every = Object.values(r.outputs).join('\n');
+  for (const word of ['cv-roster-input', 'fe-qr-preview']) { assert.ok(every.includes(word), word); assert.ok(!first.includes(word), `첫 화면에서 받아요: ${word}`); }
+  assert.ok(r.externals.includes('src/vendor/qrcode.js') && !r.preload.includes('src/vendor/qrcode.js'));
   assert.ok(r.externals.includes('app/html-lesson-bundle.js') && r.externals.includes('app/pdf/vendor/pdf.min.mjs'), 'shipped builds stay their own files');
   const all = Object.values(r.outputs).join('\n');
   for (const file of ['src/math-dialog.js', 'app/pdf-import.js', 'app/fonts.js', 'src/export.js', 'app/pptx-import/client.js']) {

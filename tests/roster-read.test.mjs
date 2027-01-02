@@ -1,7 +1,7 @@
 // 붙인 글의 모양마다 명단을 바르게 읽는지: 표, 번호를 적은 줄, 옆으로 적은 이름, 모둠마다 한 줄, 한글 문서의 표, 그리고 이름이 아닌 글.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addPupil, dropPupil, nameColumn, readRoster } from '../app/roster-read.js';
+import { addPupil, dropPupil, kindOf, nameColumn, readRoster } from '../app/roster-read.js';
 
 const names = (text, more) => { const r = readRoster(text, more), c = nameColumn(r); return r.rows.map((row) => row[c]); };
 const three = ['김나래', '강하늘', '문가온'], six = [...three, '박지우', '이솔', '최한결'];
@@ -241,4 +241,40 @@ test('드문 모양을 위한 넓은 규칙은 먼저 읽은 것보다 나을 �
     ['제목과 맺음말이 붙은 쉼표 표', '<방과후 바둑반>\n번호, 이름, 성별\n1, 김나래, 여\n2, 강하늘, 남\n3, 문가온, 여\n이상 3명', three],
     ['맺음말이 붙은 한글 표', '번호\n이름\n하교\n1\n김나래\n도보\n2\n강하늘\n버스\n3\n문가온\n방과후\n확인 부탁드립니다.', three],
   ]);
+});
+const allIn = (r) => JSON.stringify([r.rows, r.left || [], r.aside || []]);
+test('모둠마다 한 줄인 명단 사이에 다른 줄이 끼어도 모둠의 첫 학생이 말없이 빠지지 않는다', () => {
+  const team = ['1모둠: 김나래, 강하늘, 문가온, 박지우', '2모둠: 이솔, 최한결, 정하은, 윤지호', '4모둠: 한서윤, 오민준, 서예린, 권도윤', '5모둠: 안시우, 송유나, 임채원, 조은우'];
+  const pupils = team.flatMap((line) => line.split(': ')[1].split(', '));
+  for (const odd of ['3모둠: 없음', '---', '<오후반>', '3모둠:', '※ 5모둠은 다음 주에']) assert.deepEqual(names([...team.slice(0, 2), odd, ...team.slice(2)].join('\n')), pupils, odd);
+  for (const odd of ['(결석: 이서준)', '이서준, 유지안']) { const all = allIn(readRoster([...team.slice(0, 2), odd, ...team.slice(2)].join('\n'))); for (const v of pupils) assert.ok(all.includes(v), `${odd}: ${v}`); }
+  assert.deepEqual(names([team[0], team[1], '3모둠: 없음', team[2]].join('\n')), pupils.slice(0, 12), '뒤에 한 모둠만 남아도');
+  const plain = team.map((line) => line.replace(':', '')); assert.deepEqual(names([...plain.slice(0, 2), '---', ...plain.slice(2)].join('\n')), pupils);
+});
+test('신청자나 지원자 칸은 학생이고 보호자 칸은 아니다', () => {
+  for (const head of ['신청자', '지원자', '선수', '봉사자', '전입생', '이용학생', '추천학생']) {
+    assert.deepEqual(names(`연번\t${head}\t학년\t보호자\t연락처\n1\t김나래\t3\t김철수\t010-1111-2222\n2\t강하늘\t3\t강민수\t010-1111-3333\n3\t이솔\t3\t이영희\t010-1111-4444`), ['김나래', '강하늘', '이솔'], head);
+    assert.deepEqual(names(`번호\t${head}\t학년\n1\t김나래\t3\n2\t강하늘\t3`), ['김나래', '강하늘'], head);
+  }
+  assert.deepEqual(names('1\t김나래\t김철수\n2\t강하늘\t강민수\n3\t이솔\t이영희'), ['김나래', '강하늘', '이솔'], '칸 이름이 없으면 앞 칸이 학생이다');
+});
+test('성 없이 적은 자리표의 첫 칸도 학생이다', () => {
+  const grid = '시은\t하준\t서연\t현우\t지호\n하윤\t지안\t서준\t민서\t민재\n예은\t유진\t도현\t지우\t우진\n가은\t지유\t도윤\t이안\t유찬', all = allIn(readRoster(grid));
+  for (const v of grid.split(/\s/)) assert.ok(all.includes(`"${v}"`), v);
+  assert.equal(readRoster(grid).rows.length, 20);
+  assert.equal(readRoster('현장체험학습 참가 학생 명단입니다.\n1모둠\t남궁하늘\t장하은\t홍채원\n담임 김철수').rows.length, 3, '맺음말의 담임은 모둠 줄이 아니다');
+  assert.equal(readRoster('무지개\t김나래\t강하늘\t문가온\n해님\t박지우\t이솔\t최한결').rows.length, 6, '모둠 이름은 그대로 모둠이다');
+});
+test('별표나 전입 표시가 붙은 학생도 읽거나 이름 같은 글로 알리고, 잘린 외국 이름을 알린다', () => {
+  const rest = ['강하늘', '문가온', '박지우', '이솔'];
+  for (const first of ['김나래★', '*김나래', '★김나래', '김나래*']) assert.deepEqual(names([first, ...rest].join('\n')), ['김나래', ...rest], first);
+  assert.deepEqual(names([...rest, '김나래★'].join('\n')), [...rest, '김나래']);
+  const moved = readRoster(`${rest.join('\n')}\n한지우 3/2 전입`);
+  assert.ok(moved.rows.some((row) => row.join().includes('한지우')) || moved.left.some((v) => v.name && v.text.includes('한지우')), JSON.stringify(moved));
+  const torn = readRoster('1. 김나래\n2. 마리아 산토스\n3. 강하늘\n4. 마이클 존슨\n5. 문가온\n6. 박지우\n7. 이솔\n8. 최한결');
+  assert.ok(allIn(torn).includes('마리아 산토스'), allIn(torn));
+  assert.equal(readRoster('1. 김나래\n2. 강하늘 전입\n3. 문가온\n4. 박지우\n5. 이솔').aside, undefined, '전입은 이름이 아니다');
+});
+test('칸 이름이 없어도 이름 바로 앞의 수는 번호다', () => {
+  for (const [text, want] of [['26\t문가온', 'number'], ['15\t김나래\n7\t강하늘\n16\t문가온', 'number'], ['1\t김나래\n2\t강하늘\n1\t문가온\n2\t이솔', 'number'], ['3\t김나래\n3\t강하늘\n3\t문가온', '']]) assert.equal(kindOf(readRoster(text), 0), want, text);
 });

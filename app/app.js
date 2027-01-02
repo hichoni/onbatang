@@ -12,7 +12,7 @@ import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
-import {newId,legacyId,cleanSize,nameTexts,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
+import {newId,legacyId,cleanSize,nameTexts,SEAT_WORD,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
 import {newPixelActivity,pixelArtCover,pixelArtResult} from '../src/pixel-art.js';
 import {mountPixelArt,createPixelArtSetup,pixelArtImage} from './pixel-art.js';
 import {photoStudySetup,studyBitmap} from './photo-study.js';
@@ -84,9 +84,6 @@ import { moveToTrash, restoreRecords, listTrash, readTrashed, dropTrash, sweepTr
 import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
 import { openStylePanel } from './style-panel.js';
 import { openMyTemplates } from './my-templates-panel.js';
-import { openRosterPanel } from './roster-panel.js';
-import { SEAT_WORD } from './roster-read.js';
-import { alike } from './roster.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
 import { createPptx } from './pptx.js';
@@ -2382,10 +2379,18 @@ function openDeckStyle(O) {
   });
 }
 // 명단으로 여러 장: 지금 장을 본으로 삼아 학생마다 한 장씩 만들거나, 표의 칸에 이름을 차례로 넣는다(roster-panel.js).
-function openRoster(O) {
-  if (O.closed || O.aiWorking || O.inlineImport || videoBusy(O)) return;
+// 명단을 읽는 코드가 커서 창은 처음 쓸 때 받는다.
+async function openRoster(O) {
+  const free = () => !(O.closed || S.open !== O || O.aiWorking || O.inlineImport || videoBusy(O));
+  if (O.rosterComing || !free()) return;
+  let kit = null;
+  O.rosterComing = true;
+  try { kit = await import('./roster-panel.js'); }
+  catch (error) { console.error(error); toast('명단 창을 열지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4000); return; }
+  finally { O.rosterComing = false; }
+  if (!free() || document.querySelector('.modal-backdrop, .cv-show')) return;      // 받는 사이에 다른 일을 시작했다
   const aspect = aspectOf(O.record), page = O.editor.getDesign(), was = JSON.stringify(page);
-  openRosterPanel({
+  kit.openRosterPanel({
     slide: page, aspect, view: (slide) => slideView(slide, aspect, 360), room: MAX_SLIDES - O.slides.length, account: accountFor(O.record),
     // 같이 고치는 중에는 자료 전체를 되돌릴 수 없어서 본으로 쓴 장을 남기는 쪽을 처음 값으로 둔다
     keep: !undoOn(O), note: undoOn(O) ? '' : '같이 고치는 중에는 만든 장을 한 번에 되돌릴 수 없어서 지금 장을 남겨 둬요.', live: () => !!O.co,
@@ -2394,7 +2399,7 @@ function openRoster(O) {
       const now = currentSlides(O), at = O.at, made = (s) => nameTexts(s).length > 0;
       // 이미 만든 학생들의 장에 더할 때는 그 장들 뒤에 이어 넣는다
       let end = at;
-      if (keep && !table && made(now[at])) while (now[end + 1] && made(now[end + 1]) && alike(now[end + 1], now[at])) end++;
+      if (keep && !table && made(now[at])) while (now[end + 1] && made(now[end + 1]) && kit.alike(now[end + 1], now[at])) end++;
       // 창을 띄운 사이에 본으로 쓴 장이 바뀌었으면(같이 고치는 사람) 그 일을 덮어쓰지 않게 그만둔다
       if (now[at]?.id !== page.id || JSON.stringify(now[at]) !== was) return '그사이에 지금 장이 바뀌었어요. 창을 닫고 다시 열어 주세요.';
       // 본으로 쓴 장을 갈음하는 첫 장은 그 장의 이름표를 그대로 쓴다: 여러 파트의 장을 섞어 놓은 차례가 이름표로 적혀 있다
@@ -4628,8 +4633,7 @@ async function coOpen(ctx, code, state, info) {
   openDesign(saved, false);
   const O = S.open;
   ctx.O = O;
-  O.co = ctx.session;
-  O.coCode = code;
+  if (!ctx.ended) { O.co = ctx.session; O.coCode = code; }      // 여는 사이에 끝난 모임이면 평범한 내 그림으로 둔다
   paintCo(O);
 }
 function coEvents(ctx) {
@@ -4641,6 +4645,7 @@ function coEvents(ctx) {
     error: (message) => { ctx.error = message; },
     end: (reason) => {
       const O = ctx.O;
+      ctx.ended = true;
       if (O && O.co === ctx.session) {
         O.co = null;
         O.coQr = '';

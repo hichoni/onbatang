@@ -33,7 +33,7 @@ export function wordsOf(text) {
 export function spotsOf(slide) {
   const out = [];
   (slide?.items || []).forEach((it, item) => {
-    if (it?.t === 'text') out.push({ key: String(item), item, text: it.text || '', words: wordsOf(it.text || '') });
+    if (it?.t === 'text') out.push({ key: String(item), item, text: it.text || '', words: wordsOf(it.text || ''), ...(it.who ? { who: true } : {}) });
     else if (it?.t === 'table') {
       const C = it.cols.length, owners = tableOwners(it);
       it.cells.forEach((cell, at) => {
@@ -73,14 +73,16 @@ function besideLabel(slide, spot, spots) {
   const near = [cellAt(t, own.r, own.c + own.cs), t.rows.length === 2 && own.r === 0 ? cellAt(t, 1, own.c) : null].find((v) => v && !(v.cell.text || '').trim());
   return near ? spots.find((s) => s.key === `${spot.item}:${near.r}:${near.c}`) : null;
 }
-const NAME_CELL = /^(?:학생)?(?:이름|성명)$/;
+const NAME_CELL = /^(?:학생)?(?:이름|성명)$/, SAMPLE = '김나래';      // 틀의 보기 이름
 const ROLE = /(?:교장|교감|원장|담임|교사|선생|강사|작가|지은이|회장|위원장|보호자)/;
-// 낱말 둘레의 괄호와 문장부호, 이름에 붙은 토씨를 뗀 자리
-function bare(word) {
-  const lead = word.text.match(/^[([{<'"“‘「『]*/)[0].length;
+/** 낱말 둘레의 괄호와 문장부호, 이름에 붙은 토씨와 앞의 '이름:' 을 뗀 자리. wide: 사람이 누른 낱말이라 이름이 틀림없을 때는 더 많은 말('와', '입니다', '(3학년)', '♡')을 뗀다 */
+export function bare(word, wide = false) {
+  const lead = word.text.match(/^(?:(?:이름|성명)[:：](?=.))?[([{<'"“‘「『]*/)[0].length;
   let text = word.text.slice(lead).replace(/[)\]}>'"”’」』.,!?:;~]+$/, '');
   const cut = text.match(/^(.+?)\s*(?:에게|이의|의|은|는|이|가|님|아|야)$/)?.[1];
-  if (!looksName(text) && !NAME_MARK.test(flat(text)) && flat(cut).length > 2 && (looksName(cut, true) || NAME_MARK.test(flat(cut)))) text = cut;
+  // 세 글자('이가을', '김사랑')는 그대로 이름일 수 있으므로 '의', '와' 만 뗀다
+  if (wide && (/[의와]$/.test(text) || !(looksName(text) || (flat(text).length < 4 && looksName(text, true))))) { const own = text.match(/^(.+?)\s*(?:[([{（［<].*|[^0-9A-Za-z\uac00-\ud7a3○◯〇●]+.*|에게|이의|의|은|는|이|가|을|를|와|과|랑|이랑|도|네|님|아|야|입니다|이에요|예요)$/)?.[1]; if (own && flat(own).length > 1 && (looksName(own, true) || NAME_MARK.test(flat(own)))) text = own; }
+  else if (!looksName(text) && !NAME_MARK.test(flat(text)) && flat(cut).length > 2 && (looksName(cut, true) || NAME_MARK.test(flat(cut)))) text = cut;
   return { start: word.start + lead, end: word.start + lead + text.length, text };
 }
 // 이름이 들어갈 자리의 후보마다 점수를 매긴다: 둘레를 보고(반 번호 뒤, 홀로 놓인 글) 가리고, 교장이나 담임의 이름은 뺀다
@@ -100,12 +102,15 @@ function nameSpot(slide, spots) {
       const alone = words.length === 1, whole = alone && line[0].trim() === spot.text.trim();
       words.forEach((word, i) => {
         const { start, end, text } = bare(word), before = words.slice(0, i).reverse().find((w) => /[0-9A-Za-z\uac00-\ud7a3]/.test(w.text))?.text || '', after = words[i + 1]?.text || '';
-        const placed = /(?:학년|반|번)$/.test(before) || NAME_LABEL.test(label(before)), called = /^(?:어린이|학생|친구|유아|군|양|님|귀하)/.test(after);
+        // '3학년 2반 김나래' 와 '소망반 김나래' 의 뒤다. '우리 반 지킴이', '3학년 구구단 외우기 대회에서' 는 아니다
+        const two = words.slice(0, i).reverse().find((w) => w.text !== before && /[0-9A-Za-z\uac00-\ud7a3]/.test(w.text))?.text || '', last = i === words.length - 1 || /^[^0-9A-Za-z\uac00-\ud7a3]/.test(after);
+        const placed = (last || words.length < 4 || /번$/.test(before) || /^(?:어린이|학생|친구|유아|군|양|님|귀하)/.test(after)) && (/^(?:학년|반|번)$/.test(before) ? /\d$/.test(two) : /(?:학년|반|번)$/.test(before) && before !== '우리반') || NAME_LABEL.test(label(before)), called = /^(?:어린이|학생|친구|유아|군|양|님|귀하)/.test(after);
         let score = 0;
         if (NAME_MARK.test(flat(text))) score = 90;
         else if (NAME_LABEL.test(flat(text))) score = (placed ? 40 : 0) + (!whole ? 20 : spot.cell ? 50 : 60);
         // 표의 칸에 홀로 놓인 낱말은 이름이 아닐 때가 많다
         else if (looksName(text, placed)) score = (flat(text).length > 2 ? 40 : 15) + (placed ? 40 : 0) + (called ? 25 : 0) + (spot.cell ? 0 : whole ? 25 : alone ? 12 : 0) - (words.length > 5 && !placed && !called ? 40 : 0);
+        if (flat(text) === SAMPLE || (spot.who && whole)) score = Math.max(score, 88);      // 보기 이름이나 앞서 명단으로 넣은 이름이 그대로 있으면 거기다
         give(score, spot, line.index + start, line.index + end);
       });
     }
@@ -135,7 +140,8 @@ export function guessSpots(slide, roster) {
   // 번호만 크게 적은 글상자(사물함 이름표)
   each(() => { const only = spots.filter((s) => /^\s*\d{1,2}\s*$/.test(s.text)); return only.length === 1 ? { key: only[0].key, start: only[0].words[0].start, end: only[0].words[0].end } : null; }, (kind) => kind === 'number');
   each(() => { const day = spots.find((s) => /^\s*\d{1,2}월\s*\d{1,2}일\s*$/.test(s.text)); return day && { key: day.key, start: 0, end: day.text.length }; }, (kind) => kind === 'birthday');
-  each(() => { const list = spots.filter((s) => !s.cell && /^[^\n]{1,30}상$/.test(s.text.trim()) && flat(s.text).length > 2 && !/(?:^|\s)(?:세|항|일|이|대|현|상|예|증|영|책|의|인)상$/.test(s.text.trim())); return new Set(list.map((s) => s.text.trim())).size === 1 ? { key: list[0].key, start: 0, end: list[0].text.length } : null; }, (kind) => kind === 'prize');
+  // '금상', '대상' 처럼 짧은 것은 상 이름이 틀림없는 것과 명단에 똑같이 적힌 것만
+  each((c) => { const mine = new Set(roster.rows.map((row) => flat(row[c]))), prizes = [...mine].some((v) => /대상$/.test(v)), list = spots.filter((s) => !s.cell && /^[^\n]{1,30}상$/.test(s.text.trim()) && (/^[금은동특]상$/.test(flat(s.text)) || mine.has(flat(s.text)) || (prizes && /(?:^|\s)대상$/.test(s.text.trim())) || (flat(s.text).length > 2 && !/(?:^|\s)(?:세|항|일|이|대|현|상|예|증|영|책|의|인)상$/.test(s.text.trim())))); return new Set(list.map((s) => s.text.trim())).size === 1 ? { key: list[0].key, start: 0, end: list[0].text.length } : null; }, (kind) => kind === 'prize');
   // 그 밖에는 칸 이름과 똑같이 적힌 글상자. 표의 칸이면 그 글은 제목이므로 옆의 빈칸을 쓴다.
   each((c, kind) => {
     const same = kind === 'name' ? [] : spots.filter((s) => label(s.text) === label(roster.head[c]));
@@ -161,7 +167,7 @@ export function valueFor(old, value) {
   return unit ? `${unit[1]}${v}${unit[3]}${unit[4]}` : v;
 }
 // 넣은 이름 바로 뒤의 토씨를 받침에 맞춘다('김나래가' → '강하늘이'). 본의 토씨가 본의 이름과 맞던 것만.
-const PARTICLES = [['은', '는'], ['이', '가'], ['을', '를'], ['과', '와']];
+const PARTICLES = [['은', '는'], ['이', '가'], ['을', '를'], ['과', '와'], ['아', '야']];
 function particle(old, value, rest) {
   const tail = (s) => { const code = (s.at(-1) || '').charCodeAt(0); return code >= 0xac00 && code <= 0xd7a3 ? ((code - 0xac00) % 28 ? 0 : 1) : -1; }, was = tail(old), now = tail(value);
   const pair = was < 0 || now < 0 || was === now || !/^.(?:$|[\s.,!?)\]])/.test(rest) ? null : PARTICLES.find((p) => p[was] === rest[0]);
