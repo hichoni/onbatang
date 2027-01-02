@@ -1,9 +1,12 @@
-// 학교 문서 틀: 인쇄해서 나누는 A4 문서. 여기에는 서식(신청서, 계획서, 시간표, 회의록 등), docs-more/ 에는 통신문 · 안내문 · 학습지.
+// 학교 문서 틀: 인쇄해서 쓰는 문서와 카드. 여기에는 서식(신청서, 계획서, 시간표, 회의록 등), docs-more/ 에는 통신문, 학습지, 학급 운영, 이름표와 카드, 상장과 임명장.
 // 자리와 크기는 mm, 글자는 pt 로 적는다(doc-sheet.js 의 sheet 가 장의 % 로 바꾼다). 여백은 프린터가 찍지 못하는 둘레(5mm)보다 넉넉한 16mm 이상.
 // 표는 진짜 표 조각이라 줄과 칸을 더하며 고친다. DOM 을 쓰지 않는 자료만 둔다.
 import { sheet, doc, M, WIDE, DOC_KIND } from './doc-sheet.js';
 import { LETTER_DOCS } from './docs-more/letters.js';
 import { WORKSHEET_DOCS } from './docs-more/worksheets.js';
+import { CLASSROOM_DOCS } from './docs-more/classroom.js';
+import { CARD_DOCS } from './docs-more/cards.js';
+import { AWARD_DOCS } from './docs-more/awards.js';
 
 export { DOC_KIND };
 
@@ -31,7 +34,7 @@ function letter() {
 function apply() {
   const s = sheet(), ink = '#24483f', tint = '#e3f0ea';
   s.bar(0, 0, 210, 9, ink);
-  let y = s.text('방과후 학교 참가 신청서', M, 20, WIDE, 25, { bold: true, align: 'c', title: true, color: ink, lh: 1.3 });
+  let y = s.text('방과후학교 참가 신청서', M, 20, WIDE, 25, { bold: true, align: 'c', title: true, color: ink, lh: 1.3 });
   y = s.text('아래 칸을 모두 적어 9월 4일(금)까지 교무실로 내 주세요.', M, y + 2, WIDE, 10.5, { align: 'c', color: '#51606f' });
   y = s.table([['신청 학생', '이름', '', '학년 반', '학년    반    번'], ['', '생년월일', '', '연락처', ''], ['보호자', '이름', '', '관계', ''], ['', '연락처', '', '이메일', '']],
     M, y + 6, WIDE, { cols: [26, 24, 52, 24, 48], row: 13, pt: 11, hc: true, hbg: tint, looks: { '0:0': { rs: 2 }, '2:0': { rs: 2 }, ...Object.fromEntries([0, 1, 2, 3].flatMap((r) => [[`${r}:1`, { bgc: '#f3f8f5' }], [`${r}:3`, { bgc: '#f3f8f5' }]])) } });
@@ -135,8 +138,10 @@ function award() {
 
 export const DOC_LAYOUTS = [
   doc('letter', '가정통신문', letter, { group: '통신문과 안내문' }), ...LETTER_DOCS, ...WORKSHEET_DOCS,
+  ...CLASSROOM_DOCS, ...CARD_DOCS,
+  doc('award', '상장', award, { group: '상장과 임명장' }), ...AWARD_DOCS,
   doc('apply', '참가 신청서', apply), doc('plan', '행사 운영 계획', plan), doc('week', '주간 학습 안내', week),
-  doc('timetable', '학급 시간표', timetable, { ratio: '297:210' }), doc('minutes', '회의록', minutes), doc('checklist', '학급 점검표', checklist), doc('award', '상장', award),
+  doc('timetable', '학급 시간표', timetable, { ratio: '297:210' }), doc('minutes', '회의록', minutes), doc('checklist', '학급 점검표', checklist),
 ];
 /** 첫 화면의 빈 문서 두 가지(틀이 아니라 비율만 정한 새 그림). */
 export const BLANK_PAPERS = [{ ratio: '210:297', name: '빈 A4 세로' }, { ratio: '297:210', name: '빈 A4 가로' }];

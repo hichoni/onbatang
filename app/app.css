@@ -7,6 +7,8 @@
 @import url('./ai-helper.css');
 @import url('./story-author.css');
 @import url('./my-templates.css');
+@import url('./roster.css');
+@import url('./print-cards.css');
 /* 미니캔 앱의 바탕: 글자·단추·창(모달)·알림의 기본 모양과 색 값. 앱의 화면 짜임은 이 아래에, 편집기의 모양은 src/editor.css 에 있다.
    이 파일은 미니캔 앱 한 쪽(app/index.html, 또는 그것을 본뜬 쪽)에서만 쓴다: html · body 같은 요소 전체에 규칙을 건다. */
 body.mc-app {
@@ -504,6 +506,7 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"], body.mc-app :is(#app,.cv-a
 
 /* ---- 발표: 화면 가득 한 장씩 ---- */
 .cv-show { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: #000; cursor: pointer; outline: none; animation: cv-fade-in .22s ease both; }
+.cv-show-ask { position: absolute; z-index: 60; cursor: default; }      /* 학생 이름이 든 자료의 함께 보기를 묻는 창 */
 .cv-show-stage { display: grid; width: min(100vw, calc(100vh * var(--cv-show-ratio, 1))); overflow: hidden; }
 /* 장이 넘어가는 동안에는 나가는 장과 들어오는 장이 같은 자리에 겹쳐 있다(들어오는 장이 위) */
 .cv-show-stage .fe-card { grid-area: 1 / 1; width: 100%; pointer-events: none; }
@@ -1044,6 +1047,15 @@ body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-home > .cv-note { max-w
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
   body.mc-app :is(#app,.cv-app-root)[data-view="home"] .cv-seg-btn { min-height: 38px; font-size: .82rem; }
 }
+
+/* 학교 문서의 묶음 고르기: 틀 줄 바로 위의 한 줄. 좁은 화면에서는 옆으로 밀어 본다. */
+.cv-start-groups { display: flex; gap: 6px; margin: 0 0 8px; padding: 3px; overflow-x: auto; scrollbar-width: none; }
+.cv-start-groups::-webkit-scrollbar { display: none; }
+.cv-start-group { flex: none; min-height: 32px; padding: 4px 13px; border: 1px solid #d9deeb; border-radius: 999px; background: #fff; color: #4b5270; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.cv-start-group:hover { border-color: #a8b2dc; background: #eef1ff; }
+.cv-start-group.on { border-color: #4f57d7; background: #eef1ff; color: #2f37ad; }
+.cv-start-group:focus-visible { outline: 3px solid #4f57d7; outline-offset: 1px; }
+@media (max-width: 480px) { .cv-start-group { min-height: 38px; } }
 
 /* 처음 불러오는 동안: 가운데에서 숨 쉬는 미니캔 표시(app.js 가 첫 화면을 그리면 사라진다). */
 .mc-boot { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 14px; color: #5c637c; font-size: .95rem; }

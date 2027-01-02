@@ -2,12 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanCrop,coverCrop,cropImage,panCrop,FULL_CROP} from '../src/crop.js';
 import {cleanItem} from '../src/model.js';
-import {newRecord,migrateRecord,copyRecord} from '../app/designs.js';
+import {newRecord,migrateRecord,copyRecord,ratioOf} from '../app/designs.js';
+import {CARD_RATIOS} from '../src/document.js';
+import {SHARED_LAYOUTS} from '../app/layouts.js';
 const item={t:'image',url:'data:image/png;base64,AAAA',x:50,y:50,w:40,h:40,rot:0,mask:'none',id:'ecropfixture001',assetRefs:['acropfixture001']};
 test('crop rejects malformed/empty/out-of-image rectangles; old/full photos stay unchanged',()=>{
   assert.equal(cleanCrop(undefined),null);assert.equal(cleanCrop(FULL_CROP),null);
   for(const v of [{x:0,y:0,w:0,h:1},{x:-.1,y:0,w:.5,h:1},{x:.8,y:0,w:.3,h:1},{x:0,y:0,w:NaN,h:1},{x:0,y:0,w:'1',h:1}])assert.throws(()=>cleanCrop(v));
   assert.equal(cleanItem(item).crop,undefined);
+  assert.deepEqual(cleanCrop({x:-1e-17,y:.1,w:1,h:.5}),{x:0,y:.1,w:1,h:.5},'a rounding error below zero is zero');
+  assert.throws(()=>cleanCrop({x:-.001,y:0,w:.5,h:1}));
+});
+test('photos in every built-in template open in every card shape',()=>{
+  let n=0;
+  for(const id of CARD_RATIOS)for(const layout of SHARED_LAYOUTS)for(const it of typeof layout.items==='function'?layout.items(ratioOf(id).aspect):layout.items)if(it.crop){cleanCrop(it.crop);n++;}
+  assert.ok(n>20,'사진이 든 틀 '+n);
 });
 test('cropping keeps source bytes, IDs, asset links and the selected pixel positions; full reset is reversible',()=>{
   for(const rot of [0,30,90,270])for(const fx of [false,true])for(const fy of [false,true]){

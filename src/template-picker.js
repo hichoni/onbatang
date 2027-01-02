@@ -13,10 +13,11 @@ const KEEP = 12;   // 오른쪽에 함께 보여 주는 같은 벌의 장 수
  * - note(틀): 바꾸면 무엇이 남는지 알려 주는 글
  * - onPick(틀): "이 틀로 바꾸기"
  * - order: 틀 목록 전체(종류를 이 차례로 놓는다)
+ * - elsewhere(낱말): 장의 모양이 달라 목록에 없는 틀이면 어디에서 시작하는지 알려 주는 글
  * - query: 틀 줄에서 찾던 낱말(낱말이 있으면 모든 종류에서 찾는다)
  * 돌려주는 것: 닫는 함수.
  */
-export function openTemplatePicker({ groups, view, note, onPick, query = '', order = [], applyText = '이 틀로 바꾸기' }) {
+export function openTemplatePicker({ groups, view, note, onPick, query = '', order = [], elsewhere = null, applyText = '이 틀로 바꾸기' }) {
   const opener = document.activeElement;
   const all = groups.flatMap((g) => g.list);
   const kindOf = (l) => (typeof l?.kind === 'string' ? l.kind : '');
@@ -100,7 +101,7 @@ export function openTemplatePicker({ groups, view, note, onPick, query = '', ord
     const list = sections();
     const total = list.reduce((n, s) => n + s.tiles.length, 0);
     count.textContent = total ? `${all.length}개 가운데 ${total}개` : '';
-    if (!total) { grid.replaceChildren(el('p', { class: 'fe-note', text: kind || group ? '여기에는 맞는 틀이 없어요. 왼쪽에서 전체를 눌러 보세요.' : '맞는 틀이 없어요. 다른 낱말로 찾아보세요.' })); return; }
+    if (!total) { grid.replaceChildren(el('p', { class: 'fe-note', text: kind || group ? '여기에는 맞는 틀이 없어요. 왼쪽에서 전체를 눌러 보세요.' : elsewhere?.(words) || '맞는 틀이 없어요. 다른 낱말로 찾아보세요.' })); return; }
     grid.replaceChildren(...list.map((s) => el('section', { class: 'fe-picker-section' },
       s.title ? el('h3', {}, s.title, s.hint ? el('small', { text: ` · ${s.hint}` }) : null) : null,
       el('div', { class: 'fe-picker-tiles', role: 'group', 'aria-label': s.title ? `${s.title} 틀` : '틀' }, ...s.tiles.map((t) => {

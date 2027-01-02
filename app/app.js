@@ -12,7 +12,7 @@ import {documentMenu,bindEditorWorkspace} from './editor-workspace.js';
 import {bindCanvasView} from './canvas-view.js';
 import {orderPages,movePage} from './page-order.js';
 import {createLocalPalettes} from './palettes.js';
-import {newId,legacyId,cleanSize,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
+import {newId,legacyId,cleanSize,nameTexts,SEAT_WORD,slideNotes,slideDur,shownTopics,cleanTopic,TOPIC_LIMIT,DUR_LIMIT} from '../src/document.js';
 import {newPixelActivity,pixelArtCover,pixelArtResult} from '../src/pixel-art.js';
 import {mountPixelArt,createPixelArtSetup,pixelArtImage} from './pixel-art.js';
 import {photoStudySetup,studyBitmap} from './photo-study.js';
@@ -37,7 +37,8 @@ import {webFrame, liveWebBoxes} from '../src/render.js';
 import {createHtmlWorkspace, editHtmlText} from './html-workspace.js';
 import {connectHtmlPresentation} from '../src/html-presentation.js';
 import {blockedSite, webHost} from '../src/web.js';
-import {PRINT_LAYOUTS,PRINT_EDGES,printHtml} from './print.js';
+import {PRINT_LAYOUTS,PRINT_EDGES,printHtml,cardSheet,cardPixels} from './print.js';
+import {printCards} from './print-cards.js';
 import { BLANK_PAPERS } from './doc-layouts.js';
 import { deckOf, BLANK_POSTERS } from './layouts.js';
 import { plansFor } from './fit-page.js';
@@ -72,7 +73,7 @@ import { fixWebmBlob } from './webm.js';
 // 영상 장면을 카메라로 찍을 때 쓰는 카메라(찍기 · 멈추기 · 앞뒤 카메라 바꾸기).
 import { createCamera, canRecord } from './camera.js';
 import {
-  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, exportSizesFor, isBanner, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
+  RATIOS, DEFAULT_RATIO, NOTES_OPEN_KEY, MAX_DESIGNS, MAX_SLIDES, MAX_NAME, EXPORT_SIZES, exportSizesFor, isBanner, DEFAULT_EXPORT, EXPORT_KEY, VIDEO_SIZES, DEFAULT_VIDEO, exportSize, isPaper, cardPaper, ratioOf, ratioName, presetOf, newRecord, nextNumber,
   isBlank, fileName, whenText, sortRecords, homeEntries, cloudEntries, cleanListed, arrangeEntries, createdOf, HOME_SORTS, HOME_KINDS, addSlide, copySlide, removeSlide, moveSlide,
   libraryOf, dropPhoto, slideMotion, slideVideo, slideExtra, hasVideo, deckVideos, deckVoices, unusedVideos, cleanBrand, cardOf, isCard, pagesOf, videosOf, voicesOf,
   migrateRecord, cleanRecord, aspectOf, canvasRatioOf, copyRecord, withSlideMotion, recordWeight, partFits,
@@ -458,6 +459,8 @@ function upsert(record) {
 // 학교 문서와 포스터·현수막은 인쇄하는 것이라 빈 종이를 맨 앞에 둔다.
 const STARTS = [['studio', '기본 틀'], ['mine', '내 틀'], ['theme', '주제 테마'], ['occasion', '행사·연수'], ['paper', '학교 문서'], ['poster', '포스터·현수막'], ['collection', '디자인 세트']];
 let startTab = 'studio';
+let startGroup = '';                // 학교 문서에서 고른 묶음(빈 글: 모두). 틀이 쉰 벌이 넘어 묶음으로 좁혀 본다.
+const paperGroup = (l) => l.group.split(' · ').at(-1);
 let startScroll = 0;
 /** 한 줄 템플릿: 터치·트랙패드·키보드는 브라우저의 가로 스크롤을 그대로 쓴다. */
 function mountStartRail(track, previous, next) {
@@ -520,7 +523,7 @@ function watchStart(view) {
 function layoutThumb(layout) {
   const aspect = thumbAspect(layout);
   configure({ aspect, sheet: null });
-  return fitView(designView({ bg: layout.bg, items: layoutItems(layout.id) }), aspect);
+  return fitView(designView({ bg: layout.bg, items: layoutItems(layout.id) }), aspect, START_BOX);
 }
 /**
  * 새 그림을 연다. 지정된 틀의 비율을 따르고, 빈 그림과 비율 없는 틀은 16:9로 시작한다.
@@ -590,7 +593,7 @@ function paintMine(track, full) {
     track.replaceChildren(el('p', { class: 'cv-mine-empty muted', role: 'status', text: mineFailed ? '이 브라우저에서는 내 틀을 불러올 수 없어요.' : '아직 저장한 틀이 없어요. 꾸미는 화면의 틀 칸에서 내 틀을 누르면 지금 장이나 자료 전체를 저장할 수 있어요.' }));
   } else track.replaceChildren(...mineRows.map((row) => {
     const view = el('span', { class: 'cv-start-view', 'aria-hidden': 'true' });
-    view.drawStart = async () => { view.drawStart = null; try { const cover = await readTemplateCover(row.id); if (cover) view.append(fitView(templateView(cover, row.ratio), ratioOf(row.ratio).aspect)); } catch (error) { console.warn(error); } };
+    view.drawStart = async () => { view.drawStart = null; try { const cover = await readTemplateCover(row.id); if (cover) view.append(fitView(templateView(cover, row.ratio), ratioOf(row.ratio).aspect, START_BOX)); } catch (error) { console.warn(error); } };
     return el('button', { class: 'cv-start', type: 'button', disabled: full, dataset: { myTemplate: row.id }, onClick: (e) => void startMine(row, e.currentTarget) }, watchStart(view), el('b', { text: row.pages > 1 ? `${row.name} ${row.pages}장` : row.name }));
   }));
   track.dispatchEvent(new Event('scroll'));          // 줄의 좌우 단추를 새 너비에 맞춘다
@@ -707,7 +710,7 @@ function positionHomeMenu(menu) {
 function render() {
   if (S.open || accountHome) return;
   const oldRail = app.querySelector('.cv-start-list');
-  if (oldRail?.dataset.starts === startTab) startScroll = oldRail.scrollLeft;
+  if (oldRail?.dataset.starts === startTab && (oldRail.dataset.group || '') === startGroup) startScroll = oldRail.scrollLeft;
   const focused = document.activeElement?.closest('.cv-start');
   const focusedLayout = oldRail?.contains(focused) ? focused.dataset.layout : '', focusedMine = oldRail?.contains(focused) ? focused.dataset.myTemplate : '';
   const focusedControl = document.activeElement?.closest('.cv-start-arrow, .cv-seg-btn');
@@ -726,13 +729,15 @@ function render() {
   const here = new Set(list.map((r) => r.id));
   const away = loading ? [] : cloudEntries(S.cloud.filter((r) => !here.has(r.id)));
   // 주제 테마는 표지만 보여 준다(내용 장은 꾸미는 화면의 템플릿 칸에서 넣는다). 이름은 테마의 이름.
+  const papers = startTab === 'paper' ? layoutList().filter(l => l.paper) : [], paperGroups = [...new Set(papers.map(paperGroup))];
+  if (papers.length && !paperGroups.includes(startGroup)) startGroup = '';
   const starts = startTab === 'mine' ? []
     : startTab === 'theme'
     ? layoutList().filter((l) => l.cover && l.kind === '주제 테마').map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`])
     : startTab === 'collection' ? layoutList().filter(l => l.collection && l.cover)
       .sort((a,b) => Number(b.animated) - Number(a.animated))
       .map(l => [l, `${l.collectionName} · ${l.animated ? '모션 ' : ''}5장`])
-    : startTab === 'paper' ? layoutList().filter(l => l.paper).map(l => [l, l.name])
+    : startTab === 'paper' ? papers.filter(l => !startGroup || paperGroup(l) === startGroup).map(l => [l, l.name])
     : startTab === 'poster' ? layoutList().filter(l => l.poster).map(l => [l, l.name])
     : startTab === 'occasion' ? layoutList().filter(l => l.kind === '행사·연수' && (l.cover || !l.set)).map(l => [l, l.set ? `${l.group} ${deckOf(l, layoutList()).length}장` : l.name])
     : layoutList().filter((l) => l.studio && l.cover).map((l) => [l, `${l.group} ${deckOf(l, layoutList()).length}장`]);
@@ -797,10 +802,10 @@ function render() {
 
   // 템플릿은 소개 카드 아래의 같은 본문 폭에서 골라 바로 시작한다.
   startWatch?.disconnect();          // 다시 그리면 지난 표지는 그만 지켜본다
-  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab }, role: 'group', 'aria-label': startTab === 'studio' ? '기본 틀' : `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? BLANK_PAPERS : startTab === 'poster' ? BLANK_POSTERS : []).map((p) => {
+  const track = el('div', { id: 'onba-template-list', class: `cv-start-list ${startTab}`, dataset: { starts: startTab, group: startTab === 'paper' ? startGroup : '' }, role: 'group', 'aria-label': startTab === 'studio' ? '기본 틀' : `${STARTS.find(([id]) => id === startTab)[1]} 틀` }, ...(startTab === 'paper' ? (startGroup ? [] : BLANK_PAPERS) : startTab === 'poster' ? BLANK_POSTERS : []).map((p) => {
     const sheet = el('span', { class: 'cv-blank-paper' }, ic('plus'));
     sheet.style.aspectRatio = String(ratioOf(p.ratio).aspect);
-    if (ratioOf(p.ratio).aspect > THUMB_BOX) sheet.classList.add('is-wide');
+    if (ratioOf(p.ratio).aspect >= START_BOX) sheet.classList.add('is-wide');
     return el('button', { class: 'cv-start', type: 'button', disabled: loading || full, dataset: { blankPaper: p.ratio }, onClick: () => startNew('', null, p.ratio) },
       el('span', { class: 'cv-start-view', 'aria-hidden': 'true' }, sheet), el('b', { text: p.name }));
   }), ...starts.map(([l, name]) => el('button', {
@@ -822,6 +827,18 @@ function render() {
           },
         }, name))),
           el('div', { class: 'cv-start-arrows', role: 'group', 'aria-label': '틀 좌우 이동' }, previous, next))),
+      paperGroups.length > 1 ? el('div', { class: 'cv-start-groups', role: 'group', 'aria-label': '학교 문서의 묶음' }, ...['', ...paperGroups].map((name) => el('button', {
+        class: `cv-start-group${startGroup === name ? ' on' : ''}`, type: 'button', 'aria-pressed': String(startGroup === name), dataset: { startGroup: name },
+        onClick: () => {
+          if (startGroup === name) return;
+          startGroup = name;
+          startScroll = 0;
+          const at = document.querySelector('.cv-start-groups')?.scrollLeft || 0;
+          render();
+          const row = document.querySelector('.cv-start-groups');
+          if (row) { row.scrollLeft = at; row.querySelector('.on')?.focus({ preventScroll: true }); }
+        },
+      }, name || '모두'))) : null,
       track, startTab === 'collection' ? el('a', {class:'cv-collection-preview',target:'_blank',rel:'noopener',
         href:new URL('./effects.html#motion-stories', import.meta.url).href,
         text:'세트를 고르기 전에 움직임 미리 보기 ↗',title:'새 창에서 디자인 세트 미리 보기'}) : null);
@@ -892,12 +909,12 @@ function render() {
   else if (focusedSelector) templates.querySelector(focusedSelector)?.focus({ preventScroll: true });
 }
 
-// 작은 그림을 4:3 칸 안에 찌그러지지 않게 넣는다: 칸보다 납작한 그림은 너비에, 아니면 높이에 맞춘다(app.css 의 .is-wide).
-const THUMB_BOX = 4 / 3;
-function fitView(view, aspect) {
+// 작은 그림을 칸 안에 찌그러지지 않게 넣는다: 칸보다 납작한 그림은 너비에, 아니면 높이에 맞춘다(app.css 의 .is-wide).
+const THUMB_BOX = 4 / 3, START_BOX = 16 / 9;      // 내 그림 목록의 칸 · 첫 화면 "틀로 시작하기"의 칸
+function fitView(view, aspect, box = THUMB_BOX) {
   view.style.setProperty('--fe-ratio', String(aspect));
   view.style.aspectRatio = String(aspect);
-  view.classList.toggle('is-wide', aspect >= THUMB_BOX);
+  view.classList.toggle('is-wide', aspect >= box);
   return view;
 }
 function thumb(record) {
@@ -1015,6 +1032,8 @@ async function openCopyFromCard(button){
   button.disabled=true;
   try{
     const ids=button.linkDesignIds;
+    let named=0;for(const id of ids)named+=((await getDesign(id))?.slides||[]).filter(showsNames).length;      // 읽지 못하면 올리지도 않는다
+    if(!await askNamed(named)||S.open||S.phase!=='home')return;
     const session=await copyAction.open({designId:ids[0],title:button.linkTitle,autoRefresh:false,
       records:async()=>{
         // Always read the saved contents at upload time, including every PPT part.
@@ -1446,6 +1465,7 @@ function openDesign(record, isNew) {
     notify: toast,
     // 같이 고치는 사람의 온바탕이 표를 모르는 옛 판이면 표를 넣지 않는다(그 사람 화면에서 빠지거나, 시작한 사람의 그림으로 다시 맞출 때 사라진다)
     tableNote: () => (O.co?.lacks?.('table') ? TABLE_NOTE : ''),
+    mayInsert: items => mayShow(O, [{ items }]),
     canPaste: item => [...(item.assetRefs || []), ...(item.source?.assetId ? [item.source.assetId] : [])]
       .every(id => O.record.assets.some(asset => asset.id === id)),
     // 올린 파일 목록: 이 그림에 올린 사진들(슬라이드가 여러 장이어도 목록은 하나다). 저장할 때 편집기에서 꺼내 기록에 넣는다.
@@ -1461,6 +1481,7 @@ function openDesign(record, isNew) {
     // 카드의 빈 곳(과 그 둘레)을 우클릭하면 나오는 장(슬라이드) 메뉴
     slideMenu: () => slideMenuGroups(O),
     outline: { open: () => openOutline(O) },
+    roster: { open: () => openRoster(O) },
     deckStyle: { open: () => openDeckStyle(O) },
     myTemplates: { open: () => openMine(O) },
     // 영상 장면(그 장의 바탕에 까는 영상): 파일은 이 기기에 두고(videos.js), 어느 그림에 딸린 것인지 함께 적는다.
@@ -1850,7 +1871,7 @@ async function writeAssistParts(O, parts, to) {
     upsert(kept);
     if (O.materialDeck) O.materialDeck.documents = O.materialDeck.documents.map((row) => (row.id === kept.id ? migrateRecord(kept) : row));
     if (accountFor(kept)) pusher.queue(kept);
-    if (typeof shareAction?.saved === 'function') { try { shareAction.saved(kept); } catch (error) { console.warn(error); } }
+    shareSaved(kept);
   }
 }
 
@@ -1948,7 +1969,7 @@ function renderStrip(O) {
       el('span', { class: 'cv-slide-count', text: `${O.at + 1} / ${n}장` }),
       tool('left', '앞으로', '이 장을 앞으로 옮기기', () => moveStripSelection(O,-1), O.materialDeck?materialPages(O).findIndex(v=>v.record.id===O.record.id&&v.index===O.at)===0:O.at===0),
       tool('right', '뒤로', '이 장을 뒤로 옮기기', () => moveStripSelection(O,1), O.materialDeck?materialPages(O).findIndex(v=>v.record.id===O.record.id&&v.index===O.at)===materialPages(O).length-1:O.at===n-1),
-      tool('copy', '복제', '이 장을 복제하기', () => changeSlides(O, copySlide), full),
+      tool('copy', '복제', '이 장을 복제하기', () => changeSlides(O, (all, at) => { const [next, to] = copySlide(all, at); return [next, to]; }), full),
       del,
       // 퀴즈 장(모든 곳): 직접 만들거나, AI-G 를 이어 준 곳에서는 AI-G 에게 부탁한다
       el('button',{class:'btn cv-activity-add',type:'button',dataset:{addQuiz:''},title:'지금 장 다음에 퀴즈 장을 넣어요(발표에서 시간을 재고 정답 · 순위를 보여 줘요)',onClick:()=>configureQuiz(O)},'퀴즈 넣기'),
@@ -1958,6 +1979,7 @@ function renderStrip(O) {
       activityAuthoring&&appMaker&&el('button',{class:'btn cv-activity-add',type:'button',dataset:{addGaiApp:''},onClick:()=>configureGaiActivity(O)},gaiOwl(),'AI-G로 앱 만들기'),
       // AI-G 에게 개요를 부탁해 꾸민 장 여러 장을 만든다(개요로 장 만들기 창이 부탁 칸부터 열린다)
       activityAuthoring&&appMaker&&el('button',{class:'btn cv-activity-add',type:'button',dataset:{addGaiSlides:''},onClick:()=>openOutline(O)},gaiOwl(),'AI-G로 장 만들기'),
+      el('button',{class:'btn cv-activity-add',type:'button',dataset:{addRoster:''},title:'지금 장을 본으로 삼아 학생마다 한 장씩 만들어요',onClick:()=>openRoster(O)},'명단으로 여러 장'),
       el('button',{class:'btn cv-activity-add',type:'button',dataset:{importLessonResults:''},onClick:()=>importLessonResults(O)},'HTML 수업 결과 가져오기'),
       el('button',{class:'btn cv-activity-edit',type:'button',dataset:{editActivity:''},onClick:()=>configureActivity(O,true)},'활동 설정')));
   updateActivityTools(O);
@@ -2234,6 +2256,7 @@ function slideMenuGroups(O, { strip = false } = {}) {
     [
       { icon: 'plus', label: '새 장 더하기', run: press(add), disabled: off(add) },
       { icon: 'text', label: '개요로 장 만들기', run: () => openOutline(O), disabled: off(add) },
+      { icon: 'people', label: '명단으로 여러 장 만들기', run: () => openRoster(O) },
       { icon: 'check', label: '퀴즈 넣기', run: () => configureQuiz(O), disabled: off(add) },
       ...(activityAuthoring && wallAction ? [{ icon: 'check', label: '한바탕 넣기', run: () => configureWall(O), disabled: off(add) }] : []),
       { icon: 'duplicate', label: '이 장 복제', run: press(dup), disabled: off(dup) },
@@ -2355,6 +2378,130 @@ function openDeckStyle(O) {
     onClose: () => O.editor.refresh(),
   });
 }
+// 명단으로 여러 장: 지금 장을 본으로 삼아 학생마다 한 장씩 만들거나, 표의 칸에 이름을 차례로 넣는다(roster-panel.js).
+// 명단을 읽는 코드가 커서 창은 처음 쓸 때 받는다.
+async function openRoster(O) {
+  const free = () => !(O.closed || S.open !== O || O.aiWorking || O.inlineImport || videoBusy(O));
+  if (O.rosterComing || !free()) return;
+  let kit = null;
+  O.rosterComing = true;
+  try { kit = await import('./roster-panel.js'); }
+  catch (error) { console.error(error); toast('명단 창을 열지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4000); return; }
+  finally { O.rosterComing = false; }
+  if (!free() || document.querySelector('.modal-backdrop, .cv-show')) return;      // 받는 사이에 다른 일을 시작했다
+  const aspect = aspectOf(O.record), page = O.editor.getDesign(), was = JSON.stringify(page);
+  kit.openRosterPanel({
+    slide: page, aspect, view: (slide) => slideView(slide, aspect, 360), room: MAX_SLIDES - O.slides.length, account: accountFor(O.record),
+    // 같이 고치는 중에는 자료 전체를 되돌릴 수 없어서 본으로 쓴 장을 남기는 쪽을 처음 값으로 둔다
+    keep: !undoOn(O), note: undoOn(O) ? '' : '같이 고치는 중에는 만든 장을 한 번에 되돌릴 수 없어서 지금 장을 남겨 둬요.', live: () => !!O.co,
+    onMake: ({ slides, keep, over, table }) => {
+      if (O.closed || S.open !== O || O.aiWorking || videoBusy(O)) return false;
+      const now = currentSlides(O), at = O.at, made = (s) => nameTexts(s).length > 0;
+      // 이미 만든 학생들의 장에 더할 때는 그 장들 뒤에 이어 넣는다
+      let end = at;
+      if (keep && !table && made(now[at])) while (now[end + 1] && made(now[end + 1]) && kit.alike(now[end + 1], now[at])) end++;
+      // 창을 띄운 사이에 본으로 쓴 장이 바뀌었으면(같이 고치는 사람) 그 일을 덮어쓰지 않게 그만둔다
+      if (now[at]?.id !== page.id || JSON.stringify(now[at]) !== was) return '그사이에 지금 장이 바뀌었어요. 창을 닫고 다시 열어 주세요.';
+      // 본으로 쓴 장을 갈음하는 첫 장은 그 장의 이름표를 그대로 쓴다: 여러 파트의 장을 섞어 놓은 차례가 이름표로 적혀 있다
+      if (!keep) slides[0] = { ...slides[0], id: page.id };
+      const next = now.slice(); next.splice(keep ? end + 1 : at, keep ? 0 : 1, ...slides);
+      if (next.length > MAX_SLIDES) return `그사이에 장이 늘어서 지금은 ${Math.max(0, MAX_SLIDES - now.length + (keep ? 0 : 1))}장까지 만들 수 있어요. 창을 닫고 다시 열어 주세요.`;
+      if (O.materialDeck && !partFits({ ...O.record, slides: next }) && partFits({ ...O.record, slides: now })) return '이만큼 만들면 이 파트가 저장할 수 있는 크기를 넘어요. 명단을 나눠서 만들거나 새 자료에서 만들어 주세요.';
+      changeSlides(O, () => [next, keep ? end + 1 : at]);
+      const long = !over.length ? '' : table ? ' 표가 길어져 아래로 늘어났어요.' : ` 글이 길어 아래로 늘어난 장이 ${over.length}장 있어요(${over.slice(0, 3).map((k) => (keep ? end + 1 : at) + k + 1).join(', ')}번째${over.length > 3 ? ' 등' : ''}).`;
+      const held = typeof shareAction?.saved === 'function' && !namesAllowed(O.record.id, slides) && !linkOff(O.record.id) ? ` 공유 링크에는 “${shareAction.label}”에서 확인한 뒤에 반영돼요.` : '';
+      if (held) heldTold.add(O.record.id);
+      toast(`${table ? '표에 이름을 넣었어요.' : `${slides.length}장을 만들었어요.`}${long}${undoOn(O) ? ' 실행 취소로 한 번에 되돌릴 수 있어요.' : ''}${held}`, long || held ? 7000 : 4000);
+      return true;
+    },
+    onClose: () => O.editor.refresh(),
+  });
+}
+// 자동으로 반영되는 공유 링크(shareAction.saved): 학생 이름이 든 자료는 공유 단추에서 알림을 보고 계속하기를 누른 뒤에만 보낸다.
+// 허락은 이름마다 적는다. 표를 붙여넣거나, 버전 기록에서 되돌리거나, 같이 고치는 사람이 명단을 넣거나, 창을 두 개 띄워 새 이름이 들어와도 그 이름은 다시 묻고,
+// 이름을 지우거나 자리를 섞거나 장을 복제하거나 실행 취소로 돌아온 것은 묻지 않는다.
+// 이 기기에 적는 것은 이름으로 만든 짧은 지문(해시)이고 이름은 적지 않는다: [[자료 이름표, '지문 지문 …'], …] 새것부터.
+const NAMES_OK = 'onbatang-names-shared-v1', NAMES_ROOM = 40000;
+let namesHere = null;      // 저장 공간이 막힌 브라우저에서는 이 화면을 닫기 전까지만 기억한다
+function readAllowed() {
+  if (namesHere) return namesHere;
+  try { const v = JSON.parse(localStorage.getItem(NAMES_OK) || '[]'); return (Array.isArray(v) ? v : []).filter((row) => Array.isArray(row) && row.length === 2 && row.every((x) => typeof x === 'string')); } catch { return []; }
+}
+function writeAllowed(rows) {
+  let room = NAMES_ROOM; const kept = rows.filter(([id, prints], i) => prints && ((room -= id.length + prints.length + 8) > 0 || !i));      // 방금 허락한 것은 커도 적는다
+  try { localStorage.setItem(NAMES_OK, JSON.stringify(kept)); namesHere = null; } catch (error) { console.warn(error); namesHere = kept; }
+}
+// 이름 글의 낱말(숫자와 기호는 빼고). 띄어 쓴 성("김 나래")은 이어 붙인다: 허락한 성과 이름을 새로 짝지은 사람을 알아보게. 글자가 없으면 숫자(전화번호)를 본다.
+function nameWords(text) {
+  const out = [];
+  let head = '';
+  // '3학년 2반 김나래' 의 학년과 반은 이름이 아니다(틀을 바꾸면 이름만 남기도 한다)
+  for (const word of text.normalize('NFC').replace(/\d+\s*(?:학년|반|번|모둠|조|호)(?![\uac00-\ud7a3])/gu, ' ').split(/\s+/).map((v) => v.replace(/[^\p{L}]/gu, '')).filter(Boolean)) { head += word; if (word.length > 1) { out.push(head); head = ''; } }
+  if (head) out.push((out.pop() || '') + head);
+  return out.length ? out : [text.replace(/\D/g, '')].filter((v) => v.length > 4);
+}
+// 장에 든 이름의 낱말. 자리표의 '빈자리', '교탁' 과 '○○○' 는 이름이 아니다
+const namesOf = (slides) => [...new Set((slides || []).flatMap(nameTexts).filter((text) => !SEAT_WORD.test(text.replace(/\s/g, ''))).flatMap(nameWords))], showsNames = (slide) => namesOf([slide]).length > 0;
+const printsOf = (key, slides) => namesOf(slides).map((word) => { let h = 2166136261; for (const ch of `${key} ${word}`) h = Math.imul(h ^ ch.codePointAt(0), 16777619); return ((h >>> 0) % 60466176).toString(36); });
+const allowedFor = (key) => (readAllowed().find(([id]) => id === key)?.[1] || '').split(' ');
+const namesAllowed = (key, slides) => { const now = printsOf(key, slides); if (!now.length) return true; const ok = new Set(allowedFor(key)); return now.every((print) => ok.has(print)); };
+/** list: [{ id, slides }]. 전에 허락한 이름도 남긴다(되돌려서 다시 나온 이름을 또 묻지 않게). */
+function allowNames(list) {
+  const next = list.map(({ id, slides }) => [id, [...new Set([...printsOf(id, slides), ...allowedFor(id)])].filter(Boolean).slice(0, 4000).join(' ')]).filter((row) => row[1]);
+  writeAllowed([...next, ...readAllowed().filter((row) => !next.some(([id]) => id === row[0]))]);
+}
+const followKey = (id) => `follow:${id}`;      // 함께 보기의 허락은 공유 링크의 허락과 따로다
+const heldTold = new Set();
+// 켜진 공유 링크가 없다는 것이 분명한가(모르면 있다고 본다)
+function linkOff(id) {
+  const ids = S.open ? deckRecords(S.open).map((r) => r.id) : [];
+  try { return linkManagerAction?.status?.(ids.includes(id) ? ids : [id])?.state === 'none'; } catch { return false; }
+}
+function shareSaved(record) {
+  if (typeof shareAction?.saved !== 'function') return;
+  if (!namesAllowed(record.id, record.slides)) {
+    // 켜진 링크가 예전 모습으로 멈춰 있는 것을 모르고 지나가지 않게 자료마다 한 번 알린다
+    if (!heldTold.has(record.id) && !linkOff(record.id)) { heldTold.add(record.id); toast(`학생 이름이 새로 들어 있어서 공유 링크에는 아직 반영하지 않았어요. “${shareAction.label}”에서 확인하면 반영돼요.`, 7000); }
+    return;
+  }
+  heldTold.delete(record.id);      // 이름을 되돌렸다가 다음에 또 새 이름이 들어오면 그때 다시 알린다
+  try { shareAction.saved(record); } catch (error) { console.warn(error); }
+}
+// 여러 파트로 된 자료는 모든 파트를 본다
+const deckRecords = (O) => (O.materialDeck?.documents || [O.record]).map((r) => (r.id === O.record.id ? { ...r, slides: currentSlides(O) } : r));
+const countNamed = (records) => records.reduce((n, r) => n + r.slides.filter(showsNames).length, 0), namedPages = (O) => countNamed(deckRecords(O));
+const namesNote = (n) => `학생 이름이 든 장이 ${n}장 있어요. 링크를 받은 사람은 모두 볼 수 있어요.`;
+// 같이 고치는 중에 새 이름을 넣으면 들어온 사람에게 바로 보인다: 넣기 전에 묻는다. 이 자료에 이미 있는 이름이면 묻지 않는다.
+const mayShow = (O, slides) => { if (!O.co) return true; const here = new Set(namesOf(currentSlides(O))); return namesOf(slides).every((word) => here.has(word)) || confirm('지금 같이 고치는 중이에요. 넣으면 들어온 사람에게 학생 이름이 바로 보여요. 넣을까요?'); };
+// 나누기 전에 묻는다. 이름이 든 장이 없으면 묻지 않고 지나간다.
+const askNames = (O) => askNamed(namedPages(O));
+/** root 를 주면(발표 화면) 그 안에 띄운다: 전체 화면에서도 보이고, 누르기와 글쇠가 발표로 가지 않는다. */
+function askNamed(n, root) {
+  if (!n) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let answer = false, layer = null;
+    const back = document.activeElement;
+    const shut = () => { if (!root) return closeModal(); layer.remove(); document.removeEventListener('keydown', onKeys, true); if (back?.isConnected) back.focus({ preventScroll: true }); resolve(answer); };
+    const onKeys = (e) => {
+      if (!layer.isConnected) { document.removeEventListener('keydown', onKeys, true); resolve(false); return; }      // 그 사이 발표가 끝났다
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); shut(); }
+      else if (e.key === 'Tab') { e.preventDefault(); const two = [...layer.querySelectorAll('button')]; two[(two.indexOf(document.activeElement) + 1) % two.length].focus(); }
+      else if (!layer.contains(document.activeElement)) e.preventDefault();
+    };
+    const go = el('button', { class: 'btn btn-primary', type: 'button', dataset: { namesGo: '' }, onClick: () => { answer = true; shut(); } }, '계속하기');
+    const box = el('section', { class: 'cv-file-clash', role: 'alertdialog', 'aria-labelledby': 'cv-names-title', 'aria-describedby': 'cv-names-note', dataset: { namesAsk: '' } },
+      el('h2', { id: 'cv-names-title', text: '학생 이름이 들어 있어요' }), el('p', { id: 'cv-names-note', text: namesNote(n) }),
+      el('div', { class: 'cv-file-choices' }, go, el('button', { class: 'btn btn-ghost', type: 'button', dataset: { namesStop: '' }, onClick: shut }, '그만두기')));
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } });
+    if (root) {
+      layer = el('div', { class: 'modal-backdrop cv-show-ask' }, el('div', { class: 'modal-panel' }, box));
+      for (const kind of ['click', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'wheel']) layer.addEventListener(kind, (e) => e.stopPropagation(), { passive: true });
+      root.append(layer); document.addEventListener('keydown', onKeys, true);
+    } else openModal(box, { onClose: () => resolve(answer) });
+    go.focus();
+  });
+}
 // 내 틀: 지금 장이나 자료 전체를 이 기기에 저장해 두고, 다른 자료에서 지금 장 뒤에 넣는다(my-shelf.js).
 const templateView = (slide, ratio) => { const aspect = ratioOf(ratio).aspect; if (Math.abs(settings().aspect - aspect) < 1e-6) return slideView(slide, aspect, 360);
   // 장의 모양이 지금 그림과 다르면 그리는 동안만 그 모양으로 둔다(연결선의 길이 이 모양에서 계산된다)
@@ -2367,11 +2514,14 @@ function openMine(O) {
     onSave: async (what) => {
       const slides = currentSlides(O), list = what === 'page' ? [slides[O.at]] : slides;
       const saved = await saveTemplate({ name: what === 'page' && slides.length > 1 ? `${O.record.name} ${O.at + 1}번째 장` : O.record.name, ratio: canvasRatioOf(O.record).id, slides: list });
+      const named = list.filter(showsNames).length;
+      if (named) toast(`학생 이름이 든 장 ${named}장이 틀에 그대로 담겼어요. 다른 자료에 넣을 때 이름을 확인해 주세요.`, 6000);
       return { ...saved, dropped: list.some((s) => s.activity) };
     },
     onUse: (row, slides) => {
       if (O.closed || S.open !== O) return true;
       if (O.co?.lacks?.('table') && slides.some((s) => s.items.some((it) => it.t === 'table'))) { toast(TABLE_NOTE, 6000); return false; }
+      if (!mayShow(O, slides)) return false;
       const aspect = aspectOf(O.record), from = ratioOf(row.ratio).aspect;
       const made = slides.map((s) => (Math.abs(from - aspect) < 1e-6 ? s : { ...s, items: reshapeItems(s.items, from, aspect, { fit: true }) }));
       let added = 0;
@@ -2867,7 +3017,7 @@ async function offerSlideFlow(O){
             O.dirty=false;O.saved=true;
           }
           if(accountFor(kept))pusher.queue(kept);
-          if(typeof shareAction?.saved==='function'){try{shareAction.saved(kept);}catch(error){console.warn(error);}}
+          shareSaved(kept);
         }
         // 다른 파트의 장을 바꿨으면 그 파트의 앞 기록은 이제 맞지 않는다: 되돌리면 방금 저장한 모핑까지 지워진다
         if(O.undo)for(const side of ['past','future'])O.undo[side]=O.undo[side].filter(e=>e.doc===O.record.id||!changes.has(e.doc));
@@ -2940,7 +3090,7 @@ async function applyMotionAll(O, motion) {
           if (!O.closed && O.materialDeck) O.materialDeck.documents = O.materialDeck.documents.map((r) => (r.id === saved.id ? saved : r));
           upsert(saved);
           if (accountFor(saved)) pusher.queue(saved);
-          if (typeof shareAction?.saved === 'function') { try { shareAction.saved(saved); } catch (error) { console.warn(error); } }
+          shareSaved(saved);
         } catch (error) { console.warn(error); missed += row.slides.length; }
       }
     } finally { O.motionAll = false; }
@@ -3338,7 +3488,7 @@ async function present(O) {
   };
   // 함께 보기(호스트 · GBE-AI Lab 보기 링크): 참가자 휴대폰이 이 발표의 자리를 따라온다. 참가자는 넘길 수 없다.
   // 자리는 재생기(app/player.js)의 mark() 와 같은 뜻이다: 지금 장의 id · 모든 요소가 나온 채로 열렸나 · 넘긴 걸음 · HTML 장면 · 열린 판.
-  let follow = null, followJob = null, followWatch = null;
+  let follow = null, followJob = null, followWatch = null, asking = false;      // asking: 학생 이름이 든 자료라고 묻는 중
   const followDesignId = () => (O.materialDeck ? O.materialDeck.documents[0].id : O.record.id);   // 링크 공유(openCopyFromEditor)와 같다: 첫 파트
   const followPlace = () => {
     const cue = htmlPresentation?.state?.index, panel = panelMark(remoteCueView?.isConnected ? remoteCueView : null);
@@ -3369,7 +3519,16 @@ async function present(O) {
     if (!showFollow || closed) return;
     if (!quiet) front = 'follow';
     if (follow) { remote?.hide?.(); follow.show?.(); return; }   // 창은 한 번에 하나만 보인다(리모컨 창은 숨길 뿐 이어진다)
-    if (followJob) return;
+    if (followJob || asking) return;
+    // 함께 보기도 링크에 올리는 일이다. 저절로 다시 켤 때는 이미 허락한 자료만 켠다
+    const named = namedPages(O), records = () => deckRecords(O).map((r) => ({ id: followKey(r.id), slides: r.slides }));
+    if (named && quiet && !records().every((r) => namesAllowed(r.id, r.slides))) return;
+    if (named && !quiet) {
+      asking = true;
+      const yes = await askNamed(named, overlay).finally(() => { asking = false; });
+      if (!yes || closed || follow || followJob) return;
+      allowNames(records());
+    }
     if (!quiet) remote?.hide?.();
     let mine = null, ended = false;
     // 호스트가 함께 보기를 끝냈다(끝내기 · 준비하다 닫음 · 다시 켜지 못함): 조종기를 버리고 단추를 처음 모양으로.
@@ -3744,6 +3903,7 @@ async function present(O) {
   // 앱 안을 누른 뒤에도 프레젠터(리모컨)의 넘기기 단추와 Esc 는 발표가 듣는다(앱이 그 글쇠를 쓰지 않았을 때 앱이 알려 준다).
   const appKey = (key) => { if (['PageDown', 'PageUp', 'Escape'].includes(key)) tools?.handle({ key, code: key }); };
   const onKey = (e) => {
+    if (asking) return;      // 글쇠는 이름을 묻는 창의 것이다
     if(e.target?.closest?.('.ob-compare, .ob-study, .ob-cinema-steps'))return;
     if(e.target?.closest?.('[data-question-panel]') && ['Escape','ArrowLeft','ArrowRight','PageUp','PageDown'].includes(e.key))return;
     // 앱·그림판 안에서 치는 글쇠는 앱의 것이다. 프레젠터의 넘기기(PageDown · PageUp)와 Esc 만 발표가 듣는다.
@@ -3773,7 +3933,7 @@ async function present(O) {
     // 발표자 화면 창을 열거나 카메라 · 마이크 허락을 묻는 동안 브라우저가 전체 화면을 풀 수 있다: 그때는 창 안에서 이어 간다(F 로 다시 켠다).
     // 녹음하는 중에도 끝내지 않는다(녹음을 잃지 않게. Esc 나 끝내기로 끝낸다).
     // 함께 보기 창이 화면을 잡고 있을 때(큰 QR 을 띄웠거나 방금 Esc 로 닫음)도 끝내지 않는다: 그 Esc 는 큰 QR 을 닫으려던 것이다.
-    if (!tools?.presenting() && !tools?.camera() && !starting && !voice && !followHolds()) close();
+    if (!tools?.presenting() && !tools?.camera() && !starting && !voice && !asking && !followHolds()) close();
   };
   function close() {
     if(savingActivity)return;
@@ -4056,7 +4216,7 @@ async function save(O, { preserveBlank = false, leaving = false } = {}) {
     O.assist?.saved?.();
     upsert(kept);
     if (accountFor(kept)) pusher.queue(kept);
-    if (typeof shareAction?.saved === 'function') { try { shareAction.saved(kept); } catch (error) { console.warn(error); } }   // 공유 링크가 있으면 호스트가 고친 것을 링크에도 반영한다
+    shareSaved(kept);   // 공유 링크가 있으면 호스트가 고친 것을 링크에도 반영한다
     if (!O.dirty) setStatus(O, accountFor(kept) ? '이 기기에 저장했어요 · 계정에 올리는 중…' : '이 기기에 저장했어요', 'ok');
     keepVersion(kept, 'auto', { gap: HISTORY_GAP });   // 고치는 동안 10분마다 판 하나
     return true;
@@ -4473,8 +4633,7 @@ async function coOpen(ctx, code, state, info) {
   openDesign(saved, false);
   const O = S.open;
   ctx.O = O;
-  O.co = ctx.session;
-  O.coCode = code;
+  if (!ctx.ended) { O.co = ctx.session; O.coCode = code; }      // 여는 사이에 끝난 모임이면 평범한 내 그림으로 둔다
   paintCo(O);
 }
 function coEvents(ctx) {
@@ -4486,6 +4645,7 @@ function coEvents(ctx) {
     error: (message) => { ctx.error = message; },
     end: (reason) => {
       const O = ctx.O;
+      ctx.ended = true;
       if (O && O.co === ctx.session) {
         O.co = null;
         O.coQr = '';
@@ -4551,8 +4711,10 @@ function paintCoPanel(O) {
     const name = el('input', { type: 'text', class: 'cv-co-name', maxlength: '16', value: coSavedName(), placeholder: '예: 김선생', 'aria-label': '내 이름', dataset: { coName: '' } });
     const start = el('button', { class: 'btn btn-primary', type: 'button', dataset: { coStart: '' }, disabled: !!O.coBusy, onClick: () => coStart(O, name.value) }, ...face('people', O.coBusy ? '여는 중…' : '시작하기'));
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter') start.click(); });
+    const named = namedPages(O);      // 명단으로 만든 장이 있으면 시작하기 전에 알린다
     box.replaceChildren(x, el('h2', { text: '같이 고치기' }),
       el('p', { text: '링크를 받은 사람이 로그인 없이 이 그림을 함께 고쳐요. 고친 것이 바로 서로의 화면에 보여요.' }),
+      named ? el('p', { class: 'cv-guest-note warn', dataset: { coNames: '' }, text: namesNote(named) }) : '',
       el('label', { class: 'cv-co-field' }, el('span', { text: '다른 사람에게 보일 내 이름' }), name),
       start,
       el('p', { class: 'muted small', text: '내가 이 화면을 열어 두는 동안 이어져요(닫거나 새로 고치면 끝나요). 들어온 사람의 기기에는 사본이 저장돼요. 녹음한 목소리 · 이 기기에만 있는 영상 파일은 나누지 않아요.' }));
@@ -4686,8 +4848,8 @@ async function openCopyFromEditor(O) {
   if (!copyAction || S.open !== O) return;
   try {
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
-    if (O.closed || S.open !== O) return;
-    const ids = O.materialDeck ? O.materialDeck.documents.map((r) => r.id) : [O.record.id];
+    if (O.closed || S.open !== O || !await askNames(O) || O.closed || S.open !== O) return;
+    const ids = deckRecords(O).map((r) => r.id);
     await copyAction.open({ designId: ids[0], title: O.materialDeck?.title || O.record.name,
       records: () => linkRecordsFromEditor(O) });
   } catch (error) { toast(String(error?.message || '링크 창을 열지 못했어요.').slice(0, 200), 4500); }
@@ -4740,6 +4902,7 @@ async function openGuestLink(O) {
   const until = (iso) => new Date(iso).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' });
   function paint() {
     if (closed) return;
+    const named = namedPages(O), names = () => (named ? el('p', { class: 'cv-guest-note warn', dataset: { guestNames: '' }, text: namesNote(named) }) : '');
     tabs.replaceChildren(...LINK_MODES.map(([id, label, desc]) => el('button', { class: `cv-guest-mode${mode === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(mode === id), dataset: { guestMode: id },
       onClick: () => { if (mode === id) return; mode = id; message.textContent = ''; paint(); } }, el('b', { text: label }), el('small', { text: desc }))));
     const link = saved[mode], label = LINK_MODES.find(([id]) => id === mode)[1];
@@ -4752,6 +4915,7 @@ async function openGuestLink(O) {
           el('li', {}, el('b', { text: `${kit.GUEST_DAYS}일 동안만 열려요.` }), ' 그 뒤에는 링크와 자료가 서버에서 저절로 지워져요.'),
           el('li', { text: `사진 포함 ${kit.GUEST_MAX_BYTES / 1e6}MB까지, HTML 한 장은 100MB까지 공유할 수 있어요. 하루에 ${kit.GUEST_PER_DAY}개까지 만들 수 있어요. 바탕 영상은 빠져요.` }),
           el('li', { text: '오래 두고 보내거나 영상까지 보내려면 내려받기의 "온바탕 파일"을 써 주세요.' })),
+        names(),
         el('label', { class: 'cv-guest-field' }, '자료 이름(받는 사람에게 보여요)', title),
         el('div', { class: 'cv-file-choices' },
           el('button', { class: 'btn btn-primary', type: 'button', dataset: { guestCreate: '' }, onClick: () => busy(async () => { await send(title.value.trim() || name()); paint(); message.textContent = `${label}를 만들었어요. 복사해서 보내 주세요.`; }) }, ...face('link', `${label} 만들기`)),
@@ -4762,13 +4926,15 @@ async function openGuestLink(O) {
     if (changed[mode] === null) {
       const kind = mode;
       changed[kind] = false;
-      body.replaceChildren(el('p', {class:'cv-guest-note',text:'지금 자료를 링크에 반영하고 있어요…'}),
+      body.replaceChildren(el('p', {class:'cv-guest-note',text:'지금 자료를 링크에 반영하고 있어요…'}),names(),
         el('button', {class:'btn',type:'button',onClick:()=>busy(async()=>{await send(link.title || name());paint();})}, '다시 시도'),
         el('button', {class:'btn btn-ghost',type:'button',onClick:closeModal}, '닫기'));
       busy(async () => {
         const list = await records();
         if (closed || mode !== kind) return;
         if (kit.linkChanged(list, { sig: link.sig, sentAt: link.sentAt || Date.parse(link.expiresAt) - kit.GUEST_DAYS * 864e5 })) {
+          // 학생 이름이 든 자료는 저절로 올리지 않는다. 알림을 본 뒤 직접 다시 올리게 한다
+          if (named) { changed[kind] = true; paint(); return; }
           await send(link.title || name());
           message.textContent = '지금 자료로 링크를 갱신했어요.';
         }
@@ -4783,8 +4949,9 @@ async function openGuestLink(O) {
     body.replaceChildren(
       el('div', { class: 'cv-guest-link' }, el('code', { dataset: { guestUrl: '' }, text: url }), copy, el('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener' }, '열어 보기 ↗')),
       el('p', { class: 'cv-guest-note', dataset: { guestUntil: '' } }, el('b', { text: `${until(link.expiresAt)}까지 열려요.` }), ` 그 뒤에는 링크와 자료가 서버에서 지워져요.${Number.isFinite(link.takes) ? ` · ${mode === 'view' ? '본' : '받은'} 횟수 ${link.takes}` : ''}`),
-      stale ? el('p', { class: 'cv-guest-note warn', dataset: { guestStale: '' }, role: 'alert', text: `링크를 올린 뒤 자료가 바뀌었어요. 받는 사람은 아직 예전 내용을 ${mode === 'view' ? '봐요' : '받아요'}. "지금 자료로 다시 올리기"를 눌러 주세요.` }) : null,
-      link.videos ? el('p', { class: 'cv-guest-note warn', text: `바탕 영상 ${link.videos}개는 링크에 실리지 않았어요. 영상까지 보내려면 "온바탕 파일"을 써 주세요.` }) : null,
+      names(),
+      stale ? el('p', { class: 'cv-guest-note warn', dataset: { guestStale: '' }, role: 'alert', text: `링크를 올린 뒤 자료가 바뀌었어요. 받는 사람은 아직 예전 내용을 ${mode === 'view' ? '봐요' : '받아요'}. "지금 자료로 다시 올리기"를 눌러 주세요.` }) : '',
+      link.videos ? el('p', { class: 'cv-guest-note warn', text: `바탕 영상 ${link.videos}개는 링크에 실리지 않았어요. 영상까지 보내려면 "온바탕 파일"을 써 주세요.` }) : '',
       el('p', { class: 'cv-guest-note', text: mode === 'view' ? '자료를 고친 뒤 다시 올리면 그다음에 여는 사람부터 새 모습으로 봐요(기간은 늘지 않아요).' : '자료를 고친 뒤 다시 올리면 그다음에 여는 사람부터 새 자료를 받아요(기간은 늘지 않아요).' }),
       el('div', { class: 'cv-file-choices' },
         el('button', { class: `btn${stale ? ' btn-primary' : ''}`, type: 'button', dataset: { guestResend: '' }, onClick: () => busy(async () => { await send(link.title || name()); paint(); message.textContent = '지금 자료로 다시 올렸어요.'; }) }, '지금 자료로 다시 올리기'),
@@ -4805,12 +4972,36 @@ async function openGuestLink(O) {
 async function openShareFromEditor(O){
   if(!shareAction||S.open!==O)return;
   try{
-    await shareAction.open({designId:O.record.id,flush:()=>flushSavedDesign(O.record.id, { keep: true }),
+    if(O.materialLoadingPromise)await O.materialLoadingPromise;
+    // 열지 않은 파트는 저장된 것을 다시 읽는다: 그사이 다른 창에서 고쳤으면 처음 읽어 둔 것은 옛것이다
+    const parts=O.materialDeck?await Promise.all(deckRecords(O).map(async r=>r.id===O.record.id?r:(await getDesign(r.id))||r)):deckRecords(O),named=countNamed(parts);
+    if(S.open!==O||!await askNamed(named)||S.open!==O)return;
+    if(named){
+      // 이름이 든 장을 만든 뒤로 켜진 링크에 보내지 않은 것이 있으면, 허락을 받은 지금 보낸다(저장이 먼저 돌며 "아직 반영하지 않았어요" 라고 알리지 않게 잠깐 막는다)
+      parts.forEach(r=>heldTold.add(r.id));
+      const now=await flushSavedDesign(O.record.id,{keep:true}).finally(()=>parts.forEach(r=>heldTold.delete(r.id)));
+      allowNames(parts);
+      for(const r of parts)shareSaved(r.id===now?.id?now:r);
+      if(S.open!==O)return;
+    }
+    await shareAction.open({designId:O.record.id,
+      flush:async()=>{
+        const now=await flushSavedDesign(O.record.id,{keep:true});
+        // 공유 창을 띄운 사이에 같이 고치는 사람이나 다른 창이 새 이름을 넣었으면 묻지 않고 올리지 않는다
+        if(now&&!namesAllowed(now.id,now.slides))throw Error('그사이에 학생 이름이 새로 들어왔어요. 이 창을 닫고 공유를 다시 눌러 주세요.');
+        return now;
+      },
       goTo:(slideIndex,{upload=null}={})=>{if(S.open!==O)return;if(Number.isSafeInteger(slideIndex)&&slideIndex>=0&&slideIndex<O.slides.length)goSlide(O,slideIndex);if(upload)O.editor.openUpload?.(upload);}});
   }catch(error){toast(String(error?.message||'공유 창을 열지 못했어요.').slice(0,200),4500);}
 }
 async function openLessonFromEditor(O,action=lessonAction){
  if(!action||S.open!==O||O.closed||O.inlineImport||O.leaving||moving||app.inert||hostFlush||videoBusy(O))return;
+ // 수업으로 열면 들어온 학생이 이 장들을 본다. 다른 파트를 아직 읽는 중이면 그 이름까지 세고 나서 묻는다
+ if(action===lessonAction){
+  if(O.materialLoadingPromise)await O.materialLoadingPromise;
+  if(O.materialLoadError){toast('PPT 전체 자료를 읽지 못했어요. 내 자료에서 다시 열어주세요.');return;}
+  if(S.open!==O||O.closed||!await askNames(O)||S.open!==O||O.closed||O.leaving||moving||app.inert)return;
+ }
  O.leaving=true;app.inert=true;
  try{await persistEditorAction(O);await openInlineImport(O,{from:'editor',designId:O.record.id,slideIndex:O.at},action);}
  catch(error){setStatus(O,error?.message||'수업 화면을 열지 못했어요. 그림은 그대로예요.','bad');}
@@ -5168,7 +5359,7 @@ function askDownload(O, btn) {
   // 영상에 담을 쪽: PPT 면 모든 파트(전체 자료)의 쪽을 차례대로, 아니면 이 그림의 장들. 쪽 번호는 왼쪽 목록과 같다(숨긴 장도 센다).
   let filmAll;
   try { filmAll = lessonPages(O).map((v) => v.page); } catch { filmAll = currentSlides(O); }
-  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: 'slides', printEdge: isPaper(aspect) ? 'full' : 'margin', clear: false, gifWidth: 480, size: pref.size, vsize: pref.vsize,
+  const pick = { kind: pref.video && can ? 'video' : pref.jpg ? 'jpg' : 'png', all: pref.all && n > 1, stay: pref.stay, pptxMode: 'editable', htmlNotes: false, printLayout: cardPaper(aspect) ? 'cards' : 'slides', printEdge: isPaper(aspect) ? 'full' : 'margin', clear: false, gifWidth: 480, size: pref.size, vsize: pref.vsize,
     range: false, from: 1, to: filmAll.length, readFit: true, voice: true };
   // 장마다 바탕에 깐 영상이 있는지: ''(없다) · 'yes'(있다) · 'gone'(있는데 그 파일이 이 기기에 없다. 조금 뒤에 알게 된다)
   const scenes = currentSlides(O).map((d) => (hasVideo(d) ? 'yes' : ''));
@@ -5214,6 +5405,17 @@ function askDownload(O, btn) {
   };
   // 영상의 길이(ms)
   const filmMs = (stay) => filmPlan(filmWork(stay).designs, { stay, scenes: live }).ms;
+  // 카드로 찍기 칸(app/print-cards.js): 처음 고를 때 만들고, 창이 열려 있는 동안 고른 값을 기억한다.
+  let cards = null;
+  const cardPick = () => {
+    if (cards) return cards;
+    let all;
+    try { all = lessonPages(O); } catch { all = currentSlides(O).map((page) => ({ record: O.record, page })); }
+    return cards = printCards({ aspect, pages: all.filter((v) => !v.page.hidden).map((v) => ({ page: v.page, aspect: aspectOf(v.record), ratio: canvasRatioOf(v.record).id })),
+      view: (v) => templateView(v.page, v.ratio), onChange: () => { summaryDetail.textContent = pdfDetail(); } });
+  };
+  const pdfDetail = () => (pick.printLayout === 'cards' ? `${cardPick().text()}. 인쇄 창에서 PDF로 저장할 수 있어요.`
+    : `${PRINT_LAYOUTS.find((v) => v.id === pick.printLayout).name}${pick.printLayout === 'slides' && pick.printEdge === 'full' ? ' · 꽉 차게' : ''} · 인쇄 창에서 PDF로 저장할 수 있어요.`);
   const lead = el('p', { class: 'muted', text: '파일 형식과 저장할 쪽을 고른 뒤 내려받으세요.' });
   const body = el('div', { class: 'cv-down-body' });
   const summaryTitle = el('b');
@@ -5222,7 +5424,7 @@ function askDownload(O, btn) {
     // 옵션을 고를 때는 만들지 않는다. 마지막 단추에서만 현재 선택을 실행한다.
     if (pick.kind === 'pptx') { makePptx(O, {all: pick.all, mode: pick.pptxMode}); return; }
     if (pick.kind === 'html') { makeHtmlLesson(O, {notes: pick.htmlNotes}); return; }
-    if (pick.kind === 'pdf') { printDeck(O, {layout: pick.printLayout, edge: pick.printEdge}); return; }
+    if (pick.kind === 'pdf') { printDeck(O, {layout: pick.printLayout, edge: pick.printEdge, cards: pick.printLayout === 'cards' ? cardPick().options() : {}}); return; }
     if (pick.kind === 'gif') { makeGif(O, {stay: pick.stay, width: pick.gifWidth}); return; }
     if (pick.kind === 'link') { if (copyAction) { closeModal(); openCopyFromEditor(O); } else if (copyLink) { closeModal(); openGuestLink(O); } return; }
     if (pick.kind === 'onbatang') { makeOnbatangFile(O); return; }
@@ -5264,6 +5466,7 @@ function askDownload(O, btn) {
   const draw = () => {
     // 누른 단추와 스크롤 위치를 유지한다. 비동기 영상 확인도 선택을 방해하지 않는다.
     const active = body.contains(document.activeElement) ? {...document.activeElement.dataset} : null;
+    const held = cards?.node.contains(document.activeElement) ? document.activeElement : null;      // 카드로 찍기 칸은 그대로 다시 놓이므로 적던 칸으로 돌아간다
     const scrollTop = body.scrollTop;
     const video = pick.kind === 'video';
     const pptx = pick.kind === 'pptx';
@@ -5358,6 +5561,7 @@ function askDownload(O, btn) {
       if(pick.printLayout==='slides')rows.push(section('여백',el('div',{class:'cv-down-chips'},
         ...PRINT_EDGES.map(v=>chip(v.name,pick.printEdge===v.id,()=>set({printEdge:v.id}),{printEdge:v.id}))),
         el('p',{class:'cv-down-note',text:PRINT_EDGES.find(v=>v.id===pick.printEdge).hint})));
+      if(pick.printLayout==='cards')rows.push(cardPick().node);
       rows.push(el('p',{class:'cv-down-note',text:'인쇄 창이 열리면 프린터로 뽑거나, 대상에서 "PDF로 저장"을 골라 PDF 파일로 저장해요. 영상·움직임은 멈춘 모습으로 나와요.'}));
     }
     else if (!link && !whole) rows.push(section(video ? '영상 화질' : '이미지 화질',
@@ -5404,12 +5608,13 @@ function askDownload(O, btn) {
     if (!can) rows.push(el('p', { class: 'cv-down-note', text: NO_VIDEO }));
     body.replaceChildren(...rows);
     body.scrollTop = scrollTop;
-    if (active && Object.keys(active).length) body.querySelector(Object.entries(active).map(([k, v]) => `button[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"]`).join(''))?.focus({preventScroll: true});
+    if (held) held.focus({preventScroll: true});
+    else if (active && Object.keys(active).length) body.querySelector(Object.entries(active).map(([k, v]) => `button[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"]`).join(''))?.focus({preventScroll: true});
     const range = video ? `${pick.range ? `${pick.from}~${pick.to}쪽 · ` : ''}${film.entries.length}쪽` : html || pdf || gif || link || whole || pick.all ? `모든 장 ${scopeN}장` : `지금 장 (${scopeAt + 1}/${scopeN})`;
     const label = whole ? '온바탕 파일' : link ? '링크 공유' : gif ? 'GIF' : pdf ? 'PDF·인쇄' : video ? '영상' : pptx ? `PPTX ${pick.pptxMode === 'editable' ? '편집형' : '이미지형'}` : pick.kind.toUpperCase();
     summaryTitle.textContent = `${label} · ${range}`;
     const px = video ? videoSize(aspect, VIDEO_SIZES.find(size => size.id === pick.vsize).short) : exportSize(pick.size, aspect);
-    summaryDetail.textContent = whole?'고친 그대로 한 파일(.onbatang) · 다른 기기의 온바탕에서 그대로 열어요.':link&&!copyAction&&copyLink?'누구나 만드는 7일 링크 · 7일이 지나면 서버에서 저절로 지워져요.':link?(copyAction?'링크를 만들면 복사 · QR로 나눠요. 언제든 끄거나 지울 수 있어요.':'GBE-AI Lab 회원(로그인한 선생님)만 만들 수 있어요.'):gif?`가로 ${pick.gifWidth}px · 장마다 ${pick.stay}초 · 끝나면 처음부터 되풀이해요.`:pdf?`${PRINT_LAYOUTS.find(v=>v.id===pick.printLayout).name}${pick.printLayout==='slides'&&pick.printEdge==='full'?' · 꽉 차게':''} · 인쇄 창에서 PDF로 저장할 수 있어요.`:html?'인터넷 연결 없이 실행하는 수업 파일 · 원본은 보존돼요.':pptx ? 'PPTX 한 파일 · 원본과 편집 자료는 그대로 보관돼요.' : video
+    summaryDetail.textContent = whole?'고친 그대로 한 파일(.onbatang) · 다른 기기의 온바탕에서 그대로 열어요.':link&&!copyAction&&copyLink?'누구나 만드는 7일 링크 · 7일이 지나면 서버에서 저절로 지워져요.':link?(copyAction?'링크를 만들면 복사 · QR로 나눠요. 언제든 끄거나 지울 수 있어요.':'GBE-AI Lab 회원(로그인한 선생님)만 만들 수 있어요.'):gif?`가로 ${pick.gifWidth}px · 장마다 ${pick.stay}초 · 끝나면 처음부터 되풀이해요.`:pdf?pdfDetail():html?'인터넷 연결 없이 실행하는 수업 파일 · 원본은 보존돼요.':pptx ? 'PPTX 한 파일 · 원본과 편집 자료는 그대로 보관돼요.' : video
       ? `${px.width} × ${px.height}px · 약 ${secondsText(ms)} · 만든 뒤 미리보고 저장해요.`
       : `${px.width} × ${px.height}px${pick.clear && pick.kind === 'png' ? ' · 투명한 바탕' : ''} · ${pick.all && n > 1 ? `${label} ${n}장을 ZIP 한 파일로 저장해요.` : '그림 한 파일로 저장해요.'}`;
     submit.disabled = (video && (long || !film.entries.length)) || (link && !copyAction && !copyLink);
@@ -5912,7 +6117,7 @@ async function makeGif(O,{stay=5,width=480}={}){
 }
 // PDF·인쇄: 장마다 그림을 만들어 인쇄용 문서(보이지 않는 틀)에 깔고, 브라우저의 인쇄 창을 연다("PDF로 저장"도 여기서).
 // 바깥 라이브러리 없이 @page 로 쪽을 나눈다. 숨긴 장은 뺀다. 원본과 저장본은 바꾸지 않는다.
-async function printDeck(O,{layout='slides',edge='margin'}={}){
+async function printDeck(O,{layout='slides',edge='margin',cards={}}={}){
   const abort=new AbortController(),status=el('p',{role:'status',text:'인쇄할 쪽을 준비하고 있어요…'});
   openModal(el('section',{},el('h2',{text:'PDF·인쇄'}),status,el('button',{class:'btn',onClick:closeModal},'취소')),{onClose:()=>abort.abort()});
   const urls=[];
@@ -5920,12 +6125,15 @@ async function printDeck(O,{layout='slides',edge='margin'}={}){
     await persistEditorAction(O);if(O.materialLoadingPromise)await O.materialLoadingPromise;
     const entries=lessonPages(O).filter(v=>!v.page.hidden),pages=[];
     if(!entries.length)throw Error('모든 장을 숨겨서 뽑을 장이 없어요.');
+    const sheet=layout==='cards'?cardSheet({aspect:aspectOf(entries[0].record),...cards}):null;
     for(const [index,value]of entries.entries()){
       if(abort.signal.aborted)return;
       status.textContent=`${index+1} / ${entries.length}쪽을 준비하고 있어요…`;
       const aspect=aspectOf(value.record);setupApp(value.record);
       // 종이 문서는 작은 글자가 많아 더 촘촘한 그림으로 뽑는다(A4 에서 약 330dpi).
-      const {width}=exportSize(isBanner(aspect)?'banner':isPaper(aspect)?'large':'medium',aspect);
+      // 카드는 찍히는 크기에 맞춘다(비율이 다른 장은 칸 안에 들어가는 크기로).
+      const cardW=sheet?Math.min(sheet.w,sheet.h*aspect):0;
+      const width=sheet?cardPixels({w:cardW,h:cardW/aspect},entries.length):exportSize(isBanner(aspect)?'banner':isPaper(aspect)?'large':'medium',aspect).width;
       const {blob}=await designToBlob(value.page,{width,aspect,type:'image/png'});
       const url=URL.createObjectURL(blob);urls.push(url);
       pages.push({url,aspect,notes:value.page.notes||'',number:index+1});
@@ -5935,7 +6143,7 @@ async function printDeck(O,{layout='slides',edge='margin'}={}){
     const frame=el('iframe',{class:'cv-print-frame',title:'인쇄용 문서','aria-hidden':'true',tabindex:'-1'});
     document.body.append(frame);
     const doc=frame.contentDocument;
-    doc.open();doc.write(printHtml(O.materialDeck?.title||O.record.name,pages,layout,{edge}));doc.close();
+    doc.open();doc.write(printHtml(O.materialDeck?.title||O.record.name,pages,layout,{edge,cards}));doc.close();
     await Promise.all([...doc.images].map(img=>img.decode().catch(()=>{})));
     if(abort.signal.aborted){frame.remove();return;}
     closeModal();

@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, extname, sep } from 'node:path';
+import { slideAction } from './open-tool.mjs';
 
 const root = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const options = { skip: !process.env.MINICAN_PLAYWRIGHT_PATH, timeout: 180000 };
@@ -101,12 +102,46 @@ test('co-edit: start, join by link, edit together, locks, and the copy stays aft
   await guest.waitForFunction(async ({ id }) => { const r = await window.read(id); return r.slides.length === 3 && r.slides[0].items.find((it) => it.id === 'ecob000001').y > 72; }, { id: copyId });
   await shot(guest, 'guest');
 
+  // 명단으로 여러 장: 만들면 들어온 사람에게 학생 이름이 바로 가므로 한 번 더 누르게 한다
+  await slideAction(host, '[data-add-roster]');
+  await host.locator('[data-roster-input]').evaluate((node) => { node.focus(); node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true })); node.value = '박지우\n최은우'; node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); });
+  const spot = host.locator('[data-roster-place="0"]'); await spot.waitFor();
+  await spot.selectOption({ index: 1 });
+  assert.match(await host.locator('.cv-roster-foot .cv-down-note').textContent(), /들어온 사람에게 학생 이름이 바로 보여요/);
+  await host.locator('[data-roster-make]').click();
+  assert.equal(await host.locator('[data-roster-make]').textContent(), '이름을 보여 주고 만들기');
+  assert.equal(await host.locator('.cv-strip .cv-slide[data-slide]').count(), 3);
+  await host.locator('[data-roster-make]').click();
+  await guest.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide[data-slide]').length === 5);
+
+  // 이름이 든 장을 내 틀에서 넣을 때도 먼저 묻는다
+  if (!await host.locator('[data-my-templates]').isVisible()) await host.locator('[data-tool-group="design"]').click();
+  await host.locator('[data-my-templates]').click(); await host.locator('[data-mt-save=page]').click();
+  await host.locator('.cv-mt-card').first().waitFor();
+  // 그 학생의 장을 지워, 지금 자료에는 없는 이름으로 만든다(이미 보이는 이름은 묻지 않는다)
+  await host.keyboard.press('Escape'); await host.locator('.cv-mt-card').first().waitFor({ state: 'detached' });
+  await host.locator('.cv-strip .cv-slide[data-slide="1"]').click(); await host.keyboard.press('Delete');
+  await guest.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide[data-slide]').length === 4);
+  const pick = async () => { if (!await host.locator('[data-my-templates]').isVisible()) await host.locator('[data-tool-group="design"]').click(); await host.locator('[data-my-templates]').click(); await host.locator('.cv-mt-card').first().click(); await host.locator('[data-mt-use]').waitFor(); };
+  await pick();
+  const asked = []; let yes = false;
+  host.on('dialog', (d) => { asked.push(d.message()); return yes ? d.accept() : d.dismiss(); });
+  await host.locator('[data-mt-use]').click(); await host.waitForTimeout(300);
+  assert.match(asked[0] || '', /들어온 사람에게 학생 이름이 바로 보여요/);
+  assert.equal(await host.locator('.cv-strip .cv-slide[data-slide]').count(), 4, '그만두면 넣지 않는다');
+  yes = true; await host.locator('[data-mt-use]').click();
+  await guest.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide[data-slide]').length === 5);
+  assert.equal(asked.length, 2);
+  await pick(); await host.locator('[data-mt-use]').click();
+  await guest.waitForFunction(() => document.querySelectorAll('.cv-strip .cv-slide[data-slide]').length === 6);
+  assert.equal(asked.length, 2, '이미 보이는 이름은 다시 묻지 않는다');
+
   // 끝내기 → 들어온 사람에게 알리고, 사본은 그대로 남는다
   await host.getByLabel('문서 메뉴',{exact:true}).click();await host.locator('[data-co-edit]').click();
   await host.locator('[data-co-end]').click();
   await guest.locator('.cv-co-btn:not(.on)').waitFor({state:'attached'});
   const kept = await guest.evaluate(async (id) => (await window.read(id)).slides.length, copyId);
-  assert.equal(kept, 3);
+  assert.equal(kept, 6);
   assert.equal(new URL(guest.url()).searchParams.has('co'), false, 'the link is taken off the address after the end');
   assert.deepEqual(errors, []);
 });

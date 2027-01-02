@@ -312,3 +312,16 @@ test('온바탕에서 복사한 한 칸의 따옴표, 줄여 둔 글의 작게 �
   configure({ aspect: 16 / 9 });
 });
 test('한도의 값', () => assert.deepEqual(TABLE_LIMITS, { rows: 60, cols: 20, cells: 600, text: 1000, total: 20000 }));
+test('학생 이름의 표시: 복사한 글의 표시를 읽고, 명렬표 옆에 더한 칸은 이름 자리가 아니다', () => {
+  assert.equal(pastedTable({ text: '김나래', html: '<p data-names="1">김나래</p>' }).who, true);
+  assert.equal(pastedTable({ text: '김나래', html: '<meta charset="utf-8"><p style="color:red" data-names="1">김나래</p>' }).who, true);
+  assert.equal(pastedTable({ text: '김나래', html: '<p>김나래</p>' }).who, undefined);
+  assert.equal(pastedTable({ text: '김나래' }).who, undefined);
+  const seats = (t) => t.cells.map((c) => (c.seat ? 1 : 0)).join('');
+  const list = T(2, 2, { cells: [{ text: '1' }, { text: '김나래', seat: 1 }, { text: '2' }, { text: '강하늘', seat: 1 }] });
+  assert.equal(seats(insertCols(list, 2, 1, 1)), '010010');
+  assert.equal(seats(insertCols(list, 1, 1, 1)), '001001');
+  assert.equal(seats(insertRows(list, 2, 1, 1)), '010101', '줄을 더하면 학생이 는 것이다');
+  const room = T(1, 2, { cells: [{ text: '김나래', seat: 1 }, { text: '강하늘', seat: 1 }] });
+  assert.equal(seats(insertCols(room, 2, 1, 1)), '111', '자리표는 자리가 는다');
+});

@@ -89,7 +89,7 @@ test('editable PPTX writes alt text, outline, shadow, line spacing and hidden sl
 });
 
 test('print layouts: one self-contained page set, landscape only for single slides, notes escaped, unsafe image URLs dropped', () => {
-  assert.deepEqual(PRINT_LAYOUTS.map(v => v.id), ['slides', 'notes', 'h2', 'h4', 'h6']);
+  assert.deepEqual(PRINT_LAYOUTS.map(v => v.id), ['slides', 'notes', 'h2', 'h4', 'h6', 'cards']);
   const pages = Array.from({length: 7}, (_, i) => ({url: i === 6 ? 'javascript:alert(1)' : `blob:https://x/${i}`, aspect: 16 / 9, notes: i === 0 ? '말할 것 <b>&</b>' : '', number: i + 1}));
   const slides = printHtml('수업 <1>', pages, 'slides');
   assert.match(slides, /size: A4 landscape/);

@@ -263,8 +263,8 @@ test('옮겨 쓰기: 모듈의 어떤 파일도 폴더 밖의 것을 가져오�
     const froms = [...src.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     const dynamic = [...src.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
     for (const spec of [...froms, ...dynamic]) {
-      assert.match(spec, /^[.]\/[\w-]+[.]js$/, `${name} → ${spec}`);
-      assert.ok(files.includes(spec.slice(2)), `${name} → ${spec} 파일이 없다`);
+      assert.match(spec, /^[.]\/(?:vendor\/)?[\w-]+[.]js$/, `${name} → ${spec}`);      // vendor/: 그대로 옮겨 온 라이브러리(src 폴더와 함께 옮겨진다)
+      assert.ok((spec.startsWith('./vendor/') ? readdirSync(DIR + 'vendor').map((f) => `vendor/${f}`) : files).includes(spec.slice(2)), `${name} → ${spec} 파일이 없다`);
     }
     assert.doesNotMatch(src, /firebase|gstatic|googleapis/i, `${name}: 저장소는 모듈 밖에서 연결한다`);
   }

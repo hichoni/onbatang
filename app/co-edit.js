@@ -283,7 +283,7 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
 /** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
-export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors', 'room']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색 · 큰 글이 기억하는 틀의 자리
+export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors', 'room', 'who', 'qr', 'seat']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색 · 큰 글이 기억하는 틀의 자리 · 학생 이름이 든 글의 표시 · QR 의 주소 · 자리표의 이름 칸
 const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
@@ -360,8 +360,15 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
         if (m.k === 'op') take(m);
         else if (m.k === 'commit') commit(m);
         else if (m.k === 'full') { if (host) sendFull(m.to); else await full(m); }
+        else if (m.k === 'end') end('host');
       }
     } finally { draining = false; }
+  }
+  // 옛 판은 표 칸의 이름 표시(who, seat)도 모르고 칸을 통째로 보낸다: 같은 자리에 그 글이 그대로 있으면 표시를 되살린다.
+  function keepNames(op) {
+    if (op.o !== 'item' || !Array.isArray(op.set?.cells)) return op;
+    const old = base?.slides.find((s) => s.id === op.s)?.items.find((it) => it.id === op.i)?.cells || [], marks = (c) => ({ ...(c?.who ? { who: c.who } : {}), ...(c?.seat ? { seat: c.seat } : {}) }), steady = old.length === op.set.cells.length;
+    return { ...op, set: { ...op.set, cells: op.set.cells.map((c, k) => (plain(c) ? { ...c, ...marks(steady && (old[k].text === c.text || old[k].seat) ? old[k] : c.text && old.find((v) => v.text === c.text)) } : c)) } };
   }
   // 시작한 사람: 들어온 사람이 고친 것을 끼워 넣고, 차례 번호를 붙여 모두에게 나눠 준다(보낸 사람에게도: 다 돌아왔는지 안다).
   function take(m) {
@@ -370,6 +377,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     const knows = peers.get(m.from)?.caps || [], blind = [['bigchart', 'big'], ['chartcolors', 'colors']].filter(([cap]) => !knows.includes(cap)).map(([, key]) => key);
     if (blind.length) ops = ops.map((op) => (op.unset?.some((k) => blind.includes(k)) ? { ...op, unset: op.unset.filter((k) => !blind.includes(k)) } : op));
     flush();                       // 내가 먼저 고친 것이 먼저다
+    if (!knows.includes('who') || !knows.includes('seat')) ops = ops.map(keepNames);
     apply(ops);
     seq++;
     wire.send({ k: 'commit', seq, by: m.from, n: m.n, ops });
@@ -402,6 +410,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     try {
       if (first) await doc.open(m.state, plain(m.info) ? m.info : {});
       else doc.replace(m.state);
+      if (ended) return;
     } catch (error) {
       console.warn(error);
       if (first) { call(on.error, String(error?.message || error)); close(); return; }
@@ -445,8 +454,8 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     for (const id of [...peers.keys()]) if (!keep.has(id)) peers.delete(id);
     tellPeers();
   }
-  // 글자 크기를 성글게 적거나 큰 글의 자리(room)를 버리는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors', 'room'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  // 글자 크기를 성글게 적거나 큰 글의 자리(room)나 이름 표시, QR 의 주소를 버리는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors', 'room', 'who', 'qr', 'seat'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;
@@ -483,11 +492,12 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       if (phase !== 'live') return;
       peersFrom(m.peers);
       // 지문이 다르면 다시 받는다(내 것이 모두 돌아왔고, 같은 차례까지 받았을 때만 견준다)
-      if (typeof m.hash === 'string' && caps?.includes('room') && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
+      if (typeof m.hash === 'string' && ['room', 'who', 'qr', 'seat'].every((c) => caps?.includes(c)) && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
       return;
     }
     if (m.k === 'here') { const p = peers.get(m.from); if (p) { where(p, m); tellPeers(); } return; }
-    if (m.k === 'end') end('host');
+    // 그림을 여는 중이거나 아직 끼우지 못한 것이 있으면, 그것을 다 끼운 뒤에 끝낸다
+    if (m.k === 'end') { if (phase !== 'waiting' && (draining || inbox.length)) { inbox.push(m); drain(); } else end('host'); }
   });
 
   if (host) {
@@ -522,7 +532,10 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     inbox.length = 0;
     try { off?.(); } catch { /* 이미 끊겼다 */ }
     call(on.end, reason);
-    setTimeout(() => wire.close(), reason === 'closed' ? 400 : 0);   // 마지막 신호가 나갈 틈을 조금 둔다
+    // 마지막 신호가 나갈 틈을 둔다: 사진처럼 큰 것을 아직 보내는 중이면 다 나갈 때까지(길어도 20초) 기다린다
+    let left = 100;
+    const shut = () => { if (reason === 'closed' && wire.waiting?.() && left-- > 0) setTimeout(shut, 200); else wire.close(); };
+    setTimeout(shut, reason === 'closed' ? 400 : 0);
   }
   function close() {
     if (ended) return;

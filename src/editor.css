@@ -1140,6 +1140,30 @@ td .fe-chart-cell[inputmode] { text-align: right; font-variant-numeric: tabular-
 .fe-math-add b { display: block; font-size: 1rem; }
 .fe-math-add small { color: var(--fe-muted); font-size: .8rem; }
 .fe-math-add-art { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--fe-soft); font: italic 700 1.05rem/1 "Times New Roman", serif; color: var(--fe-primary-dark); }
+/* QR 코드 창(qr-dialog.js): 왼쪽 그림 · 오른쪽 주소와 색, 좁은 화면에서는 위아래로 */
+.fe-qr-dlg { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 18px; background: #fff; color: var(--fe-text); box-shadow: var(--fe-shadow-pop); font-family: var(--fe-font, inherit); }
+.fe-qr-dlg::backdrop { background: rgba(23, 28, 44, .45); }
+.fe-qr-main { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 20px; align-items: start; padding: 6px 18px 16px; overflow: auto; }
+.fe-qr-preview { display: grid; place-items: center; aspect-ratio: 1; padding: 6px; border: 1.5px solid var(--fe-line); border-radius: 12px; background: #fff; overflow: hidden; }
+.fe-qr-preview img { display: block; width: 100%; height: 100%; }
+.fe-qr-empty { padding: 0 18px; color: var(--fe-muted); font-size: .88rem; line-height: 1.5; text-align: center; word-break: keep-all; }
+.fe-qr-side { display: grid; gap: 12px; min-width: 0; }
+.fe-qr-side .fe-chart-field { gap: 7px; }
+.fe-qr-input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 1.5px solid var(--fe-line); border-radius: 10px; background: #fff; color: var(--fe-text); font: inherit; font-size: 16px; font-weight: 500; }      /* 16px 보다 작으면 아이폰이 화면을 키운다 */
+.fe-qr-input:focus { outline: none; border-color: var(--fe-primary); }
+.fe-qr-side .fe-note { font-size: .84rem; word-break: keep-all; overflow-wrap: anywhere; }
+.fe-qr-says { margin-top: -6px; }
+.fe-qr-says:empty, .fe-qr-warns:empty { display: none; }
+.fe-qr-side .fe-sw { width: 36px; height: 36px; }
+.fe-qr-own { box-sizing: border-box; width: 44px; height: 36px; margin-left: 4px; padding: 2px; border: 2px solid var(--fe-line); border-radius: 10px; background: #fff; cursor: pointer; }
+.fe-qr-own.on { border-color: var(--fe-primary); }
+.fe-qr-warns { display: grid; gap: 6px; }
+.fe-qr-warns p { margin: 0; padding: 8px 11px; border-radius: 10px; background: var(--fe-warn-soft); color: var(--fe-warn); font-size: .86rem; font-weight: 600; line-height: 1.5; word-break: keep-all; }
+.fe-qr-dlg :is(button, .fe-qr-own):focus-visible { outline: 3px solid var(--fe-primary); outline-offset: 2px; }
+@media (max-width: 560px) { .fe-qr-main { grid-template-columns: minmax(0, 1fr); gap: 14px; } .fe-qr-preview { width: min(190px, 30dvh); justify-self: center; } }
+/* 꾸미기 칸의 QR 코드 넣기 단추 */
+.fe-qr-start-art { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--fe-soft); color: var(--fe-text); }
+.fe-qr-start-art svg { display: block; width: 28px; height: 28px; }
 
 .fe-fx-picker { min-width: 0; min-height: max-content; margin: .6rem 0; border: 1px solid var(--fe-line,#d2ded8); border-radius: 14px; }
 .fe-tabbody:has(> .fe-fx-picker) { grid-auto-rows: max-content; }
@@ -1305,7 +1329,7 @@ td .fe-chart-cell[inputmode] { text-align: right; font-variant-numeric: tabular-
 }
 
 /* ---------- 틀 크게 보기(template-picker.js): 종류 · 큰 미리보기 격자 · 고른 틀 ---------- */
-.fe-template-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fe-template-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .fe-template-count .fe-note { margin: 0; }
 .fe-template-bigger { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 6px 12px; border: 1px solid var(--fe-primary); border-radius: 10px; background: var(--fe-soft); color: var(--fe-primary-dark); font: inherit; font-size: .84rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .fe-template-bigger:hover { background: var(--fe-primary); color: #fff; }

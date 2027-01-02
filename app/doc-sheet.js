@@ -4,9 +4,9 @@ import { fitted } from './fit-page.js';
 
 const PT = 25.4 / 72;
 const LH = 1.5;
-/** wide: A4 가로. { items, text, table, bar } */
-export function sheet(wide = false) {
-  const W = wide ? 297 : 210, H = wide ? 210 : 297, items = [];
+/** wide: A4 가로. 카드처럼 A4 가 아닌 종이는 { W, H } 를 mm 로 준다. { items, text, table, bar } */
+export function sheet(wide = false, { W = wide ? 297 : 210, H = wide ? 210 : 297 } = {}) {
+  const items = [];
   const place = (x, y, w, h) => ({ x: (x + w / 2) / W * 100, y: (y + h / 2) / H * 100, w: w / W * 100 });
   const cqw = (pt) => pt * PT / W * 100;
   return {
@@ -33,7 +33,7 @@ export function sheet(wide = false) {
 export const M = 18, WIDE = 210 - M * 2;
 export const DOC_KIND = '학교 문서';
 /** 문서 틀 하나. group: 꾸미는 화면에서 묶어 보여 줄 이름. more: tags(찾는 낱말) 등 */
-export const doc = (id, name, draw, { ratio = '210:297', group = '서식', ...more } = {}) => {
+export const doc = (id, name, draw, { ratio = '210:297', group = '서식', tags = [], ...more } = {}) => {
   const [w, h] = ratio.split(':').map(Number);
-  return { id: `doc-${id}`, name, group: `${DOC_KIND} · ${group}`, paper: true, ratio, bg: '#ffffff', items: (aspect) => fitted(draw(), w / h, aspect), ...more };
+  return { id: `doc-${id}`, name, group: `${DOC_KIND} · ${group}`, paper: true, ratio, bg: '#ffffff', items: (aspect) => fitted(draw(), w / h, aspect), tags: typeof tags === 'string' ? tags.split(/[,\s]+/).filter(Boolean) : tags, ...more };
 };

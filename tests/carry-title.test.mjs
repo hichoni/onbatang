@@ -119,12 +119,49 @@ test('every template the app ships, in every page shape: the title lands in one 
     // 안내 글을 그대로 둔 표지에서 다른 틀로 갈 때는 옮기지 않는다
     assert.equal(carryTitle(layoutItems('tbook'), layoutItems('tai')).title, '');
   }
-  for (const layout of SHARED_LAYOUTS.filter((l) => l.paper && l.id !== 'doc-award')) {
+  // 이름표와 상장: 제목 자리가 없으면("상장", 이름) 옮기지 않고, 사람 이름은 이름 자리로 간다
+  const nameFirst = [], papers = SHARED_LAYOUTS.filter((l) => l.paper);
+  for (const layout of papers) {
     const [w, h] = layout.ratio.split(':');
     configure({ layouts: SHARED_LAYOUTS, aspect: w / h });
-    const fresh = layoutItems(layout.id), { items, title } = carryTitle(mine, fresh);
+    const fresh = layoutItems(layout.id), { items, title } = carryTitle(mine, fresh), slots = fresh.filter((it) => it.t === 'text' && it.text.endsWith('김나래'));
+    for (const other of papers) if (other.ratio === layout.ratio) assert.equal(carryTitle(layoutItems(other.id), fresh).title, '', `${other.id} → ${layout.id}: 손대지 않은 틀의 글은 옮기지 않는다`);
+    if (slots.length) {
+      const called = carryTitle([text('강하늘', { size: 11 })], fresh).items;
+      assert.deepEqual(called.filter((it, i) => it !== fresh[i]).map((it) => it.text), [slots[0].text.replace('김나래', '강하늘')], layout.id);
+    }
+    if (!title) { nameFirst.push(layout.id); assert.ok(slots.length, layout.id); assert.equal(items, fresh); continue; }
     assert.equal(title, '가을 소풍 안내', layout.id);
-    const top = Math.max(...fresh.filter((it) => it.t === 'text').map((it) => it.size));
+    // 달력의 커다란 "3" 같은 숫자는 제목이 아니다
+    const top = Math.max(...fresh.filter((it) => it.t === 'text' && !/^\d+$/.test(it.text)).map((it) => it.size));
     assert.equal(fresh[items.findIndex((it) => it.text === title)].size, top, `${layout.id}: the document title is replaced`);
   }
+  assert.equal(nameFirst.length, 20, nameFirst.join());
+});
+
+test('제목을 짧은 낱말로 바꿔도 옮긴다: 다른 틀의 안내 글과 같은 낱말이어도 지금 장의 틀만 본다', () => {
+  const items = layoutItems('collection-forum-1'), big = items.filter((it) => it.t === 'text').sort((a, b) => b.size - a.size)[0];
+  const mine = items.map((it) => (it === big ? { ...it, text: '연구회' } : it));
+  assert.equal(carryTitle(mine, layoutItems('band')).title, '연구회');
+});
+
+test('이름표와 상장: 상이나 장으로 끝나는 이름도, 학년 반과 한 글상자에 쓴 이름도 새 틀의 이름 자리로 간다', () => {
+  const papers = layoutList().filter((l) => l.paper), holds = (items) => items.some((it) => it.t === 'text' && it.text.trim().endsWith('김나래') && it.text.trim().length < 16);
+  let n = 0;
+  for (const name of ['김은상', '이표', '강하늘', '남궁하늘', 'Anna Kim']) for (const a of papers) {
+    const from = layoutItems(a.id); if (!holds(from)) continue;
+    const mine = from.map((it) => (it.t === 'text' && it.text.trim().length < 16 ? { ...it, text: it.text.replace(/김나래\s*$/, name) } : it));
+    for (const b of papers) { const to = layoutItems(b.id); if (b.ratio !== a.ratio || b === a || !holds(to)) continue; n++; assert.ok(carryTitle(mine, to).items.some((it) => it.t === 'text' && it.text.trim().endsWith(name)), `${name}: ${a.id} → ${b.id}`); }
+  }
+  assert.ok(n > 100, String(n));
+});
+
+test('발표에서 쓴 제목은 종이 틀의 보기 글과 같아도 옮긴다. 보기 이름이 그대로 남은 이름표에서는 반 이름을 이름 자리로 옮기지 않는다', async () => {
+  const { configure } = await import('../src/model.js'), { SHARED_LAYOUTS } = await import('../app/layouts.js');
+  configure({ layouts: SHARED_LAYOUTS, aspect: 16 / 9 });
+  for (const title of ['우리 반 약속', '월중행사', '모둠 약속', '형성평가']) assert.equal(carryTitle([text(title)], layoutItems('band')).title, title);
+  configure({ layouts: SHARED_LAYOUTS, aspect: 90 / 55 });
+  const from = layoutItems('doc-card-name-class').map((it) => (it.text === '3학년 2반' ? { ...it, text: '햇살반' } : it));
+  assert.ok(from.some((it) => it.text === '햇살반'));
+  assert.ok(!carryTitle(from, layoutItems('doc-card-name-kids')).items.some((it) => it.text === '햇살반'));
 });
