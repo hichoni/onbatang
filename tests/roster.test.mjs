@@ -5,7 +5,7 @@ import { ROSTER_LIMITS, alike, bare, copyPage, fillTable, guessSpots, looksName,
 import { cleanRecord } from '../app/designs.js';
 import { DOC_LAYOUTS } from '../app/doc-layouts.js';
 import { cleanDesign, cleanItem } from '../src/model.js';
-import { hasNames, nameLeft } from '../src/document.js';
+import { hasNames, nameLeft, nameTexts } from '../src/document.js';
 import { gridFromText, splitRows, styleTable } from '../src/table.js';
 
 const text = (t, more = {}) => ({ t: 'text', x: 50, y: 50, w: 60, size: 6, text: t, ...more });
@@ -215,6 +215,12 @@ test('이름이 들었다는 표시는 저장하고 다시 읽어도 남는다. 
   const saved = cleanRecord({ id: 'dtest0001', name: '이름표', ratio: '16:9', slides: [slide, ...made] });
   assert.deepEqual(saved.slides.map(hasNames), [false, true]);
   assert.ok(!JSON.stringify(saved).includes('000-0000'), '잇지 않은 칸은 장에 들어가지 않는다');
+});
+test('상과 모둠, 맡은 일, 꿈과 칭찬만 든 글에는 이름 표시를 하지 않는다. 생일과 별명, 학생 이름이 든 값에는 한다', () => {
+  const slide = page(text('김나래'), text('보기 글'));
+  const marked = (head, one, two) => { const roster = readRoster(`번호\t이름\t${head}\n1\t박지우\t${one}\n2\t남궁하늘\t${two}`); return makeSlides(slide, roster, [[], [{ key: '0', start: 0, end: 3 }], [{ key: '1', start: 0, end: 4 }]]).map(nameTexts); };
+  for (const [head, one, two] of [['상', '우수상', '으뜸상'], ['모둠', '햇살', '바람'], ['반', '햇살반', '기쁨반'], ['맡은 일', '칠판 지우기', '우유 나르기'], ['1인 1역', '칠판지기', '우유 당번'], ['직책', '학급회장', '부회장'], ['꿈', '과학자', '요리사'], ['취미', '축구', '그림 그리기'], ['칭찬', '이야기를 잘 들어요', '정리를 잘해요']]) assert.deepEqual(marked(head, one, two), [['박지우'], ['남궁하늘']], head);
+  for (const [head, one, two] of [['생일', '3월 5일', '4월 6일'], ['별명', '책벌레', '웃음꽃'], ['모둠 이름', '박지우 팀', '남궁하늘 팀']]) assert.deepEqual(marked(head, one, two), [['박지우', one], ['남궁하늘', two]], head);
 });
 test('사진처럼 긴 글은 장마다 새로 적지 않고 함께 쓴다', () => {
   const url = `data:image/png;base64,${'A'.repeat(1000)}`, slide = page(text('김나래'), { t: 'image', url, x: 50, y: 50, w: 20, ratio: 1 });

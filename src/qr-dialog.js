@@ -29,11 +29,11 @@ export function openQrDialog({ text = '', color = '', onApply, onClose } = {}) {
       says.textContent = !isLink(said) ? '글을 그대로 담아요. 휴대폰으로 비추면 이 글이 보여요.'
         : said === input.value.trim() ? '휴대폰으로 비추면 이 주소가 열려요.' : `앞에 https:// 를 붙여 담아요: ${said}`;
       if (!readable(hue)) lines.push('색이 옅어 읽히지 않을 수 있어요. 더 진한 색을 골라 주세요.');
-      if (leastSide(made.n) > 2) lines.push('주소가 길어 작게 찍으면 읽기 어려워요.');
+      if (leastSide(made.n) > 2) lines.push('주소가 길어 작게 인쇄하면 읽기 어려워요.');
       if (/^https?:\/\//i.test(said) && /\s/.test(said)) lines.push('주소 가운데에 빈칸이 있어요. 주소가 끊기지 않았는지 확인해 주세요.');
-      if (isShareLink(said)) lines.push('7일 링크는 만든 날부터 7일 뒤에 열리지 않아요. 오래 쓸 안내문에는 오래 열리는 주소를 넣어 주세요.');
+      if (isShareLink(said)) lines.push('7일 링크는 만든 뒤 7일 동안만 열려요. 오래 쓸 안내문에는 끄기 전까지 열리는 주소를 넣어 주세요.');
     }
-    tip.textContent = `찍을 때 한 변이 ${made ? leastSide(made.n) : 2}cm보다 작으면 잘 읽히지 않아요. 넣기 전에 휴대폰으로 한 번 찍어 보세요.`;      // 칸이 촘촘할수록 더 크게
+    tip.textContent = `인쇄할 때 한 변이 ${made ? leastSide(made.n) : 2}cm보다 작으면 잘 읽히지 않아요. 넣기 전에 휴대폰 카메라로 한 번 비춰 보세요.`;      // 칸이 촘촘할수록 더 크게
     const now = lines.join('\n');
     if (warns.dataset.now !== now) { warns.dataset.now = now; warns.replaceChildren(...lines.map((line) => el('p', { text: line }))); }      // 글자를 칠 때마다 같은 말을 다시 읽어 주지 않게
   };

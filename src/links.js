@@ -95,7 +95,7 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 export function boxOfItem(it, aspect = 1) {
   const cx = it.x, cy = it.y / aspect;
   if (it.t === 'emoji') return { cx, cy, hw: it.w / 2, hh: it.w / 2 };
-  if (it.t === 'text') {
+  if (it.t === 'text' && !it.shape) {
     let hh;
     if (Number.isFinite(it.h) && it.h > 0) hh = it.h / aspect / 2;
     else {
@@ -106,7 +106,7 @@ export function boxOfItem(it, aspect = 1) {
     return { cx, cy, hw: it.w / 2, hh };
   }
   // 동그란 도형 · 동그랗게 자른 사진은 테두리가 타원이다(선 끝이 네모 모서리만큼 떨어져 보이지 않게).
-  const round = (it.t === 'shape' && it.shape === 'circle') || (it.t === 'image' && it.mask === 'circle');
+  const round = it.shape === 'circle' || (it.t === 'image' && it.mask === 'circle');
   return { cx, cy, hw: (Number(it.w) || 0) / 2, hh: (Number(it.h) || 0) / aspect / 2, round };
 }
 

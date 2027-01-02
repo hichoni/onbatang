@@ -11,16 +11,21 @@ import {
   designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, fillPhotos, underLayout, LOGO_ALT, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
   designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, freeSpot, clampShift, scaleItems, placeRange, regroup, newGroupId,
   styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, cleanAlt, longTextLimit, roomyText, splitText, restyle, sharedLook, paperWidth, pointsOf, sizeOfPoints, smallText,
+  shaped, worded, refill, wordsInk, calmSize,
 } from './model.js';
+import { holdsText, wordsPad } from './shapes.js';
+import { LIST_KINDS, listKindAt, setList, indentList, autoList, listLines } from './lists.js';
+import { listTyping, readList, listCaret } from './list-view.js';
+import { GO_WORDS, canGo, goesToPage, goName, typedGo } from './go.js';
 import { ENTERS, COMBOS, TRANSITIONS, EMPHASES, IDLES, EXITS, SPEEDS, DELAYS, STILL, planMotion, playEnter, playEmphasis, playExit, playIdle, playDesign, playTransition, morphs, enterTime, emphasisTime, exitTime } from './motion.js';
 import { searchStickers } from './stickers.js';
 import { ART_PACKS, artSvg, artColorable, artReady, loadArt, searchArt } from './art.js';
-import { designView, itemView, placeItem, paintCard, shapeThumb, webCard, ytKeepCaptionsOff } from './render.js';
+import { designView, itemView, placeItem, paintCard, paintWords, wordsOf, shapeThumb, webCard, ytKeepCaptionsOff } from './render.js';
 import { designWeb, embedOf, blockedSite, isYouTubePage, webHost } from './web.js';
-import { styleRuns, runsAll, dropRunKey, shiftRuns } from './runs.js';
+import { styleRuns, runsAll, dropRunKey, shiftRuns, carryRuns } from './runs.js';
 import { CHART_KINDS } from './chart.js';
 import { createTableEditor, TABLE_STYLE_KEYS } from './table-edit.js';
-import { fitRooms } from './text-fit.js';
+import { fitRooms, growShapes } from './text-fit.js';
 import { TABLE_LIMITS, sampleTable, pastedTable, namedHtml, NAMED_HTML } from './table.js';
 import { openChartDialog, chartKindIcon } from './chart-dialog.js';
 import { openTemplatePicker } from './template-picker.js';
@@ -75,6 +80,8 @@ const VALIGN_NAME = { top: '위', middle: '가운데', bottom: '아래' };
 const VALIGN_ICON = { top: 'pageT', middle: 'pageM', bottom: 'pageB' };
 const NEXT_VALIGN = { top: 'middle', middle: 'bottom', bottom: 'top' };
 const NEXT_ALIGN = { l: 'c', c: 'r', r: 'l' };
+// 도형 안의 글에서 이것이 바뀌면 글자를 도형에 다시 맞춘다
+const FIT_KEYS = ['text', 'list', 'font', 'typeface', 'bold', 'italic', 'lh', 'w', 'h', 'r', 'line', 'shape'];
 const LONG_PRESS = 550;       // 손가락으로 이만큼(ms) 누르고 있으면 오른쪽 누르기 메뉴가 열린다
 // 복사해 둔 요소들(이 화면 안에서만 쓰는 클립보드. 다른 카드에 붙여 넣을 수 있다). 여럿을 함께 복사하면 여럿이 들어 있다.
 let clipboard = null;
@@ -96,6 +103,7 @@ const BLOB_CACHE = 12;         // 이번에 올린 사진의 파일 내용을 �
  *   - loadImageBlob(item): 저장해 둔 사진의 파일 내용을 돌려주는 함수(배경 제거용). 주지 않으면 fetch(item.url) 로 받는다.
  *   - documentImport: { label, description?, open() } 내 자료에 문서 가져오기 단추를 보이는 선택 연결. 파일 해석·저장·이동은 호스트가 맡는다.
  *   - outline: { open() } 틀 칸 맨 위에 "개요로 여러 장 만들기" 단추를 보이는 선택 연결(여러 장을 다루는 프로젝트만 준다. 장을 만드는 일은 프로젝트가 한다).
+ *   - links: { pages() → [{ id, name, hidden, here }] } 링크 칸에서 고를 장들(없으면 다음 장 · 첫 장 같은 낱말과 주소만 고른다)
  *   - deckStyle: { open() } · myTemplates: { open() } 틀 칸에 "모양 한 번에 바꾸기"와 "내 틀" 단추를 보이는 선택 연결(창과 저장은 프로젝트가 맡는다)
  *   - roster: { open() } 틀 칸에 "명단으로 여러 장" 단추를 보이는 선택 연결(창과 장 만들기는 프로젝트가 맡는다)
  *   - fonts(): 지금 고를 수 있는 글꼴 목록을 돌려주는 함수(주지 않으면 configure 에 준 전부).
@@ -125,7 +133,7 @@ export function createEditor({
   documentImport = null, colorPalettes = null,
   inspector = false, onToolOpen = null, onToolClose = null, onShowCanvas = onToolClose, onInsert = null,
   saveVideo = null, createCamera = null, videoLimits = null, videoNote = '', videoHint = '',
-  onSelect = null, lockedBy = null, slideMenu = null, outline = null, deckStyle = null, myTemplates = null, roster = null,
+  onSelect = null, lockedBy = null, slideMenu = null, outline = null, deckStyle = null, links = null, myTemplates = null, roster = null,
   // 되돌리기를 프로젝트가 맡을 때(여러 장에 걸친 기록): onRemember() 는 기록이 하나 쌓일 때마다, hostHistory 는 { undo, redo, canUndo, canRedo }.
   // 주지 않으면 지금처럼 이 장의 기록만으로 되돌린다.
   onRemember = null, onUnremember = null, hostHistory = null,
@@ -206,6 +214,9 @@ export function createEditor({
   let textRange = null;
   let editTall = 0;           // 고치는 글상자의 지금 높이(holdTop 이 견준다)
   let typed = false;          // 이번에 고치기 시작한 뒤 기록을 남겼는지(처음 한 번만 남긴다)
+  let draft = null;           // 도형에 글을 막 쓰려는 참: 첫 글자를 치면 이것이 그 도형의 자리에 들어간다(아무것도 안 치면 도형은 그대로다)
+  let listing = null;         // 목록을 고치는 중이면 그 글쇠와 되돌리기를 맡는 것(list-view.js 의 listTyping)
+  let barCaret = null;        // 도구 막대를 누르기 바로 전의 커서 { i, s, e }: 단추를 누르면 글 고치기가 끝나므로 적어 둔다
   let cut = null;             // 배경 제거 작업(openCut 의 job): 방식(AI · 단색) · 막대 값 · 붓질 · 미리보기
   let armed = null;           // 한 번 눌러 둔 템플릿(이미 꾸민 카드에서는 한 번 더 눌러야 바뀐다)
   let layoutQuery = '', layoutGroup = '';
@@ -536,9 +547,9 @@ export function createEditor({
   // 틀에서 온 큰 글은 글이나 글꼴이 바뀌면 원래 자리에 들어가게 크기를 다시 맞춘다(text-fit.js). 글자 자체는 건드리지 않아 한글을 짜 맞추는 중에도 커서가 그대로다.
   // 글꼴 파일이 늦게 오면 글자 너비가 달라지므로 방금 맞춘 글은 받은 뒤에 한 번 더 맞춘다. 고친 적 없는 글은 열어 둔 그대로 둔다.
   const refit = new WeakSet();
-  function fitBig(which) {
-    const was = items(), list = fitRooms(was, settings().aspect, which);
-    was.forEach((it, i) => { if (it.room && which(it)) refit.add(list[i]); });
+  function fitBig(which, fit = fitRooms) {
+    const was = items(), list = fit(was, settings().aspect, which);
+    was.forEach((it, i) => { if ((it.room || shaped(it)) && which(it)) refit.add(list[i]); });
     if (list === was) return false;
     list.forEach((it, i) => { if (it !== was[i] && nodes[i]) placeItem(nodes[i], it); });
     card.items = list;
@@ -591,6 +602,7 @@ export function createEditor({
   function renderStage() {
     dismissCrop();
     editing = -1;
+    draft = listing = null;
     paintCard(cardEl, card.bg);
     nodes = items().map(itemView);
     // 바탕의 영상 장면은 떼었다 붙이지 않는다(떼면 틀던 영상이 멈추고 깜빡인다). 그 위의 것들만 새로 놓는다.
@@ -1125,7 +1137,7 @@ export function createEditor({
     // 위로 넉넉하게 두른 만큼 돌리기 손잡이를 당겨서, 요소에서 늘 같은 거리에 있게 한다(카드 위쪽에 잡아 둔 자리를 넘지 않게).
     selBox.style.setProperty('--fe-pad-y', `${Math.max(0, (least - h) / 2)}px`);
     // 가로·세로가 모두 작은 도형은 모서리 손잡이만 둔다(변의 손잡이까지 두면 옆의 요소를 누르기 어렵다). 가는 선은 그대로 둔다.
-    const tiny = it.t === 'shape' && w < least && h < least;
+    const tiny = (it.t === 'shape' || shaped(it)) && w < least && h < least;
     selBox.style.transform = `translate(-50%, -50%) rotate(${it.rot}deg)`;
     selBox.classList.toggle('locked', it.lock);
     hWide.hidden = it.t === 'emoji' || it.t === 'math' || !!it.qr || tiny;      // 수식과 QR 코드는 비율 그대로 키우고 줄인다(모서리)
@@ -1289,7 +1301,7 @@ export function createEditor({
     tables.clear();
     stopDrag();
     if (i >= 0) stopPreview();           // 미리 보느라 숨겨 둔 요소를 고르는 일이 없게
-    textRange = null;                    // 다른 조각을 고르면 고른 글자 구간은 잊는다
+    textRange = barCaret = null;         // 다른 조각을 고르면 고른 글자 구간은 잊는다
     sel = i;
     many = [];
     pop = null;
@@ -1354,7 +1366,8 @@ export function createEditor({
   }
 
   // 한 번에 끝나는 바꾸기(색·글꼴·모양 등): 기록 → 바꾸기 → 알리기.
-  function change(patch, { keepPop = true } = {}) {
+  // inked: 글자색은 채움색을 따라 저절로 바뀐 것이다(부분 글자색은 지우지 않는다)
+  function change(patch, { keepPop = true, inked = false } = {}) {
     if (!cur()) return;
     if (rangeChange(patch)) return;
     // 표의 꾸밈: 고른 칸이 있으면 그 칸에만, 없으면 표 전체에
@@ -1362,14 +1375,17 @@ export function createEditor({
     endEdit();
     stopDrag();
     let merged = { ...cur(), ...patch };
+    if ('size' in patch) delete merged.most;        // 사람이 고른 크기다
     // 글상자 전체의 굵게 · 기울임 · 밑줄 · 색을 바꾸면 그 서식의 부분 서식은 지운다(전체가 정말 그렇게 되게).
-    if (merged.t === 'text' && merged.runs?.length) for (const [key, k] of RUN_KEYS) if (key in patch) merged = { ...merged, runs: dropRunKey(merged, k) };
+    if (merged.t === 'text' && merged.runs?.length) for (const [key, k] of RUN_KEYS) if (key in patch && !(inked && key === 'color')) merged = { ...merged, runs: dropRunKey(merged, k) };
     const next = cleanItem(smallText(merged), { keepSpaces: true });
     if (!next) return;
     const tall = tallOf(sel);
     remember();
     put(next, { rebuild: true });
-    const big = ['font', 'bold', 'italic', 'lh', 'bgc'].some((k) => k in patch) && fitBig((o) => o === next);
+    // 도형 안의 글: 글자를 직접 키우면 도형이 따라 커지고, 그 밖의 꾸밈이 바뀌면 글자를 도형에 맞춘다
+    const big = shaped(next) ? ('size' in patch ? fitBig((o) => o === next, growShapes) : Object.keys(patch).some((k) => FIT_KEYS.includes(k)) && fitBig((o) => o === next))
+      : ['font', 'bold', 'italic', 'lh', 'bgc'].some((k) => k in patch) && fitBig((o) => o === next);
     if (holdTop(sel, tall) || fitTable(sel) || big) syncSel();
     if (!keepPop) pop = null;
     renderUi();
@@ -1389,16 +1405,18 @@ export function createEditor({
     if (!next) return true;
     remember();
     put(next, { rebuild: true });
+    if (shaped(next)) fitBig((o) => o === next);
     renderUi();
     onChange();
     startEdit();
-    pickText(nodes[sel], r.s, r.e);
+    pickText(wordsOf(nodes[sel]), r.s, r.e);
     textRange = { ...r, text: next.text };
     return true;
   }
   // 글상자 안의 s ~ e 글자를 고른다(글자 자리는 글의 위치, 서식 조각 <span> 을 건너 센다).
   function pickText(node, s, e) {
     if (!node) return;
+    if (listing) { listing.select(s, e); return; }
     const spot = (at) => {
       const walk = document.createTreeWalker(node, 4);
       for (let t = walk.nextNode(); t; t = walk.nextNode()) { if (at <= t.data.length) return [t, at]; at -= t.data.length; }
@@ -1414,20 +1432,25 @@ export function createEditor({
   // 지금 고른 글자 구간을 기억한다(글을 고치는 중에 그 글상자 안을 고른 것만).
   // 고른 것이 바뀐 알림(selectionchange)은 늦게 올 수 있어서, 단추 · 글쇠를 누르는 그때에도 지금 고른 것을 읽는다.
   function readRange() {
-    if (editing < 0) return;
-    const node = nodes[editing], pick = window.getSelection();
-    if (!node || !pick?.rangeCount) return;
+    const at = caretNow();
+    if (!at) return;
+    textRange = at.s === at.e ? null : { i: editing, ...at, text: items()[editing]?.text };
+  }
+  // 고치는 글에서 커서나 고른 구간의 자리 { s, e }. 글 밖이면 null.
+  function caretNow() {
+    const node = editing < 0 ? null : wordsOf(nodes[editing]), pick = window.getSelection();
+    if (!node || !pick?.rangeCount) return null;
+    if (listing) return listCaret(node, pick);
     const range = pick.getRangeAt(0);
-    if (!node.contains(range.startContainer) || !node.contains(range.endContainer)) return;
-    if (range.collapsed) { textRange = null; return; }
+    if (!node.contains(range.startContainer) || !node.contains(range.endContainer)) return null;
     const before = document.createRange();
     before.setStart(node, 0);
     before.setEnd(range.startContainer, range.startOffset);
-    const s = before.toString().length, e = s + range.toString().length;
-    textRange = { i: editing, s, e, text: items()[editing]?.text };
+    const s = before.toString().length;
+    return { s, e: s + range.toString().length };
   }
   document.addEventListener('selectionchange', readRange);
-  bar.addEventListener('pointerdown', readRange, true);
+  toolbar.addEventListener('pointerdown', () => { readRange(); const at = caretNow(); if (at) barCaret = { i: editing, ...at }; }, true);
   // 도구 막대를 다시 그리면 방금 누른 단추가 사라져서 글자판이 갈 곳을 잃는다. 그때는 꾸미기 판으로 돌려 화살표·Delete 가 계속 듣게 한다.
   function keepKeys() {
     const at = document.activeElement;
@@ -1943,6 +1966,7 @@ export function createEditor({
           row('pageT', '위쪽 맞춤', '', () => arrangeMany('align', 'top')),
           row('pageM', '중간 맞춤', '', () => arrangeMany('align', 'middle')),
         ],
+        canLink() ? [row('link', '링크 걸기', 'Ctrl+K', openGo)] : [],
         [isGroup() ? row('ungroup', '그룹 해제', 'Ctrl+Shift+G', ungroupMany) : row('group', '그룹으로 묶기', 'Ctrl+G', groupMany), row('lock', '모두 잠금', '', lockMany),
           ...(many.length === 2 && many.every((i) => items()[i].t !== 'link') ? [row('right', '연결선으로 잇기', '', linkMany)] : [])],
         [row('trash', `${many.length}개 삭제`, 'Delete', remove, { danger: true })],
@@ -1960,7 +1984,7 @@ export function createEditor({
       groups = [...tables.menuGroups(row), [row('trash', '표 지우기', '', remove, { danger: true })]];
     } else {
       groups = [
-        it.t === 'text' ? [row('pencil', '글 고치기', 'Enter', () => startEdit(true))] : it.t === 'table' ? [row('pencil', '표 고치기', 'Enter', tables.begin)] : [],
+        canWrite(it) ? [row('pencil', it.t === 'shape' ? '글 쓰기' : '글 고치기', 'Enter', () => startEdit(true))] : it.t === 'table' ? [row('pencil', '표 고치기', 'Enter', tables.begin)] : [],
         [
           row('copy', '복사', 'Ctrl+C', () => { clipCopy(); focusStage(); }),
           row('cut', '잘라내기', 'Ctrl+X', clipCut),
@@ -1971,14 +1995,15 @@ export function createEditor({
         // 사진: 그 자리에서 자르기 · 같은 자리와 크기로 다른 사진으로 바꾸기 · 바탕으로 깔기. QR 코드는 잘리거나 바뀌면 읽히지 않아 주소만 고친다.
         it.qr ? [
           row('link', 'QR 고치기', 'Enter', editQr),
-          row('pencil', it.alt ? '그림 설명 고치기' : '그림 설명 적기', '', () => { if (pop !== 'alt') toggle('alt'); }),
+          row('pencil', it.alt ? '그림 설명 고치기' : '그림 설명 적기', '', () => openPop('alt')),
         ] : it.t === 'image' ? [
           row('crop', '자르기', '', openCrop),
           row('swap', '사진 바꾸기', '', replacePhoto, { disabled: busy }),
           row('paste', '클립보드 그림으로 바꾸기', '', replaceFromClipboard, { disabled: busy || !navigator.clipboard?.read }),
           row('cover', '바탕으로 깔기', '', toBackground),
-          row('pencil', it.alt ? '그림 설명 고치기' : '그림 설명 적기', '', () => { if (pop !== 'alt') toggle('alt'); }),
+          row('pencil', it.alt ? '그림 설명 고치기' : '그림 설명 적기', '', () => openPop('alt')),
         ] : [],
+        canLink() ? [row('link', it.go ? '링크 바꾸기' : '링크 걸기', 'Ctrl+K', openGo)] : [],
         [row('align', '페이지 가운데로', '', centerOnPage)],
         [
           row('toFront', '맨 앞으로', '', () => order('top', { keepOpen: false }), { disabled: sel === last }),
@@ -1986,8 +2011,8 @@ export function createEditor({
           row('backward', '뒤로', '', () => order('down', { keepOpen: false }), { disabled: sel === 0 }),
           row('toBack', '맨 뒤로', '', () => order('bottom', { keepOpen: false }), { disabled: sel === 0 }),
         ],
-        // 글상자는 뒤집지 않는다(도구 막대와 같은 기준)
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.qr ? [] : [
+        // 글상자는 뒤집지 않는다(도구 막대와 같은 기준). 글을 담은 도형은 도형만 뒤집힌다
+        (it.t === 'text' && !shaped(it)) || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.qr ? [] : [
           row('flipH', '좌우 뒤집기', '', () => change({ fx: !cur().fx }, { keepPop: false })),
           row('flipV', '상하 뒤집기', '', () => change({ fy: !cur().fy }, { keepPop: false })),
         ],
@@ -2085,7 +2110,7 @@ export function createEditor({
     stopDrag();
     // 올려 둔 사진은 템플릿을 바꿔도 남긴다(underLayout). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
     // 앞의 틀에 딸려 온 그림(deco)은 그 틀과 함께 빠진다.
-    const logos = items().filter((it) => it.t === 'image' && (it.alt === LOGO_ALT || it.qr));      // QR 코드도 로고처럼 그 자리에 둔다(사진 자리에 들어가 잘리지 않게)
+    const logos = items().filter((it) => it.foot || (it.t === 'image' && (it.alt === LOGO_ALT || it.qr)));      // 쪽 번호와 QR 코드도 로고처럼 그 자리에 둔다(사진 자리에 들어가 잘리지 않게)
     const photos = items().filter((it) => it.t === 'image' && !it.deco && !logos.includes(it));
     const had = items().length > photos.length + logos.length;
     if (had && armed !== id && !sure) {
@@ -2112,7 +2137,7 @@ export function createEditor({
     const over = logos.length + placed.photos.length + placed.items.length - settings().maxItems;
     const small = over > 0 ? new Set(placed.items.filter((it) => it.t === 'shape' || it.t === 'art').sort((a, b) => a.w * a.h - b.w * b.h).slice(0, over)) : null;
     card.items = [...underLayout(placed.photos, placed.items.filter((it) => !small?.has(it))).slice(0, settings().maxItems - logos.length), ...logos];
-    if (layout.bg) card.bg = layout.bg;
+    if (layout.bg) paintPaper(layout.bg);
     const moved = (it) => !!carried.title && it.text === carried.title;
     card.items = fitRooms(card.items, settings().aspect, moved);
     listChanged(-1);
@@ -2152,7 +2177,7 @@ export function createEditor({
     mine && typeof myTemplates?.open === 'function' ? el('button', { class: 'fe-outline-start', type: 'button', dataset: { myTemplates: '' }, onClick: () => myTemplates.open() },
       icon('template'), el('span', {}, el('b', { text: '내 틀' }), el('small', { text: '내가 꾸민 장을 틀로 저장하고 다시 써요' }))) : null,
     typeof deckStyle?.open === 'function' ? el('button', { class: 'fe-outline-start', type: 'button', dataset: { deckStyle: '' }, onClick: () => deckStyle.open() },
-      icon('palette'), el('span', {}, el('b', { text: '모양 한 번에 바꾸기' }), el('small', { text: '모든 장의 색과 글꼴을 바꾸고 로고를 넣어요' }))) : null,
+      icon('palette'), el('span', {}, el('b', { text: '모양 한 번에 바꾸기' }), el('small', { text: '모든 장의 색과 글꼴을 바꾸고 로고와 쪽 번호를 넣어요' }))) : null,
     typeof roster?.open === 'function' ? el('button', { class: 'fe-outline-start', type: 'button', dataset: { roster: '' }, onClick: () => roster.open() },
       icon('people'), el('span', {}, el('b', { text: '명단으로 여러 장' }), el('small', { text: '상장과 이름표를 학생마다 한 장씩 만들어요' }))) : null,
   ].filter(Boolean);
@@ -2160,7 +2185,7 @@ export function createEditor({
   function openPicker() {
     if (!card) return;
     endEdit();
-    const decorated = () => items().some((it) => it.t !== 'image');
+    const decorated = () => items().some((it) => it.t !== 'image' && !it.foot);
     closePicker = openTemplatePicker({
       order: layoutList(),
       groups: layoutGroups(), query: layoutQuery, elsewhere,
@@ -2175,11 +2200,17 @@ export function createEditor({
     });
   }
 
+  // 바탕을 바꾼다. 저절로 고른 글자색이던 쪽 번호는 새 바탕에서도 보이게 함께 바꾼다.
+  function paintPaper(bg) {
+    const was = backgroundOf(card.bg).ink, ink = backgroundOf(bg).ink;
+    card.bg = bg;
+    if (was !== ink && items().some((it) => it.foot && it.color === was)) card.items = items().map((it) => (it.foot && it.color === was ? { ...it, color: ink } : it));
+  }
   function setBg(id) {
     if (card.bg === id) return;
     endEdit();
     remember();
-    card.bg = id;
+    paintPaper(id);
     renderStage();
     renderUi();
     onChange();
@@ -2193,15 +2224,16 @@ export function createEditor({
     if (!idx.length) return;
     endEdit();
     stopDrag();
-    const list = items().slice();
+    const list = items().slice(), fresh = new Set();
     let changed = 0;
     for (const i of idx) {
-      const next = cleanItem(smallText({ ...applyStyle(list[i], styleClip), ...(list[i].qr ? { mask: 'none' } : {}) }), { keepSpaces: true });      // QR 코드는 모양을 입히면 읽히지 않는다
-      if (next && JSON.stringify(next) !== JSON.stringify(list[i])) { list[i] = next; changed++; }
+      const next = cleanItem(smallText({ ...applyStyle(list[i], styleClip, backgroundOf(card.bg).ink), ...(list[i].qr ? { mask: 'none' } : {}) }), { keepSpaces: true });      // QR 코드는 모양을 입히면 읽히지 않는다
+      if (next && JSON.stringify(next) !== JSON.stringify(list[i])) { list[i] = next; fresh.add(next); changed++; }
     }
     if (!changed) { notify('이 요소에는 담아 둔 스타일에서 옮길 것이 없어요.'); return; }
     remember();
     card.items = list;
+    fitBig((o) => fresh.has(o) && shaped(o));        // 글꼴과 크기가 바뀐 글을 도형 안에 맞춘다
     listChanged(sel, many);
     focusStage();
   }
@@ -2346,7 +2378,7 @@ export function createEditor({
     stopDrag();
     if (record) remember();
     put(next);
-    if (fitTable(sel)) syncSel();
+    if (fitTable(sel) || (shaped(next) && fitBig((o) => o === next))) syncSel();
     syncFrame(true);
     onChange();
   }
@@ -2402,27 +2434,56 @@ export function createEditor({
   }
 
   // ---------- 카드 위에서 바로 글 고치기 ----------
+  // 글을 쓸 수 있는 조각: 글상자와, 글을 담을 수 있는 도형(선이나 체크처럼 가는 것은 빼고)
+  const canWrite = (it) => it?.t === 'text' || (it?.t === 'shape' && holdsText(it.shape));
+  // 도형에 처음 쓰는 글의 모양: 그 장의 글꼴로, 도형에 한 줄이 넉넉히 들어가는 크기로, 도형의 색 위에서 잘 보이는 색으로.
+  function wordsLook(it) {
+    const first = items().find((o) => o.t === 'text' && !o.foot), a = settings().aspect, pad = wordsPad(it, a);
+    const room = { w: it.w - pad.l - pad.r, h: it.h / a - pad.t - pad.b };
+    return {
+      size: Math.round(Math.max(1.6, Math.min(calmSize(a), room.w / 4.5, room.h / 1.6)) * 10) / 10, color: wordsInk(it, backgroundOf(card.bg).ink),
+      bold: !first?.typeface && (!first?.font || first.font === DEFAULT_FONT), ...(first?.font ? { font: first.font } : {}), ...(first?.typeface ? { typeface: first.typeface } : {}),
+    };
+  }
+  // 고치는 글 칸의 지금 글
+  const textNow = () => { const host = wordsOf(nodes[editing]); return !host ? '' : listing ? readList(host) : host.innerText.replace(/\u00a0/g, ' '); };
+  function openListing(host) {
+    const item = () => draft || items()[editing];
+    listing = listTyping({ host, item, save: keepTyped, paint: () => { paintWords(host, { ...item(), list: true }, { open: true }); settleEdit(); } });
+    paintWords(host, { ...item(), list: true }, { open: true });
+  }
   function startEdit(selectAll = false) {
-    const it = cur();
-    const node = nodes[sel];
-    if (!it || it.t !== 'text' || it.lock || !node || editing === sel) return;
+    let it = cur(), node = nodes[sel];
+    if (!canWrite(it) || it.lock || !node || editing === sel) return;
+    if (it.t === 'shape') {
+      // 글 칸만 먼저 연다. 첫 글자를 칠 때 도형이 글을 담은 도형으로 바뀐다(keepTyped)
+      draft = it = worded(it, '', wordsLook(it));
+      const fresh = itemView(it);
+      node.replaceWith(fresh);
+      node = nodes[sel] = fresh;
+    }
+    const host = wordsOf(node);
     editing = sel;
     editWho = { text: it.text, who: it.who === true, names: [], plain: [], bare: false };
     typed = false;
     editTall = tallOf(sel);
     // Render-only punctuation spans must never trap the caret or an IME range.
-    if (node.querySelector('.fi-text-flow')) node.textContent = it.text;
-    try { node.contentEditable = 'plaintext-only'; } catch { /* 아래에서 다시 */ }
-    if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
+    if (host.querySelector('.fi-text-flow')) host.textContent = it.text;
+    if (it.list) openListing(host);
+    try { host.contentEditable = 'plaintext-only'; } catch { /* 아래에서 다시 */ }
+    if (host.contentEditable !== 'plaintext-only') host.contentEditable = 'true';
     node.classList.add('editing');
-    node.spellcheck = false;
-    node.focus({ preventScroll: true });
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    if (!selectAll) range.collapse(false);
-    const s = window.getSelection();
-    s.removeAllRanges();
-    s.addRange(range);
+    host.spellcheck = false;
+    host.focus({ preventScroll: true });
+    if (listing) listing.select(selectAll ? 0 : it.text.length, it.text.length);
+    else {
+      const range = document.createRange();
+      range.selectNodeContents(host);
+      if (!selectAll) range.collapse(false);
+      const s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(range);
+    }
     syncSel();
     markEditing();
   }
@@ -2433,14 +2494,19 @@ export function createEditor({
   function endEdit() {
     tables.close();
     if (editing < 0) return;
-    const i = editing;
+    const i = editing, blank = !!draft;
     editing = -1;
+    draft = listing = null;
     const node = nodes[i];
-    if (items()[i] && node) {
+    if (blank && items()[i] && node) {
+      // 도형을 열어만 보고 아무것도 쓰지 않았다: 도형 그대로
+      nodes[i] = itemView(items()[i]);
+      node.replaceWith(nodes[i]);
+    } else if (items()[i] && node) {
       // 저장될 때와 같은 모양으로 정리해 다시 그린다(여러 칸 띄어쓰기는 한 칸으로, 끝의 빈 줄은 뗀다).
-      // 그래야 화면에서 본 것과 저장한 것·그림으로 내보낸 것이 같다. 글이 비었으면 빈 글상자로 남겨 둔다.
-      const tidy = { ...items()[i], text: items()[i].text.replace(/\s+$/, '') };
-      const it = cleanItem(tidy) || cleanItem(tidy, { keepSpaces: true });
+      // 그래야 화면에서 본 것과 저장한 것·그림으로 내보낸 것이 같다. 글이 비었으면 빈 글상자로 남겨 둔다(도형은 글이 없는 도형으로 돌아간다).
+      const now = items()[i], tidy = now.list ? now : { ...now, text: now.text.replace(/\s+$/, '') };
+      const it = cleanItem(tidy) || cleanItem({ ...tidy, text: '' }, { keepSpaces: true });
       if (it.text !== items()[i].text) {
         const list = items().slice();
         list[i] = it;
@@ -2456,30 +2522,66 @@ export function createEditor({
     markEditing();
   }
   cardEl.addEventListener('input', (e) => {
-    if (editing < 0) return;
-    const node = nodes[editing];
-    const it = items()[editing];
-    if (!node || !it) return;
-    if (!typed) { typed = true; remember(); }
-    const text = node.innerText.replace(/ /g, ' ');
+    if (editing < 0 || !nodes[editing] || !items()[editing]) return;
+    const text = textNow();
     const limit = longTextLimit();
     if (text.length > limit && e.isComposing) return;            // 한글을 짜 맞추는 중: 끝나면(compositionend) 넘친 만큼 덜어 내고 저장한다
     if (text.length > limit) notify(`글상자 하나에는 ${limit.toLocaleString()}자까지 쓸 수 있어요. 더 쓴 글은 남지 않으니 새 글상자에 써 주세요.`, 5000);
+    if (listing) { listing.after(e); return; }
+    keepTyped(text);
+    // 줄 첫머리에 '- ' 나 '1. ' 을 치면 그 자리에서 목록이 된다
+    const at = !e.isComposing && e.inputType === 'insertText' ? caretNow() : null, made = at && at.s === at.e ? autoList(text, at.s, { fresh: true }) : null;
+    if (!made) return;
+    openListing(wordsOf(nodes[editing]));
+    listing.apply(made);
+    if (!made.text.includes('\n')) leftWhileEditing();
+  });
+  // 가운데 맞춤이던 글이 목록이 되면 왼쪽으로 맞춘다(머리표가 줄마다 다른 자리에 놓이지 않게)
+  function leftWhileEditing() {
+    const it = items()[editing];
+    if (it?.align !== 'c') return;
+    const list = items().slice();
+    list[editing] = { ...it, align: 'l' };
+    card.items = list;
+    nodes[editing].classList.replace('al-c', 'al-l');
+    onChange();
+  }
+  // 고치는 글상자에 지금 글을 적는다. segs: 목록을 고쳐 글이 옮겨 갔으면 그 옮김표 · runs: 되돌리기로 돌아갈 부분 서식
+  function keepTyped(text, segs = null, runs = null) {
+    const it = draft || items()[editing], opened = !!draft;
+    if (!typed) { typed = true; remember(); }
+    draft = null;
     const list = items().slice(), roomy = roomyText(it, text);
     // 학생의 글은 모두 지웠다가 되살려도(Ctrl+Z) 표시가 남고, 붙인 이름을 되돌리면 표시도 사라진다
     editWho.bare ||= !text.trim();
     const who = (editWho.who && (!editWho.bare || nameLeft(text, editWho.text))) || (!editWho.plain.includes(text.trim()) && editWho.names.some((name) => nameLeft(text, name)));
-    list[editing] = cleanItem({ ...roomy, text, who, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
+    if (roomy.foot && roomy.foot !== 'text') delete roomy.foot;      // 쪽 번호를 직접 고쳐 쓰면 그 글은 더 세지 않는다
+    const moved = runs ? { runs } : it.runs?.length ? { runs: segs ? carryRuns(it.runs, segs, text, it) : shiftRuns(it.text, text, it.runs, it) } : {};
+    list[editing] = cleanItem({ ...roomy, text, who, ...moved, ...(listing ? { list: true } : {}) }, { keepSpaces: true });
     card.items = list;
     fitBig((o) => o === list[editing]);
-    holdTop(editing, editTall, it.long || list[editing].long);
-    editTall = tallOf(editing);
     if (textRange?.i === editing) textRange = { ...textRange, text: list[editing].text };
+    if (!segs && !runs) settleEdit(it.long);              // 목록은 글을 다시 그린 뒤에 높이를 잰다(openListing 의 paint)
+    if (opened) { renderBar(); markEditing(); }           // 도형의 도구가 글을 담은 도형의 도구로 바뀐다
+  }
+  // 고치는 글의 높이가 달라졌으면 윗줄을 그 자리에 두고, 고른 테두리를 맞추고 알린다
+  function settleEdit(long = false) {
+    holdTop(editing, editTall, long || items()[editing].long);
+    editTall = tallOf(editing);
     syncSel();
     onChange();
-  });
+  }
   cardEl.addEventListener('focusout', (e) => {
-    if (editing >= 0 && e.target === nodes[editing]) endEdit();
+    if (editing >= 0 && e.target === wordsOf(nodes[editing])) endEdit();
+  });
+  // 도형에 글을 쓰는 중에 글 밖(도형의 가장자리)을 누르면, 글쓰기를 끝내지 않고 가까운 글자로 커서를 옮긴다
+  cardEl.addEventListener('mousedown', (e) => {
+    const node = nodes[editing], host = wordsOf(node);
+    if (editing < 0 || host === node || !node?.contains(e.target) || host.contains(e.target)) return;
+    e.preventDefault();
+    const box = host.getBoundingClientRect(), x = Math.min(box.right - 2, Math.max(box.left + 2, e.clientX)), y = Math.min(box.bottom - 2, Math.max(box.top + 2, e.clientY));
+    const at = document.caretRangeFromPoint?.(x, y), pick = window.getSelection();
+    if (at && host.contains(at.startContainer)) { pick.removeAllRanges(); pick.addRange(at); }
   });
   // 글을 고치는 중에는 글자만 넣는다(다른 곳에서 복사한 꾸밈이나 그림이 따라 들어오지 않게: 아래 cardEl 의 paste).
   // 글을 고치는 중이 아니면 클립보드의 것을 바로 조각으로 넣는다(그림 · 글 · 유튜브 · 웹 주소, 이 편집기에서 복사한 조각: pasteOutside).
@@ -2505,11 +2607,22 @@ export function createEditor({
     const who = NAMED_HTML.test(e.clipboardData?.getData('text/html') || '');
     if (!mayInsert([{ t: 'text', text, who }])) return;
     if (who) { const now = items()[editing]; if (now?.who !== true) editWho.plain.push((now?.text || '').trim()); editWho.names.push(text); }
+    if (listing) { listing.paste(text); return; }
     document.execCommand('insertText', false, text);
     fitPasted();
   });
   // 학생의 글이 든 글상자나 칸에서 글자만 골라 복사해도 그 표시를 함께 적는다
   for (const kind of ['copy', 'cut']) cardEl.addEventListener(kind, (e) => {
+    // 목록은 머리표까지 복사한다(고치는 동안 머리표는 글자가 아니라 그림이다)
+    const spot = listing && e.clipboardData ? listing.caret() : null;
+    if (spot && spot.e > spot.s) {
+      const now = items()[editing], row = listLines(now.text).findLast((r) => r.at <= spot.s), from = row.item && spot.s <= row.at + row.item.head && spot.e > row.at + row.line.length ? row.at : spot.s;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', now.text.slice(from, spot.e));
+      if (now.who) e.clipboardData.setData('text/html', namedHtml(now.text.slice(from, spot.e)));
+      if (kind === 'cut') listing.cut();
+      return;
+    }
     const picked = window.getSelection(), text = picked?.isCollapsed === false ? picked.toString().replace(/\u00a0/g, ' ') : '';
     if (!text.trim() || !e.clipboardData || !(editing >= 0 ? items()[editing]?.who : tables.naming())) return;
     e.preventDefault();
@@ -2533,23 +2646,26 @@ export function createEditor({
     notify(fit.over ? OVER_NOTE : '글이 길어 장 안에 들어가게 글자를 줄였어요.', 5000);
   }
   // 고치는 글의 길이에서 지금 골라 둔(바뀌어 없어질) 글자를 뺀 것
-  const typedLength = () => (nodes[editing]?.innerText.length || 0) - (window.getSelection()?.toString().length || 0);
+  const typedLength = () => textNow().length - (window.getSelection()?.toString().length || 0);
   cardEl.addEventListener('beforeinput', (e) => {
-    if (editing < 0 || e.isComposing || !/^insert/.test(e.inputType || '') || e.inputType === 'insertCompositionText') return;
-    if (typedLength() < longTextLimit()) return;
-    e.preventDefault();
-    notify(fullText(), 5000);
+    if (editing < 0) return;
+    if (!e.isComposing && /^insert/.test(e.inputType || '') && e.inputType !== 'insertCompositionText' && typedLength() >= longTextLimit()) {
+      e.preventDefault();
+      notify(fullText(), 5000);
+    } else if (listing?.before(e)) e.preventDefault();
   });
+  cardEl.addEventListener('compositionstart', () => { if (editing >= 0) listing?.start(); });
   const fullText = () => `글상자 하나에는 ${longTextLimit().toLocaleString()}자까지 쓸 수 있어요. 이어서 쓸 글은 새 글상자에 써 주세요.`;
   // 한글처럼 짜 맞추는 입력은 미리 막을 수 없다. 한 낱말이 끝날 때마다 한도를 넘은 만큼을 방금 쓴 자리에서 덜어 내, 화면과 저장된 글이 늘 같게 한다
   // (글 가운데에 썼을 때 뒤쪽의 글이 잘려 나가지 않는다).
   cardEl.addEventListener('compositionend', () => {
     const node = nodes[editing], typed = window.getSelection();
-    if (editing < 0 || !node || !typed?.rangeCount || node.innerText.length <= longTextLimit()) return;
+    if (editing >= 0 && node && listing && textNow().length <= longTextLimit()) { listing.after(); return; }
+    if (editing < 0 || !node || !typed?.rangeCount || textNow().length <= longTextLimit()) return;
     typed.collapseToEnd();
     const length = () => String(typed).length;
     let last = -1;
-    while (node.innerText.length - length() > longTextLimit() && length() !== last) { last = length(); typed.modify('extend', 'backward', 'character'); }
+    while (textNow().length - length() > longTextLimit() && length() !== last) { last = length(); typed.modify('extend', 'backward', 'character'); }
     document.execCommand('delete');
     notify(fullText(), 5000);
   });
@@ -2576,7 +2692,7 @@ export function createEditor({
   function besideText(node, x, y, slack) {
     const it = items()[nodes.indexOf(node)];
     if (it?.t !== 'text' || it.bgc || !it.text.trim()) return false;
-    const walk = document.createTreeWalker(node, 4), range = document.createRange();
+    const walk = document.createTreeWalker(wordsOf(node), 4), range = document.createRange();
     while (walk.nextNode()) {
       range.selectNodeContents(walk.currentNode);
       if ([...range.getClientRects()].some((r) => x > r.left - slack && x < r.right + slack && y > r.top - slack && y < r.bottom + slack)) return false;
@@ -2601,7 +2717,8 @@ export function createEditor({
   function inHole(node, x, y, slack) {
     const it = items()[nodes.indexOf(node)];
     if (it?.t === 'image') return clearAt(node, it, x, y, slack);
-    if (!it || it.t !== 'shape' || !it.hollow) return false;
+    if (shaped(it) ? it.bgc || !besideText(node, x, y, slack) : !it || it.t !== 'shape' || !it.hollow) return false;      // 속이 빈 도형에 쓴 글은 글이 눌린다
+    if (shaped(it)) node = node.querySelector('.fi-back');
     if (node.querySelector('svg')) {
       // SVG 도형: 속을 비우면 획(테두리)만 눌리므로, 그 점과 둘레의 몇 점 가운데 하나라도 이 도형의 획에 닿으면 테두리다.
       const around = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [0.7, -0.7], [-0.7, 0.7], [-0.7, -0.7]];
@@ -2652,7 +2769,7 @@ export function createEditor({
     if (editing >= 0 && nodes[editing]?.contains(e.target)) return;   // 글을 고치는 중에는 글 안을 눌러 자리를 옮길 수 있게 둔다
     flushField();                                   // 적다 만 숫자를 먼저 넣는다(칸을 연 뒤에 들어가면 그 칸의 글쓰기가 끝난다)
     if (tables.pointerdown(e)) { stopPreview(); return; }        // 표의 칸을 고르는 중: 칸 옮기기 · 여러 칸 고르기
-    textRange = null;                               // 카드의 다른 곳을 누르면 고른 글자 구간은 잊는다
+    textRange = barCaret = null;                    // 카드의 다른 곳을 누르면 고른 글자 구간은 잊는다
     flushField();                                   // 적다 만 숫자를 먼저 넣는다(뒤늦게 들어가 막 시작한 끌기를 멈추지 않게)
     endEdit();
     stopPreview();                                  // 미리 보던 움직임은 끝낸다(숨겨 둔 요소가 있으면 다시 보인다)
@@ -2909,6 +3026,7 @@ export function createEditor({
       // rendered height so its opposite corner stays still after that reflow.
       const node = nodes[sel];
       placeItem(node, next);
+      if (shaped(next) && !box.proportional) { [next] = fitRooms([next], settings().aspect); placeItem(node, next); }
       if (next.t === 'table') { next = cleanItem(tables.fit(next, node, { hold: false }), { keepSpaces: true }); placeItem(node, next); }
       next = anchorResizedItem(from, next, { ...box, afterWidth: node.offsetWidth, afterHeight: node.offsetHeight });
       const tall = tallOf(sel), was = box.height / rect.height * 100;
@@ -2959,7 +3077,7 @@ export function createEditor({
     if (again && mode === 'move' && e.type === 'pointerup' && cur()?.t === 'table') { if (!cur().lock) tables.openAt(e.clientX, e.clientY); return; }
     // 이미 고른 텍스트를 손가락으로 한 번 더 누르면 글을 고친다(마우스는 두 번 누르기).
     if (again && mode === 'move' && e.type === 'pointerup' && e.pointerType && e.pointerType !== 'mouse') {
-      if(cur()?.t==='image')openCrop();else startEdit();
+      if(cur()?.t==='image')openCrop();else if(cur()?.t==='text')startEdit();
     }
   };
   stage.addEventListener('pointerup', end);
@@ -2972,18 +3090,24 @@ export function createEditor({
     // 그룹(여럿 고른 것) 안의 글을 두 번 누르면 그 글 하나를 골라 고친다.
     if (many.length) {
       const at = itemAt(e.clientX, e.clientY);
-      if (at >= 0 && many.includes(at)) { select(at); if (items()[at].t === 'text') startEdit();else if(items()[at].t==='image')openCrop(); }
+      if (at >= 0 && many.includes(at)) { select(at); if (canWrite(items()[at])) startEdit();else if(items()[at].t==='image')openCrop(); }
       return;
     }
     const it = cur();
     // 연결선을 두 번 누르면 선 위의 글 칸을 연다.
-    if (it?.t === 'link' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { if (pop !== 'llabel') toggle('llabel'); return; }
+    if (it?.t === 'link' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { openPop('llabel'); return; }
     // 유튜브 영상을 두 번 누르면 재생 설정(주소 · 시작 · 끝 · 화면 가득 · 자막 · 미리 보기)을 연다.
-    if (it?.t === 'yt' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { if (pop !== 'ytstart') toggle('ytstart'); return; }
+    if (it?.t === 'yt' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { openPop('ytstart'); return; }
     // 차트를 두 번 누르면 표 고치기 창을, 수식은 수식 창을 연다.
     if (it?.t === 'chart' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { editChart(); return; }
     if (it?.t === 'math' && !it.lock && itemAt(e.clientX, e.clientY) === sel) { editMath(); return; }
     if (it?.t === 'table') { if (!it.lock && !tables.inCells()) tables.openAt(e.clientX, e.clientY); return; }
+    // 도형을 두 번 누르면 그 안에 글을 쓴다. 선처럼 가는 도형에는 쓸 자리가 없다.
+    if (it?.t === 'shape' || shaped(it)) {
+      if (it.lock || itemAt(e.clientX, e.clientY) !== sel) return;
+      if (canWrite(it)) startEdit(); else notify('이 도형에는 글을 쓸 자리가 없어요. 네모나 동그라미처럼 넓은 도형을 두 번 누르면 안에 글을 쓸 수 있어요.', 4000);
+      return;
+    }
     const box = nodes[sel]?.getBoundingClientRect();
     if (!it || !['text','image'].includes(it.t) || !box) return;
     if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
@@ -3005,7 +3129,9 @@ export function createEditor({
     if (cam) return;                                // 카메라로 찍는 중에는 꾸미기 판의 글쇠를 듣지 않는다
     if(cropJob){cropKey(e);return;}
     if (editing >= 0) {
-      if (e.key === 'Escape') { e.preventDefault(); endEdit(); focusStage(); }
+      if (listing?.key(e)) { e.preventDefault(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); endEdit(); barCaret = null; drawBar(); focusStage(); }
+      else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyK') { e.preventDefault(); openGo(); }
       // 고른 글자만 굵게 · 기울임 · 밑줄(Ctrl+B · I · U). 고르지 않았으면 글상자 전체.
       else if ((e.ctrlKey || e.metaKey) && !e.altKey && ['KeyB', 'KeyI', 'KeyU'].includes(e.code) && cur()?.t === 'text') {
         e.preventDefault();
@@ -3040,6 +3166,7 @@ export function createEditor({
     if (many.length) {
       const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       if (mod && key === 'KeyC') { e.preventDefault(); clipCopy(); }
+      else if (mod && key === 'KeyK') { e.preventDefault(); openGo(); }
       else if (mod && key === 'KeyX') { e.preventDefault(); clipCut(); }
       else if (mod && key === 'KeyD') { e.preventDefault(); copyMany(); }
       else if (mod && key === 'KeyG') { e.preventDefault(); if (e.shiftKey) ungroupMany(); else groupMany(); }
@@ -3059,6 +3186,7 @@ export function createEditor({
     if (mod && key === 'KeyC') { e.preventDefault(); clipCopy(); return; }
     if (mod && key === 'KeyX') { e.preventDefault(); clipCut(); return; }
     if (mod && key === 'KeyD') { e.preventDefault(); copy(); return; }
+    if (mod && key === 'KeyK') { e.preventDefault(); openGo(); return; }
     if (it.lock) { if (e.key === 'Escape') select(-1); return; }
     const rect = stage.getBoundingClientRect(), step = e.shiftKey ? 10 : 1;
     const arrows = { ArrowLeft: [-step / rect.width * 100, 0], ArrowRight: [step / rect.width * 100, 0], ArrowUp: [0, -step / rect.height * 100], ArrowDown: [0, step / rect.height * 100] };
@@ -3070,7 +3198,7 @@ export function createEditor({
       onChange();
     } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(); }
     else if (e.key === 'Escape') select(-1);
-    else if (e.key === 'Enter' && it.t === 'text') { e.preventDefault(); startEdit(true); }
+    else if (e.key === 'Enter' && canWrite(it)) { e.preventDefault(); startEdit(true); }
     else if (e.key === 'Enter' && it.t === 'table' && !e.target.closest?.('button')) { e.preventDefault(); tables.begin(); }
     else if (e.key === 'Enter' && it.t === 'image') { e.preventDefault(); openCrop(); }
     else if (mod && key === 'KeyB' && it.t === 'text') { e.preventDefault(); change({ bold: !it.bold }); }
@@ -3364,6 +3492,8 @@ export function createEditor({
     'aria-pressed': on == null ? null : String(!!on), onClick,
   }, label, /\bhas-pop\b/.test(cls) && !/\bicon\b/.test(cls) ? icon('chev', 'fe-chev') : null);
   const toggle = (name) => { dismissCrop();pop = pop === name ? null : name; if (pop !== 'cut') cut = null; renderBar(); keepKeys(); };
+  // 막대의 단추가 아니라 글쇠나 메뉴, 두 번 누르기로 여는 칸: 좁은 화면에서는 막대가 서랍 안에 접혀 있으므로 펴 달라고 알린다(editor-workspace.js).
+  const openPop = (name) => { if (pop !== name) toggle(name); toolbar.dispatchEvent(new CustomEvent('fe-reveal', { bubbles: true })); };
   const popBtn = (label, name, opts = {}) => tb(label, () => toggle(name), { ...opts, on: pop === name, cls: 'has-pop' });
   // 아이콘 + 이름 단추의 속. 이름(.fe-lbl)은 좁은 도구 막대에서 감춰지므로, 단추에는 늘 name(aria-label)을 함께 준다.
   const lab = (pic, text) => [icon(pic), el('span', { class: 'fe-lbl', text })];
@@ -3399,7 +3529,7 @@ export function createEditor({
         if (!cur()) return;
         if (!started) { started = true; remember(); }
         const next = cleanItem(apply(cur(), Number(input.value)), { keepSpaces: true });
-        if (next) put(next);
+        if (next) { put(next); if (shaped(next) && fitBig((o) => o === next)) syncSel(); }
         out.textContent = show(Number(input.value));
       },
       onChange: () => { started = false; renderBar(); onChange(); },
@@ -3433,7 +3563,10 @@ export function createEditor({
   // 테두리가 없는 도형의 속을 비우면 보이지 않게 되니, 그때는 지금 색으로 테두리를 둘러 준다.
   function fillWith(hex) {
     const c = cur();
-    if (hex) change({ color: hex, hollow: false });
+    if (shaped(c)) {
+      const next = refill(c, hex, backgroundOf(card.bg).ink);
+      change({ bgc: next.bgc, ...(next.color !== c.color ? { color: next.color } : {}), ...(next.line !== c.line ? { line: next.line, lc: next.lc } : {}) }, { inked: true });
+    } else if (hex) change({ color: hex, hollow: false });
     else change(c.line ? { hollow: true } : { hollow: true, line: EDGE.base, lc: c.color });
   }
   // 도형의 테두리: 색을 고르면 그 색으로 두르고(처음이면 기본 굵기로), "없음"을 고르면 지운다.
@@ -3441,6 +3574,7 @@ export function createEditor({
   function edgeWith(hex) {
     const c = cur();
     if (hex) change({ line: c.line || EDGE.base, lc: hex });
+    else if (shaped(c) && !c.bgc) { const next = refill(c, c.lc, backgroundOf(card.bg).ink); change({ line: 0, bgc: next.bgc, ...(next.color !== c.color ? { color: next.color } : {}) }, { inked: true }); }
     else change(c.hollow ? { line: 0, color: c.lc } : { line: 0 });
   }
 
@@ -3568,11 +3702,27 @@ export function createEditor({
   // 단추는 막대에 그대로 두고(차례 · 초점 · 누르는 일이 같게) 넘친 줄만 감춘다. "더 보기"를 누르면 막대가 캔버스 위로 펼쳐진다.
   const isRow = () => inspector && typeof getComputedStyle === 'function' && getComputedStyle(toolbar).getPropertyValue('--fe-row').trim() === '1';
   const rowParts = () => [...bar.children].flatMap((n) => (n.classList.contains('fe-group') ? [...n.children] : [n]));
+  // 줄이 넘치면 단추를 감추기 전에, 뒤쪽 단추의 이름부터 차례로 줄여 그림만 남긴다(이름은 aria-label 과 title 에 있다).
+  const SLIM = [['링크', '선 잇기'], ['투명도', '위치', '크기', '뒤집기']];
+  /** 줄 수가 want 를 넘지 않을 때까지 이름을 줄인다. count: 지금 줄 수를 재는 함수 */
+  const slimRow = (parts, want, count) => {
+    for (let level = 0; level <= SLIM.length; level++) {
+      const names = SLIM.slice(0, level).flat();
+      for (const n of parts) n.classList.toggle('fe-slim', names.includes(n.getAttribute('aria-label')));
+      if (count() <= want) return;
+    }
+  };
   function placeRow() {
     if (!isRow()) return false;
     const parts = rowParts(), who = cropJob ? 'crop' : many.length ? many.join() : String(sel);
     if (who !== moreFor) { moreFor = who; moreOpen = false; }
     for (const n of parts) n.classList.remove('fe-off');
+    /** 지금 단추들이 몇 줄인지(한 줄은 18px 넘게 떨어진 것) */
+    const lines = () => {
+      let count = 0, last = -Infinity;
+      for (const y of parts.map((n) => n.getBoundingClientRect()).filter((r) => r.width).map((r) => r.top + r.height / 2).sort((a, b) => a - b)) if (y > last + 18) { count++; last = y; }
+      return count;
+    };
     // 먼저 줄 전체를 써 보고, 넘치면 "더 보기"의 자리를 뺀 너비로 다시 나눈다.
     const spill = () => {
       const top = Math.min(...parts.map((n) => n.getBoundingClientRect()).filter((r) => r.width).map((r) => r.top + r.height / 2));
@@ -3580,6 +3730,7 @@ export function createEditor({
     };
     toolbar.classList.remove('more-open');
     moreBtn.style.position = 'absolute';      // 재는 동안 자리만 비운다(감추면 이 단추에 있던 초점이 풀린다)
+    slimRow(parts, 1, lines);
     let off = parts.length ? spill() : [];
     moreBtn.style.position = '';
     moreBtn.hidden = !off.length;
@@ -3589,6 +3740,7 @@ export function createEditor({
     if (pop && pop !== 'cut' && off.some((n) => n.matches('.has-pop.on'))) moreOpen = true;
     if (!moreOpen) for (const n of off) n.classList.add('fe-off');
     toolbar.classList.toggle('more-open', moreOpen);
+    if (moreOpen) slimRow(parts, 2, lines);      // 펴 두면 자리가 넉넉하니 이름을 되살리되, 펼친 칸이 단추에서 멀어지지 않게 두 줄까지만
     moreBtn.setAttribute('aria-expanded', String(moreOpen));
     moreBtn.setAttribute('aria-label', moreOpen ? '속성 접기' : '속성 더 보기');
     moreBtn.firstChild.textContent = moreOpen ? '접기' : '더 보기';
@@ -3629,7 +3781,7 @@ export function createEditor({
     if (placeRow()) return;
     if (popBox.style.top) { popBox.style.top = popBox.style.left = popBox.style.maxHeight = ''; }
     if (!moreBtn.hidden || toolbar.classList.contains('more-open')) { moreBtn.hidden = true; moreOpen = false; toolbar.classList.remove('more-open'); }
-    for (const n of bar.querySelectorAll('.fe-off')) n.classList.remove('fe-off');
+    for (const n of bar.querySelectorAll('.fe-off,.fe-slim')) n.classList.remove('fe-off', 'fe-slim');
     if (bar.contains(popBox)) popBox.remove();
     const opener = popBox.hidden ? null : bar.querySelector('.fe-tb.has-pop.on');
     if (!opener) { if (popBox.parentElement !== toolbar) toolbar.append(popBox); popShown = null; return; }
@@ -3663,6 +3815,96 @@ export function createEditor({
       n.classList.toggle('lone', alone);
     });
   }
+  // 도형의 도구: 면으로 된 도형은 채우기 · 테두리를 따로 정한다(네모 · 둥근 네모는 모서리도). 선 · 체크처럼 가는 꾸밈은 색만 바꾼다.
+  function shapeTools(it) {
+    const edge = canEdge(it), words = shaped(it), fill = words ? it.bgc : it.hollow ? '' : it.color, out = [];
+    const ink = el('span', { class: `fe-ink dot${fill ? '' : ' none'}` }), name = words ? 'fill' : 'color';
+    if (fill) ink.style.background = fill;
+    out.push(tb([icon(edge || words ? 'fill' : 'palette'), el('span', { class: 'fe-lbl', text: edge || words ? '채우기' : '색' }), ink], () => toggle(name), {
+      title: edge || words ? '도형을 채우는 색' : '도형 색', name: edge || words ? '채우기 색' : '도형 색', on: pop === name, cls: `has-pop ${name}`,
+    }));
+    if (edge) {
+      const ring = el('span', { class: `fe-ink dot ring${it.line ? '' : ' none'}` });
+      if (it.line) ring.style.borderColor = it.lc;
+      out.push(tb([icon('border'), el('span', { class: 'fe-lbl', text: '테두리' }), ring], () => toggle('edge'), { title: '테두리 색과 굵기', name: '테두리', on: pop === 'edge', cls: 'has-pop edge' }));
+    }
+    if (canRound(it)) out.push(pick('corner', '모서리', 'corner', { title: '모서리를 둥글게' }));
+    if (isLine(it)) out.push(pick('thick', '굵기', 'thick', { title: '선의 굵기' }));
+    return out;
+  }
+  // 목록으로 바꾸거나 푼다(kind: 목록의 종류, '' 이면 푼다 · dir: 들여쓰기 1, 내어쓰기 -1). 글을 고치던 중이면 커서가 있던 줄들만, 아니면 글 전체.
+  function listWith(kind, dir = 0) {
+    endEdit();
+    const it = cur();
+    if (it?.t !== 'text' || it.lock) return;
+    const part = barCaret?.i === sel ? barCaret : null, len = it.text.length, s = part ? Math.min(part.s, len) : 0, e = part ? Math.min(part.e, len) : len;
+    const made = dir ? indentList(it.text, s, e, dir) : setList(it.text, s, e, kind, { fresh: !it.list });
+    if (made?.text.length > longTextLimit()) { notify(`글이 길어서 목록으로 바꾸지 못했어요. 글상자 하나에는 ${longTextLimit().toLocaleString()}자까지 들어가요. 글을 나눈 다음 해 주세요.`, 5000); if (part) startEdit(); else keepKeys(); return; }
+    const next = made && cleanItem({ ...roomyText(it, made.text), text: made.text, list: made.list, ...(it.runs?.length ? { runs: carryRuns(it.runs, made.segs, made.text, it) } : {}), ...(kind && !it.list && it.align === 'c' ? { align: 'l' } : {}) }, { keepSpaces: true });
+    if (next && JSON.stringify(next) !== JSON.stringify(it)) {
+      const tall = tallOf(sel);
+      remember();
+      put(next, { rebuild: true });
+      if (fitBig((o) => o === next) || holdTop(sel, tall)) syncSel();
+      renderUi();
+      onChange();
+    }
+    if (part) { startEdit(); pickText(wordsOf(nodes[sel]), made?.s ?? s, made?.e ?? e); barCaret = { i: sel, s: made?.s ?? s, e: made?.e ?? e }; } else keepKeys();
+  }
+  // ---------- 링크: 발표에서 누르면 다른 장이나 주소로 간다(go.js) ----------
+  const linkable = () => (many.length ? many.filter(free) : sel >= 0 && !items()[sel].lock ? [sel] : []).filter((i) => canGo(items()[i]) && !items()[i].effect);
+  const canLink = () => linkable().length > 0;
+  const openGo = () => { if (canLink()) { endEdit(); openPop(many.length ? 'mgo' : 'go'); } };
+  function linkTo(go) {
+    endEdit();
+    const list = items().slice(), idx = linkable();
+    let n = 0;
+    for (const i of idx) {
+      if ((list[i].go || '') === go) continue;
+      const { go: _, ...rest } = list[i];
+      list[i] = cleanItem(go ? { ...rest, go } : rest, { keepSpaces: true });
+      n += 1;
+    }
+    if (!n) { renderBar(); return; }
+    remember();
+    card.items = list;
+    for (const i of idx) { const node = itemView(list[i]); nodes[i].replaceWith(node); nodes[i] = node; }
+    syncLook();
+    syncSel();
+    renderUi();
+    onChange();
+    keepKeys();
+  }
+  function goBody() {
+    const idx = linkable();
+    if (!idx.length) return [el('p', { class: 'fe-note', text: '눌러서 여는 효과가 걸린 조각에는 링크를 걸 수 없어요.' })];
+    const gos = [...new Set(idx.map((i) => items()[i].go || ''))], now = gos.length === 1 ? gos[0] : '', pages = links?.pages?.() || [];
+    const chip = (id, name) => el('button', { class: `fe-chip${now === `#${id}` ? ' on' : ''}`, type: 'button', 'aria-pressed': String(now === `#${id}`), dataset: { go: id }, onClick: () => linkTo(now === `#${id}` ? '' : `#${id}`) }, name);
+    const say = el('p', { class: 'fe-note strong', role: 'status', hidden: true });
+    const address = el('input', { type: 'text', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', maxlength: '2000', value: now && !goesToPage(now) ? now.replace(/^(mailto|tel):/, '') : '', placeholder: '예) www.school.kr', 'aria-label': '누르면 열 주소', dataset: { goAddress: '' } });
+    const save = () => {
+      const go = typedGo(address.value);
+      if (!address.value.trim()) { if (now && !goesToPage(now)) linkTo(''); return; }
+      if (go) linkTo(go);
+      else { say.hidden = false; say.textContent = '주소를 알아볼 수 없어요. www.school.kr 처럼 적거나 주소창의 주소를 붙여 넣어 주세요.'; }
+    };
+    address.addEventListener('keydown', (e) => { if (zoomKey(e)) return; e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); toggle(pop); focusStage(); } });
+    const choose = pages.length > 1 ? el('select', { 'aria-label': '누르면 갈 장', dataset: { goPage: '' }, onChange: () => { if (choose.value) linkTo(choose.value); } },
+      el('option', { value: '', text: '장 고르기' }), ...pages.filter((p) => !p.here).map((p) => el('option', { value: `#${p.id}`, text: `${p.name}${p.hidden ? ' (숨긴 장)' : ''}` }))) : null;
+    if (choose) choose.value = pages.some((p) => !p.here && `#${p.id}` === now) ? now : '';
+    const target = goesToPage(now) ? pages.find((p) => `#${p.id}` === now) : null, lost = goesToPage(now) && pages.length && !target && !GO_WORDS.some((w) => `#${w.id}` === now);
+    return [el('div', { class: 'fe-poshead', text: many.length ? `고른 ${idx.length}개를 누르면` : '누르면 가는 곳' }),
+      el('div', { class: 'fe-go' },
+        now || gos.length > 1 ? el('p', { class: 'fe-go-now', dataset: { goNow: '' } }, el('b', { text: gos.length > 1 ? '지금은 서로 달라요' : goName(now, pages) }),
+          now && !goesToPage(now) ? el('a', { class: 'fe-btn', href: now, target: '_blank', rel: 'noopener noreferrer' }, '열어 보기') : null,
+          el('button', { class: 'fe-btn', type: 'button', dataset: { goOff: '' }, onClick: () => linkTo('') }, '링크 없애기')) : null,
+        el('div', { class: 'fe-row', role: 'group', 'aria-label': '장으로 가기' }, ...GO_WORDS.map((w) => chip(w.id, w.name))),
+        choose ? el('div', { class: 'fe-row' }, choose) : null,
+        el('div', { class: 'fe-row' }, address, el('button', { class: 'fe-btn', type: 'button', dataset: { goSave: '' }, onClick: save }, '주소 넣기')),
+        say,
+        el('p', { class: 'fe-note', text: lost ? '가리키던 장이 지워져서 발표에서 눌리지 않아요. 다른 장을 골라 주세요.' : target?.hidden ? '숨긴 장이라 발표에서는 눌리지 않아요.' : '꾸미는 동안에는 눌리지 않고, 발표할 때 눌려요. 내려받은 HTML 수업과 PDF에서도 눌려요.' }))];
+  }
+  const listNow = (it) => { const part = barCaret?.i === sel ? barCaret : null; return it.list ? listKindAt(it.text, part ? Math.min(part.s, it.text.length) : 0, part ? Math.min(part.e, it.text.length) : it.text.length) : ''; };
   function drawBar() {
     if(cropJob){drawCropBar();return;}
     pendingField = null;
@@ -3679,7 +3921,7 @@ export function createEditor({
         el('span', { class: 'fe-count', role: 'status' }, icon('selectAll'), `${many.length}개 고름`),
         group('함께 꾸미기', ...looks),
         el('span', { class: 'fe-sep' }),
-        group('배치', pick('align', '정렬', 'malign', { title: '서로에게 맞춰 정렬하고 간격을 고르게' }),
+        group('배치', canLink() ? pick('link', '링크', 'mgo', { title: '링크: 발표에서 누르면 다른 장이나 주소로 가요 (Ctrl+K)' }) : null, pick('align', '정렬', 'malign', { title: '서로에게 맞춰 정렬하고 간격을 고르게' }),
           isGroup()
             ? tb(lab('ungroup', '그룹 해제'), ungroupMany, { title: '그룹 해제 (Ctrl+Shift+G)', name: '그룹 해제', cls: 'grouping' })
             : tb(lab('group', '그룹'), groupMany, { title: '그룹으로 묶기 (Ctrl+G): 한 번 누르면 함께 골라져요', name: '그룹으로 묶기', cls: 'grouping' })),
@@ -3759,24 +4001,13 @@ export function createEditor({
         tb(icon(ALIGN_ICON[it.align]), () => change({ align: NEXT_ALIGN[cur().align] }), {
           title: `정렬: ${ALIGN_NAME[it.align]} (누를 때마다 왼쪽 → 가운데 → 오른쪽)`, name: `정렬: ${ALIGN_NAME[it.align]}`, cls: 'icon align',
         }),
-        pick('highlight', '바탕색', 'bgc', { title: '글 뒤에 색 깔기' }),
+        ...(shaped(it) ? [tb(icon(VALIGN_ICON[it.valign || 'middle']), () => change({ valign: NEXT_VALIGN[cur().valign || 'middle'] }), { title: `세로 자리: ${VALIGN_NAME[it.valign || 'middle']} (누를 때마다 위 → 가운데 → 아래)`, name: `세로 자리: ${VALIGN_NAME[it.valign || 'middle']}`, cls: 'icon valign' })] : []),
+        tb(icon('list'), () => toggle('list'), { title: "목록: 머리표와 번호. 줄 첫머리에 '- ' 나 '1. ' 을 쳐도 돼요", name: '목록', on: pop === 'list' || !!it.list, cls: 'has-pop icon list' }),
+        ...(shaped(it) ? shapeTools(it) : [pick('highlight', '바탕색', 'bgc', { title: '글 뒤에 색 깔기' })]),
         pick('border', '효과', 'textfx', { title: '줄 간격 · 글 테두리 · 그림자' }),
         tb(icon('pencil'), () => startEdit(true), { title: '글 고치기 (Enter): 카드에서 글을 두 번 눌러도 돼요', name: '글 고치기', on: editing === sel, cls: 'icon edit' }));
     } else if (it.t === 'shape') {
-      // 면으로 된 도형은 채우기·테두리를 따로 정한다(네모·둥근 네모는 모서리도). 선·체크처럼 가는 꾸밈은 색만 바꾼다.
-      const edge = canEdge(it);
-      const ink = el('span', { class: `fe-ink dot${it.hollow ? ' none' : ''}` });
-      if (!it.hollow) ink.style.background = it.color;
-      own.push(tb([icon(edge ? 'fill' : 'palette'), el('span', { class: 'fe-lbl', text: edge ? '채우기' : '색' }), ink], () => toggle('color'), {
-        title: edge ? '도형을 채우는 색' : '도형 색', name: edge ? '채우기 색' : '도형 색', on: pop === 'color', cls: 'has-pop color',
-      }));
-      if (edge) {
-        const ring = el('span', { class: `fe-ink dot ring${it.line ? '' : ' none'}` });
-        if (it.line) ring.style.borderColor = it.lc;
-        own.push(tb([icon('border'), el('span', { class: 'fe-lbl', text: '테두리' }), ring], () => toggle('edge'), { title: '테두리 색과 굵기', name: '테두리', on: pop === 'edge', cls: 'has-pop edge' }));
-      }
-      if (canRound(it)) own.push(pick('corner', '모서리', 'corner', { title: '모서리를 둥글게' }));
-      if (isLine(it)) own.push(pick('thick', '굵기', 'thick', { title: '선의 굵기' }));
+      own.push(...(canWrite(it) ? [tb(lab('pencil', '글 쓰기'), () => startEdit(), { title: '도형 안에 글 쓰기 (Enter): 도형을 두 번 눌러도 돼요', name: '글 쓰기', on: editing === sel, cls: 'edit' })] : []), ...shapeTools(it));
     } else if (it.t === 'emoji') {
       own.push(pick('swap', '바꾸기', 'swap', { title: '다른 그래픽으로 바꾸기' }));
     } else if (it.t === 'art') {
@@ -3857,11 +4088,12 @@ export function createEditor({
     // 단추의 규칙: 글자 단추는 칸을 펼치고(색은 지금 색을 함께 보여 준다), 아이콘 단추는 누르면 바로 한다.
     const group = (name, ...kids) => el('span', { class: 'fe-group', role: 'group', 'aria-label': name }, ...kids.filter(Boolean));
     bar.replaceChildren(...always,
-      group('스타일', ...(isRow() ? [...own, cinema] : [cinema, ...own]), colorTarget()?eyedropper(colorTarget().value,colorTarget().apply):null, pick('opacity', '투명도', 'op', { title: '투명도: 낮출수록 비쳐 보여요' })),
+      group('스타일', ...(isRow() ? [...own, cinema] : [cinema, ...own]), colorTarget()?eyedropper(colorTarget().value,colorTarget().apply):null, pick('opacity', '투명도', 'op', { title: '투명도: 낮출수록 비쳐 보여요' }),
+        canGo(it) ? tb(lab('link', it.go ? '링크 ✓' : '링크'), () => toggle('go'), { title: '링크: 발표에서 누르면 다른 장이나 주소로 가요 (Ctrl+K)', name: '링크', on: pop === 'go', cls: 'has-pop go' }) : null),
       el('span', { class: 'fe-sep' }),
       group('배치',
         it.t === 'text' || it.t === 'link' ? null : pick('resize', '크기', 'size', { title: '조각의 크기 (가로세로 비율은 그대로)' }),      // 텍스트는 − 숫자 + 로 바꾼다
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.t === 'link' || it.qr ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
+        (it.t === 'text' && !shaped(it)) || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.t === 'link' || it.qr ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
         pick('layers', '위치', 'pos', { title: '숫자로 적는 자리와 크기, 겹치는 순서, 페이지 정렬' })),
       el('span', { class: 'fe-sep' }),
       group('작업',
@@ -3893,6 +4125,7 @@ export function createEditor({
       nodes[i] = node;
       if (!holdTop(i, tall)) fitTable(i);
     }
+    if (key === 'size' || key === 'font' || key === 'bold') { const mine = new Set(changed.map((i) => list[i]).filter(shaped)); if (mine.size) fitBig((o) => mine.has(o), key === 'size' ? growShapes : fitRooms); }
     if (key !== 'op') syncLook();
     syncSel();
     if (live) return true;
@@ -3971,7 +4204,7 @@ export function createEditor({
 
   // 여럿을 골랐을 때 펼치는 칸: 색 · 투명도 · 서로에게 맞춰 정렬 · 간격을 고르게 · 겹치는 순서.
   function renderManyPop() {
-    const body = pop === 'mcolor' ? manyColor() : pop === 'mop' ? manyOpacity() : pop === 'malign' ? [
+    const body = pop === 'mcolor' ? manyColor() : pop === 'mop' ? manyOpacity() : pop === 'mgo' ? goBody() : pop === 'malign' ? [
       el('div', { class: 'fe-poshead', text: '서로에게 맞춰 정렬' }),
       el('div', { class: 'fe-grid three' },
         ...[['left', '왼쪽', 'pageL'], ['center', '가운데', 'pageC'], ['right', '오른쪽', 'pageR'], ['top', '위', 'pageT'], ['middle', '중간', 'pageM'], ['bottom', '아래', 'pageB']]
@@ -3995,9 +4228,20 @@ export function createEditor({
   // 도구 막대 아래에 펼쳐지는 칸.
   function renderPop(it) {
     let body = null;
-    if (pop === 'color' && canEdge(it)) {
+    if (pop === 'color' && it.t === 'shape' && canEdge(it) || pop === 'fill' && shaped(it)) {
       body = [el('div', { class: 'fe-poshead', text: '채우기 색' }),
-        swatches(it.hollow ? '' : it.color, fillWith, { none: true, noneName: '채우기 없음 (테두리만)', label: '채우기 색' })];
+        swatches(shaped(it) ? it.bgc : it.hollow ? '' : it.color, fillWith, { none: canEdge(it), noneName: '채우기 없음 (테두리만)', label: '채우기 색' })];
+    } else if (pop === 'go' && canGo(it)) {
+      body = goBody();
+    } else if (pop === 'list' && it.t === 'text') {
+      const now = listNow(it), chip = (label, on, run, data, props = {}) => el('button', { class: `fe-chip${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!on), dataset: data, onClick: run, ...props }, label);
+      body = [el('div', { class: 'fe-poshead', text: '목록' }),
+        el('div', { class: 'fe-row fe-lists', role: 'group', 'aria-label': '목록의 종류' },
+          ...LIST_KINDS.map((k) => chip(`${k.id === 'num' ? '1.' : k.marks[0]} ${k.name}`, now === k.id, () => listWith(now === k.id ? '' : k.id), { list: k.id })),
+          chip('목록 풀기', false, () => listWith(''), { list: 'off' }, { disabled: !it.list })),
+        el('div', { class: 'fe-row', role: 'group', 'aria-label': '들여쓰기' },
+          chip('들여쓰기', false, () => listWith('', 1), { indent: '1' }, { disabled: !it.list }), chip('내어쓰기', false, () => listWith('', -1), { indent: '-1' }, { disabled: !it.list })),
+        el('p', { class: 'fe-note', text: "글을 쓰다가 줄 첫머리에 '- ' 나 '1. ' 을 쳐도 목록이 돼요. Enter 로 다음 줄, Tab 으로 들여쓰기, 빈 줄에서 Enter 를 한 번 더 누르면 끝나요." })];
     } else if (pop === 'color' && it.t !== 'image' && it.t !== 'emoji' && it.t !== 'yt' && it.t !== 'web' && (it.t !== 'art' || it.color)) {
       const label = it.t === 'text' || it.t === 'chart' || it.t === 'table' ? '글자 색' : it.t === 'math' ? '수식 색' : it.t === 'art' ? '그림 색' : it.t === 'link' ? '선 색' : '도형 색';
       body = [el('div', { class: 'fe-poshead', text: label }), swatches(it.t === 'chart' ? it.color || '#273f3a' : it.t === 'table' ? tables.look().color : it.color, (hex) => change({ color: hex }), { label })];
@@ -4012,7 +4256,7 @@ export function createEditor({
     } else if (pop === 'corner' && canRound(it)) {
       body = [slider('둥글기', cornerOf(it), { min: 0, max: 100, step: 1 }, (c, v) => ({ ...c, r: v }), '%'),
         el('p', { class: 'fe-note', text: '0% 는 뾰족한 모서리, 100% 는 양 끝이 반원이에요.' })];
-    } else if (pop === 'bgc' && it.t === 'text') {
+    } else if (pop === 'bgc' && it.t === 'text' && !shaped(it)) {
       body = [el('div', { class: 'fe-poshead', text: '글 바탕색' }), swatches(it.bgc, (hex) => change({ bgc: hex }), { none: true, label: '글 바탕색' })];
     } else if (pop === 'lthick' && it.t === 'link') {
       body = [slider('굵기', Math.round(it.line / LINK_LINE.step), { min: Math.round(LINK_LINE.min / LINK_LINE.step), max: Math.round(LINK_LINE.max / LINK_LINE.step), step: 1 }, (c, v) => ({ ...c, line: Math.round(v * LINK_LINE.step * 100) / 100 }))];
@@ -4120,7 +4364,7 @@ export function createEditor({
         el('p', { class: 'fe-note', text: '발표할 때 이 상자 안에서 사이트를 바로 누르고 써요. 상자 밖을 누르거나 → 를 치면 다음 장으로 가요.' })];
     } else if (pop === 'ytstart' && it.t === 'yt') {
       body = ytStartBody(it);
-    } else if (pop === 'flip' && it.t !== 'text' && it.t !== 'yt' && it.t !== 'web' && it.t !== 'chart' && it.t !== 'table' && it.t !== 'math') {
+    } else if (pop === 'flip' && (it.t !== 'text' || shaped(it)) && it.t !== 'yt' && it.t !== 'web' && it.t !== 'chart' && it.t !== 'table' && it.t !== 'math') {
       body = [
         el('div', { class: 'fe-poshead', text: '뒤집기' }),
         el('div', { class: 'fe-grid two' },
@@ -5385,8 +5629,9 @@ export function createEditor({
     const page = cardEl.getBoundingClientRect(), out = [];
     items().forEach((it, i) => {
       const node = nodes[i];
-      if (!node || (it.t !== 'text' && it.t !== 'table' && !it.qr && node.offsetWidth * node.offsetHeight > cardEl.offsetWidth * cardEl.offsetHeight * 0.35)) return;
-      const range = it.t === 'text' ? document.createRange() : null;
+      const big = node && node.offsetWidth * node.offsetHeight > cardEl.offsetWidth * cardEl.offsetHeight * 0.35;
+      if (!node || (it.t !== 'text' && it.t !== 'table' && !it.qr && big)) return;
+      const range = it.t === 'text' && (!shaped(it) || big) ? document.createRange() : null;      // 글을 담은 작은 도형은 도형 전체가 찬 자리다
       range?.selectNodeContents(node);
       for (const r of range ? range.getClientRects() : [node.getBoundingClientRect()]) {
         if (r.width && r.height) out.push({ x0: (r.left - page.left) / page.width * 100, x1: (r.right - page.left) / page.width * 100, y0: (r.top - page.top) / page.height * 100, y1: (r.bottom - page.top) / page.height * 100 });
@@ -5923,6 +6168,7 @@ export function createEditor({
     armed = null;
     armedFile = null;
     editing = -1;
+    draft = listing = barCaret = null;
     tables.reset();
     sorting?.stop();
     stopDrag();

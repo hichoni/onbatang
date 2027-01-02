@@ -11,6 +11,8 @@ import { cleanEffectTargets, mountOfflineEffects,stepOpenQuestion } from '../src
 import { questionEffect,steppedEffect } from '../src/effect-assets.js';
 import {cleanLessonTarget,cleanLessonBinding,returnedResultsFromLesson} from './lesson-results.js';
 import {cleanHtmlFlow,playHtmlFlow} from './html-lesson-flow.js';
+import {cleanGoSpots, goesToPage, goIndex, goName} from '../src/go.js';
+import {openAddress, watchGo} from '../src/go-live.js';
 import {cleanHtmlFile, htmlFileSource, HTML_FILE_SANDBOX} from '../src/html-file.js';
 
 const png = value => typeof value === 'string' && /^data:image\/png;base64,[A-Za-z\d+/=]+$/.test(value) && value.length <= 4_000_000;
@@ -38,6 +40,8 @@ export function cleanHtmlLesson(raw) {
       out.effects = effects;
       bytes += new TextEncoder().encode(JSON.stringify(effects)).length;
     }
+    const links = cleanGoSpots(page.links);
+    if (links.length) { out.links = links; bytes += new TextEncoder().encode(JSON.stringify(links)).length; }
     if (out.notes) bytes += out.notes.length * 3;
     if (page.activity !== undefined) { out.activity = cleanActivity(page.activity); bytes += new TextEncoder().encode(JSON.stringify(out.activity)).length; }
     if(page.binding!==undefined){out.binding=cleanLessonBinding(page.binding);if(out.activity&&(out.binding.pageId!==out.id||out.binding.activityId!==out.activity.id||out.binding.kind!==out.activity.kind))throw Error('활동의 원본 연결 정보가 달라요.');}
@@ -56,7 +60,7 @@ export function mountHtmlLesson(raw, host = document.getElementById('onbatang-le
   const seed = cleanHtmlLesson(raw), storageKey = `onbatang-html-lesson-v1:${seed.id}`;
   let pages = seed.pages, current = 0, app = null, executing = false, persistent = true, storageNotice = '', update = seed.updatedAt;
   const savedResults = new Map();
-  let stopEffects = null, flow = null, renderVersion = 0;
+  let stopEffects = null, flow = null, renderVersion = 0, backId = '';
   const originalIds = seed.pages.filter(p => !p.result).map(p => p.id).join(',');
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
@@ -127,7 +131,28 @@ export function mountHtmlLesson(raw, host = document.getElementById('onbatang-le
   function goTo(to) {
     if (to < 0 || to >= pages.length || to === current) return;
     const from=executing?null:pages[current],dir=to>current?1:-1;
+    backId=pages[current].id;
     app?.destroy(); app = null; executing = false; current = to; persist(); render(true,from,dir);
+  }
+  // 누르면 가는 링크: 그림 위에 보이지 않는 단추를 얹는다. 지금 갈 수 없는 것(마지막 쪽의 '다음 장', 없는 쪽)은 얹지 않는다.
+  const went = watchGo();
+  function linkButtons(page) {
+    const ids = pages.map(p => p.id), back = backId ? ids.indexOf(backId) : -1;
+    return (page.links || []).flatMap(row => {
+      const to = goesToPage(row.go) ? goIndex(row.go, ids, current, back) : -1;
+      if (goesToPage(row.go) && to < 0) return [];
+      const name = [row.label, goesToPage(row.go) ? `${to + 1}쪽으로` : goName(row.go)].filter(Boolean).join(', ');
+      const button = el('button', { type: 'button', class: 'lesson-link', title: goesToPage(row.go) ? '' : goName(row.go), 'aria-label': name, onclick: event => {
+        event.stopPropagation();
+        if (show?.tools.claimClick(event) || (event.detail && went.again(event))) return;
+        went.moved(event);
+        if (to >= 0) return goTo(to);
+        went.left(); openAddress(row.go);
+        if (show) button.blur();    // 돌아와서 누른 스페이스가 링크를 또 열지 않고 다음 쪽으로 가게
+      } });
+      Object.assign(button.style, { left: `${row.x}%`, top: `${row.y}%`, width: `${row.w}%`, height: `${row.h}%`, transform: `translate(-50%,-50%) rotate(${row.rot}deg)` });
+      return [button];
+    });
   }
   const slideImage = k => el('img', { src: pages[k].image, alt: '' });
   function startShow() {
@@ -163,13 +188,13 @@ export function mountHtmlLesson(raw, host = document.getElementById('onbatang-le
     if (document.fullscreenElement === host) { show.full = true; return; }
     if (document.fullscreenElement || !show.full) return;
     show.full = false;
-    if (!show.tools.presenting() && !show.tools.camera()) endShow();
+    if (!show.tools.presenting() && !show.tools.camera() && !went.away()) endShow();
   };
   document.addEventListener('fullscreenchange', onFull);
   // 발표 모드에서 쪽(빈 곳)을 누르면 다음 쪽. 활동 화면과 단추를 누른 것은 그것들의 몫이다.
   host.addEventListener('click', event => {
     if (!show || event.target.closest('button,a,input,textarea,select,.lesson-activity,.lesson-show-bar')) return;
-    if (show.tools.claimClick(event)) return;
+    if (show.tools.claimClick(event) || went.again(event)) return;
     navigate(1);
   });
   // 앱 안을 누른 뒤에도 프레젠터의 넘기기 단추와 Esc 는 수업이 듣는다.
@@ -187,7 +212,8 @@ export function mountHtmlLesson(raw, host = document.getElementById('onbatang-le
     if (executing) return;
     const scene = el('section', { class: 'lesson-scene' });
     const picture = el('img', { class: 'lesson-slide', src: page.image, alt: `${current + 1}쪽${page.activity ? ` ${page.activity.title}` : page.result ? ' 활동 결과' : ''}` });
-    const frame = page.effects?.length || page.flow ? el('div', { class:'lesson-effects-frame' }, picture) : null;
+    const pressable = page.activity || page.web ? [] : linkButtons(page);
+    const frame = page.effects?.length || page.flow || pressable.length ? el('div', { class:'lesson-effects-frame' }, picture, ...pressable) : null;
     scene.append(frame || picture);
     if (page.web) scene.append(el('button', {type: 'button', class: 'lesson-start', text: 'HTML 열기', onclick: () => {
       executing = true; returnToCover.hidden = showClose.hidden = false;
@@ -263,7 +289,7 @@ export function mountHtmlLesson(raw, host = document.getElementById('onbatang-le
     else if (event.key === 'End') { event.preventDefault(); goTo(pages.length - 1); }
   };
   document.addEventListener('keydown', keys); render();
-  return { getPages: () => pages, startShow, endShow, destroy() { endShow();++renderVersion;flow?.finish();stopEffects?.(); app?.destroy(); document.removeEventListener('keydown', keys); document.removeEventListener('fullscreenchange', onFull); host.replaceChildren(); } };
+  return { getPages: () => pages, startShow, endShow, destroy() { endShow();++renderVersion;flow?.finish();stopEffects?.(); app?.destroy(); document.removeEventListener('keydown', keys); document.removeEventListener('fullscreenchange', onFull); went.close(); host.replaceChildren(); } };
 }
 
 async function gaiResultImage(activity,result,aspect){

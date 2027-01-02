@@ -83,17 +83,19 @@ export function dropRunKey(item, k) {
   return cleanRuns(item?.text || '', list, item);
 }
 
-/** 그리기용 조각: [{ text, run }] (run 은 서식이 다른 구간이면 { b?, i?, u?, c? }, 아니면 null). 글을 빠짐없이 차례대로 덮는다. */
-export function runPieces(text, runs) {
+/** 그리기용 조각: [{ text, run }] (run 은 서식이 다른 구간이면 { b?, i?, u?, c? }, 아니면 null). 글의 from ~ to(보통은 전체)를 빠짐없이 차례대로 덮는다. */
+export function runPieces(text, runs, from = 0, to = String(text || '').length) {
   text = String(text || '');
   const out = [];
-  let at = 0;
+  let at = from;
   for (const r of Array.isArray(runs) ? runs : []) {
-    if (r.s > at) out.push({ text: text.slice(at, r.s), run: null });
-    out.push({ text: text.slice(r.s, r.e), run: r });
-    at = r.e;
+    const s = Math.max(at, r.s), e = Math.min(to, r.e);
+    if (s >= e) continue;
+    if (s > at) out.push({ text: text.slice(at, s), run: null });
+    out.push({ text: text.slice(s, e), run: r });
+    at = e;
   }
-  if (at < text.length) out.push({ text: text.slice(at), run: null });
+  if (at < to) out.push({ text: text.slice(at, to), run: null });
   return out.filter((p) => p.text);
 }
 
@@ -114,4 +116,30 @@ export function shiftRuns(before, after, runs, item = {}) {
   const fill = before.length - tail > head ? old[head] : head > 0 ? old[head - 1] : (old[before.length - tail] ?? null);
   const marks = [...old.slice(0, head), ...new Array(Math.max(0, added)).fill(fill), ...old.slice(before.length - tail)];
   return compress(marks);
+}
+
+/**
+ * 글의 부분들이 자리를 옮겼을 때 구간도 함께 옮긴다. segs: [{ from(옛 자리), to(새 자리), len }] (lists.js). text: 새 글.
+ */
+export function carryRuns(runs, segs, text, item = {}) {
+  const out = [];
+  for (const r of Array.isArray(runs) ? runs : []) for (const g of segs) {
+    const s = Math.max(r.s, g.from), e = Math.min(r.e, g.from + g.len);
+    if (e > s) out.push({ ...r, s: s - g.from + g.to, e: e - g.from + g.to });
+  }
+  return cleanRuns(text, out, item);
+}
+/** 빈칸만 덜어 낸 글(after)에서 글자마다의 자리 옮김. 빈칸 말고 다른 것이 바뀌었으면 null. */
+export function squeezeSegs(before, after) {
+  const segs = [];
+  let i = 0;
+  for (let k = 0; k < after.length; k++) {
+    while (i < before.length && before[i] !== after[k] && !(after[k] === ' ' && before[i] === '\t')) { if (!/\s/.test(before[i])) return null; i++; }
+    if (i >= before.length) return null;
+    const last = segs.at(-1);
+    if (last && last.from + last.len === i && last.to + last.len === k) last.len++;
+    else segs.push({ from: i, to: k, len: 1 });
+    i++;
+  }
+  return /\S/.test(before.slice(i)) ? null : segs;
 }

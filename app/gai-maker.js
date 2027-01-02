@@ -7,7 +7,7 @@ import {gaiOwl} from './brand.js';
 // Reference text is bounded, plain data, and shared only after a teacher sends.
 export function gaiLessonContext(entries, selectedId, title = '', options) {
   const selected = entries.findIndex(row => row.page.id === selectedId);
-  const text = page => page.items?.filter(item => item.t === 'text').map(item => String(item.text || '')).join(' ') || '';
+  const text = page => page.items?.filter(item => item.t === 'text' && !item.foot).map(item => String(item.text || '')).join(' ') || '';
   // 선생님의 발표자 노트는 그 쪽에서 무엇을 묻고 설명하려는지 알려 준다. 고른 쪽(과 바로 앞뒤)만, 짧게 보낸다.
   const notes = (page, limit) => { const value = cleanNotes(page.notes).slice(0, limit); return value ? { teacherNotes: value } : {}; };
   if(options){

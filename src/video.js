@@ -19,8 +19,8 @@ import {projectCamera} from './slide-flow.js';
 //
 // 메모리를 아끼려고 지금 장과 그 앞뒤 장의 그림만 들고 있는다.
 import { el } from './dom.js';
-import { itemView, paintCard } from './render.js';
-import { cleanDesign, fontFamilyOf, settings } from './model.js';
+import { itemView, paintCard, wordsOf } from './render.js';
+import { cleanDesign, fontFamilyOf, settings, shaped } from './model.js';
 import { designSheet } from './export.js';
 import { tableTexts } from './table.js';
 import { tableNodeHeight } from './table-fit.js';
@@ -124,10 +124,10 @@ async function measure(design, W, H, typed = null, read = null) {
     read?.(card);
     const base = card.getBoundingClientRect();
     return [...card.children].map((node, i) => {
-      // 표는 줄이 테두리보다 길 수 있다: 넘친 줄까지 잰다
-      const table = design.items[i].t === 'table', own = node.getBoundingClientRect(), rows = table ? node.firstElementChild?.getBoundingClientRect() : null;
+      // 표는 줄이 테두리보다 길 수 있고, 도형 안의 글은 도형 밖으로 넘칠 수 있다: 넘친 것까지 잰다
+      const table = design.items[i].t === 'table', words = shaped(design.items[i]), own = node.getBoundingClientRect(), rows = (table ? node.firstElementChild : words ? wordsOf(node) : null)?.getBoundingClientRect();
       const r = !rows ? own : { left: Math.min(own.left, rows.left), top: Math.min(own.top, rows.top), width: Math.max(own.right, rows.right) - Math.min(own.left, rows.left), height: Math.max(own.bottom, rows.bottom) - Math.min(own.top, rows.top) };
-      const stops = typed?.has(i) ? measureType(node) : null;
+      const stops = typed?.has(i) && !words ? measureType(node) : null;      // 글을 담은 도형은 글자 자리대로 가리면 도형이 잘린다
       return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height, bw: node.offsetWidth, bh: table ? tableNodeHeight(node) : node.offsetHeight, ...(stops ? { stops } : {}) };
     });
   } finally {
@@ -229,9 +229,9 @@ async function buildSlide(design, slide, W, H, before = null) {
     const b = c.i >= 0 ? boxes[c.i] : null;
     return {
       img: canvases[c.sheet], sx: c.at.x, sy: c.at.y, w: c.box.w, h: c.box.h, ox: c.box.x, oy: c.box.y, i: c.i, bg: !!c.bg,
-      // 움직이는 요소: 가운데 점 · 제 칸의 크기 · 기울기 · 뒤집기(가리개를 그 요소의 방향대로 놓을 때 쓴다)
+      // 움직이는 요소: 가운데 점 · 제 칸의 크기 · 기울기 · 뒤집기(가리개를 그 요소의 방향대로 놓을 때 쓴다. 글을 담은 도형은 도형만 뒤집히므로 뒤집지 않은 것으로 본다)
       cx: it ? (it.x / 100) * W : 0, cy: it ? (it.y / 100) * H : 0, bw: b?.bw || 0, bh: b?.bh || 0,
-      rot: Number(it?.rot) || 0, fx: !!it?.fx, fy: !!it?.fy,
+      rot: Number(it?.rot) || 0, fx: !!it?.fx && !shaped(it), fy: !!it?.fy && !shaped(it),
       // 증발과 응결의 물 · 화살표: 그 순간의 모습을 그리는 함수(water-film.js)
       wet: water?.draw.get(c.i) || null,
     };

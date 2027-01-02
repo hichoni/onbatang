@@ -16,7 +16,7 @@ import { editContext, checkEdits, applyEdits, placeEdits, motionCatalog, titleOf
 import { polishMotion } from './motion-polish.js';
 import {createAiCompose,TAKEN,DONE} from './ai-compose.js';
 import {emptyAiPage} from './ai-insert.js';
-import {autoSized,settings} from '../src/model.js';
+import {autoSized,settings,shaped} from '../src/model.js';
 import {fitRooms} from '../src/text-fit.js';
 import {nativeComposeCatalog} from '../src/ai-compose.js';
 import {readStoryPhoto,ACCEPT_IMAGES} from './story-photos.js';
@@ -179,7 +179,7 @@ export function createAiHelper(host) {
   // 크기나 너비도 함께 바꾸라는 지시면 그 값을 새 자리로 적어 두고, 넘치지 않을 만큼만 줄인다.
   function fitBig(items, before) {
     const was = new Map(before.map((it) => [it.id, it]));
-    const changed = (it) => ['text', 'font', 'bold'].some((k) => was.get(it.id)?.[k] !== it[k]);
+    const changed = (it) => ['text', 'font', 'bold', ...(shaped(it) ? ['size', 'w', 'h', 'shape'] : [])].some((k) => was.get(it.id)?.[k] !== it[k]);
     return fitRooms(items.map((it) => {
       const old = was.get(it.id);
       if (it.t !== 'text' || !old || !autoSized(old) || autoSized(it) || !changed(it)) return it;

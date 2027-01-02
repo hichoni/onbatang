@@ -110,6 +110,15 @@ test('a property popup opens right under the button that was pressed and is scro
   await page.keyboard.press('Escape');
   assert.deepEqual(await stage(), still, 'picking and opening never moves the page');
 
+  // 흔한 노트북 너비에서는 단추를 감추지 않는다. 자리가 모자라면 뒤쪽 단추의 이름만 줄인다(그림과 aria-label 은 남는다)
+  for (const i of [0, 1]) {
+    await item(i).click();
+    assert.equal(await more.isVisible(), false, 'nothing is folded at 1366');
+    for (const name of ['링크', '위치', '선 잇기', '복제', '삭제']) assert.equal(await page.locator('.cv-properties').getByRole('button', {name, exact: true}).isVisible(), true, `${name} is in the row`);
+  }
+  await item(0).click();
+  assert.equal(await page.locator('.cv-properties .fe-slim .fe-lbl').first().isVisible(), false);
+
   // 좁은 창: 넘친 단추는 '더 보기'로 편다. 감춘 동안에는 글쇠로도 가지 않는다
   for (const width of [900, 994]) {
     await page.setViewportSize({width, height: 768}); await page.waitForTimeout(150);

@@ -5,6 +5,8 @@ import {cleanSize,DOCUMENT_LIMITS,SLIDE_LIMITS,legacyId,cleanNotes,slideNotes,cl
 import {importConvertedDocument} from '../import-document.js';
 import {ONBATANG_FONTS} from '../fonts.js';
 import {bulletChar,autoNumber} from './bullets.js';
+import {LIST_INDENT,listLine,listLines,markWidth,tidyList} from '../../src/lists.js';
+import {cleanGo} from '../../src/go.js';
 import {ommlTex,ommlText,textArg,M_NS} from '../../src/omml-tex.js';
 
 export const PPTX_MIME='application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -134,7 +136,7 @@ function relationships(files,xml){
       if(map.has(id))continue;
       // External targets are never resolved or fetched. Hyperlink actions can be omitted;
       // linked content is reported on its own page instead of rejecting the entire package.
-      if(attr(node,'TargetMode').toLowerCase()==='external'){map.set(id,{type,external:true});continue;}
+      if(attr(node,'TargetMode').toLowerCase()==='external'){map.set(id,{type,external:true,...(type==='hyperlink'?{url:attr(node,'Target')}:{})});continue;}
       const target=resolveTarget(owner,attr(node,'Target'));
       if(!Object.hasOwn(files,target)){
         // A part the slides need must be there; a missing extra (thumbnail, properties, extension) is left out.
@@ -201,8 +203,8 @@ function bulletedText(body,styles=[]){
     const chain=[pPr,...styles.flatMap(style=>[direct(style,`lvl${level+1}pPr`),direct(style,'defPPr')])].filter(Boolean);
     const marker=chain.map(node=>direct(node,'buNone')?{none:true}:direct(node,'buChar')?{char:attr(direct(node,'buChar'),'char')}:direct(node,'buAutoNum')?{scheme:attr(direct(node,'buAutoNum'),'type'),start:Number(attr(direct(node,'buAutoNum'),'startAt'))||1}:null).find(Boolean);
     for(const key of [...counters.keys()])if(key>level)counters.delete(key);
-    // PowerPoint draws no marker on an empty paragraph.
-    if(!marker||marker.none||!text.trim()){if(text.trim())counters.delete(level);return text;}
+    // PowerPoint draws no marker on an empty paragraph. One without numbering of its own still ends the run, like any other unnumbered paragraph.
+    if(!marker||marker.none||!text.trim()){if(!marker||marker.none||text.trim())counters.delete(level);return text;}
     if(marker.char!==undefined){
       const font=chain.map(node=>direct(node,'buFontTx')?'':direct(node,'buFont')?attr(direct(node,'buFont'),'typeface'):null).find(value=>value!==null)??'';
       counters.delete(level);const char=bulletChar(marker.char,font);return char?`${char} ${text}`:text;
@@ -210,6 +212,24 @@ function bulletedText(body,styles=[]){
     const last=counters.get(level),n=last?.scheme===marker.scheme?last.n+1:marker.start;
     counters.set(level,{scheme:marker.scheme,n});return `${autoNumber(marker.scheme,n)} ${text}`;
   }).join('\n');
+}
+/**
+ * 머리표를 글자로 넣은 글(listed)이 온바탕의 목록(src/lists.js)과 똑같이 읽히면 그 목록의 글을, 아니면 ''를 돌려준다.
+ * 단계는 줄 앞의 넓은 빈칸으로 적는다. points: 글자 크기(pt).
+ * 온바탕의 목록은 정해진 너비만큼 들여 그린다. 원본의 들여쓰기가 글자 크기의 1/4 넘게 다르거나 문단 안에서 줄을 바꾼 글은 모양이 달라지므로 글자로만 둔다.
+ */
+function listText(body,styles,listed,points){
+  const paragraphs=all(body,'p'),lines=listed.split('\n');
+  if(lines.length!==paragraphs.length)return '';
+  const levelOf=p=>Math.max(0,Math.min(8,Number(attr(direct(p,'pPr'),'lvl'))||0));
+  const text=lines.map((line,i)=>listLine(line)?LIST_INDENT.repeat(levelOf(paragraphs[i]))+line:line).join('\n'),rows=listLines(text),wide=markWidth(rows);
+  if(text.length>SLIDE_LIMITS.text||!rows.some(row=>row.item)||tidyList(text).text!==text)return '';
+  return rows.every(({item},i)=>{
+    const p=paragraphs[i];
+    if(!item)return lines[i]===paragraphText(p);
+    const chain=[direct(p,'pPr'),...styles.flatMap(style=>[direct(style,`lvl${levelOf(p)+1}pPr`),direct(style,'defPPr')])],em=key=>Number(chain.map(node=>attr(node,key)).find(Boolean)||0)/12700/points;
+    return Math.abs(em('marL')-wide*(item.level+1))<=.25&&Math.abs(em('indent')+wide)<=.25;
+  })?text:'';
 }
 const unit=value=>Math.max(0,Math.min(1,value));
 function colorTransforms(value,node,warn){
@@ -542,8 +562,9 @@ async function rasterPicture(bytes,path,{crop,mask,aspect,optimize=false,byteLim
   finally{bitmap?.close?.();}
 }
 
+const JUMPS={nextslide:'#next',previousslide:'#prev',firstslide:'#first',lastslide:'#last',lastslideviewed:'#back'};
 async function pageData(context,path,pageNumber){
-  const {xml,files,rels,size,source,fonts,defaultTextStyle}=context,doc=xml(path),root=doc.documentElement,warnings=[],fontUsage=[];
+  const {xml,files,rels,size,source,fonts,defaultTextStyle,pageOf}=context,doc=xml(path),root=doc.documentElement,warnings=[],fontUsage=[];
   const warn=(code,message)=>{if(!warnings.some(w=>w.code===code))warnings.push(warning(code,message,pageNumber));};
   let canImport=true;const reject=(code,message)=>{canImport=false;warn(code,message);};
   // 영상 · 소리: 그 그림(표지)은 그대로 가져오고, 장을 꽉 채운 영상은 그 장의 바탕 영상으로 쓴다(media. 파일을 저장하는 일은 workflow 가 한다).
@@ -556,7 +577,16 @@ async function pageData(context,path,pageNumber){
   if(all(root,'timing',NS.p).length)warn('ANIMATION_OMITTED','애니메이션은 실행하지 않고 모든 요소의 정적 배치를 가져옵니다. 겹쳐 나타나는 내용은 원본과 비교해 주세요.');
   if(all(root,'transition',NS.p).length)warn('TRANSITION_OMITTED','장면 전환 효과는 가져오지 않아요.');
   const pageRels=rels.get(path)||new Map();let notesText='',speakerNotes='',inheritedBackground,theme,masterTextStyles;
-  for(const rel of pageRels.values()){
+  // 조각 전체에 걸린 링크(cNvPr 의 hlinkClick) → 누르면 가는 곳(src/go.js). 받지 않는 주소와 동작이면 ''.
+  const goOf=node=>{
+    const click=direct(node,'hlinkClick'),action=attr(click,'action'),rel=pageRels.get(relationId(click));
+    const jump=/^ppaction:\/\/hlinkshowjump\?jump=(\w+)$/i.exec(action);if(jump)return JUMPS[jump[1].toLowerCase()]||'';
+    if(/^ppaction:\/\/hlinksldjump$/i.test(action))return rel?.type==='slide'&&pageOf.has(rel.target)?`#${legacyId('p',`${source.sha256}:${pageOf.get(rel.target)}`)}`:'';
+    return !action&&rel?.url?cleanGo(rel.url):'';
+  };
+  const keptLinks=new Set(all(root,'cNvPr',NS.p).filter(node=>['nvSpPr','nvPicPr','nvCxnSpPr','nvGraphicFramePr'].includes(node.parentNode.localName)&&goOf(node)).map(node=>relationId(direct(node,'hlinkClick'))));
+  for(const [relId,rel] of pageRels){
+    if(keptLinks.has(relId))continue;
     if(rel.external){if(rel.type==='hyperlink')warn('EXTERNAL_LINK_OMITTED','외부 하이퍼링크 동작은 제외하고 내용을 가져옵니다.');else reject('EXTERNAL_RESOURCE','외부 파일을 불러와야 하는 장은 가져올 수 없어요.');continue;}
     if(['oleObject','chart','diagramData','diagramDrawing'].includes(rel.type))reject('UNSUPPORTED_MEDIA','차트·개체가 있는 장은 아직 가져올 수 없어요.');
     if(rel.type==='notesSlide'){const notesDoc=xml(rel.target);notesText=rawSlideText(notesDoc);speakerNotes=notesBodyText(notesDoc);}
@@ -598,11 +628,11 @@ async function pageData(context,path,pageNumber){
       if(!/^\d{1,10}$/.test(objectId)||Number(objectId)>4294967295||seen.has(objectId))fail('DUPLICATE_OBJECT_ID','요소 이름표가 없거나 중복되었어요.');seen.add(objectId);
       if(['1','true'].includes(attr(identity,'hidden')))fail('UNSUPPORTED_HIDDEN_OBJECT','숨긴 요소가 있는 장은 아직 가져올 수 없어요.');
       const origin={kind:'pptx',sourceDocumentId:source.sourceDocumentId,assetId:source.assetId,pageNumber,objectId,sha256:source.sha256};
-      const meta=role=>({id:legacyId('e',`${source.sha256}:${pageNumber}:${objectId}:${role}`),layout:'slide',source:origin,assetRefs:[source.assetId]});
+      const go=goOf(identity),meta=role=>({id:legacyId('e',`${source.sha256}:${pageNumber}:${objectId}:${role}`),layout:'slide',source:origin,assetRefs:[source.assetId],...(go?{go}:{})});
       if(object.localName==='graphicFrame'){items.push(...tableItems(object,all(object,'tbl')[0],{meta,size,matrix,warn,fonts}));continue;}
       const props=direct(object,'spPr',NS.p),preset=attr(direct(props,'prstGeom'),'prst'),g=geometry(props,size,warn,{line:preset==='line'&&object.localName!=='pic',matrix});
       if(all(object,'effectLst').some(n=>children(n).length)||all(object,'effectDag').length)warn('EFFECTS_OMITTED','그림자·광택 효과는 가져오지 않아요.');
-      if(all(object,'hlinkClick').length||all(object,'hlinkMouseOver').length)warn('LINK_OMITTED','클릭·마우스 링크 동작은 제외하고 내용을 가져옵니다.');
+      if(all(object,'hlinkClick').length>(go?1:0)||all(object,'hlinkMouseOver').length)warn('LINK_OMITTED','클릭·마우스 링크 동작은 제외하고 내용을 가져옵니다.');
       if(object.localName==='pic'){
         const fill=direct(object,'blipFill',NS.p),blip=direct(fill,'blip'),rid=blip?.getAttributeNS(NS.r,'embed')||blip?.getAttributeNS(NS.r,'link'),rel=pageRels.get(rid),crop=direct(fill,'srcRect'),stretch=direct(fill,'stretch'),fillRect=direct(stretch,'fillRect');
         if(rel?.external)fail('EXTERNAL_RESOURCE','외부 그림을 불러와야 하는 장은 가져올 수 없어요.');
@@ -661,13 +691,13 @@ async function pageData(context,path,pageNumber){
             try{
               const fg=geometry(direct(pic,'spPr',NS.p),size,warn,{matrix});
               const {bytes,mime}=await rasterPicture(files[rel.target],rel.target,{crop:[0,0,0,0],aspect:fg.width/fg.height},warn);
-              standIn={id,layout:'slide',source:meta('math').source,assetRefs:meta('math').assetRefs,t:'image',...position(fg),url:`data:${mime};base64,${base64(bytes)}`,alt:cleanAlt(`수식: ${ommlText(mathNodes[0])}`.slice(0,200))};
+              standIn={...meta('math'),t:'image',...position(fg),url:`data:${mime};base64,${base64(bytes)}`,alt:cleanAlt(`수식: ${ommlText(mathNodes[0])}`.slice(0,200))};
             }catch(error){if(!(error instanceof PptxConversionError))throw error;}
           }
           if(!standIn){
             const linear=paragraphs.map(p=>children(p).map(n=>n.namespaceURI===A14&&n.localName==='m'?ommlText(n):all(n,'t').map(t=>t.textContent).join('')).join('')).join('\n').trim();
             if(!linear||g.w<0.1||g.w>100)fail('MATH_UNSUPPORTED','수식을 옮기지 못했어요.');
-            standIn={id,layout:'slide',source:meta('math').source,assetRefs:meta('math').assetRefs,t:'text',x:g.x,y:g.y,w:g.w,rot:g.rot,size:Math.max(0.5,Math.min(30,points*g.scaleY/(size.width/12700)*100)),font:'gothic',color:mathColor,align:'c',text:linear.slice(0,SLIDE_LIMITS.text)};
+            standIn={...meta('math'),t:'text',x:g.x,y:g.y,w:g.w,rot:g.rot,size:Math.max(0.5,Math.min(30,points*g.scaleY/(size.width/12700)*100)),font:'gothic',color:mathColor,align:'c',text:linear.slice(0,SLIDE_LIMITS.text)};
           }
           items.push(standIn);
           if(tex){
@@ -739,9 +769,9 @@ async function pageData(context,path,pageNumber){
         const styles=[direct(body,'lstStyle'),masterStyle,defaultTextStyle];
         // A placeholder without a type is a content placeholder, which takes the master's body (list) style.
         const listStyles=placeholder&&!placeholderType?[direct(body,'lstStyle'),direct(masterTextStyles,'bodyStyle',NS.p),defaultTextStyle]:styles;
-        const listed=bulletedText(body,listStyles);
+        const marked=bulletedText(body,listStyles),list=listText(body,listStyles,marked,points),listed=list||marked;
         if(listed.length>SLIDE_LIMITS.text)fail('TEXT_LIMIT',`한 글상자가 ${SLIDE_LIMITS.text}자를 넘어요. 전체 문구는 검사 결과와 원본에 남아 있어요.`);
-        if(listed!==value)warn('BULLETS_AS_TEXT','목록 기호와 번호를 글자로 넣었어요. 들여쓰기 위치는 원본과 다를 수 있어요.');
+        if(!list&&listed!==value)warn('BULLETS_AS_TEXT','목록 기호와 번호를 글자로 넣었어요. 들여쓰기 위치는 원본과 다를 수 있어요.');
         const hangingPunct=paragraphHanging(paragraph,styles);
         if(paragraphs.some(node=>paragraphHanging(direct(node,'pPr'),styles)!==hangingPunct))warn('PARAGRAPH_STYLE_FLATTENED','문단별 문장부호 내어쓰기가 달라 첫 문단의 설정으로 표시해요. 원문은 보존합니다.');
         const frame=textFrame(bodyPr,paragraph,g,size,points,warn,hangingPunct);
@@ -753,7 +783,7 @@ async function pageData(context,path,pageNumber){
         // 부분 서식: 조각마다 다른 굵게 · 기울임 · 밑줄 · 색은 구간으로 옮긴다(글자 크기 · 글꼴은 첫 글자에 맞춘다).
         const rich=textRuns(body,listed,listStyles,warn,color(direct(direct(paragraph,'defRPr'),'solidFill')||direct(direct(object,'style',NS.p),'fontRef'),'#222222',Object.assign(()=>{},{colorMap:warn.colorMap,themeColors:warn.themeColors})));
         if(rich.mixed)warn('RICH_TEXT_FLATTENED','문단 안의 다른 글자 크기 · 글꼴은 첫 글자에 맞췄어요. 굵게 · 기울임 · 밑줄 · 색은 그대로 옮겼어요.');
-        items.push({...meta('text'),...style,...frame,text:listed,...(rich.runs.length?{runs:rich.runs}:{})});
+        items.push({...meta('text'),...style,...frame,text:listed,...(list?{list:true}:{}),...(rich.runs.length?{runs:rich.runs}:{})});
       }
     }catch(error){if(error instanceof PptxConversionError)reject(error.code,error.message);else throw error;}
   }
@@ -797,11 +827,11 @@ async function readPptx(file,options={}){
   const list=direct(root,'sldIdLst',NS.p),slideIds=children(list),mainRels=rels.get(main.target)||new Map();
   if(!slideIds.length||slideIds.length>PPTX_LIMITS.pages)fail('PAGE_COUNT_LIMIT',`검사할 수 있는 원본은 ${PPTX_LIMITS.pages}쪽까지예요.`);
   const selected=options.selectedPages,retain=options.previewAll===true||!options.inspectionOnly&&(selected===undefined?slideIds.length<=DOCUMENT_LIMITS.pages:Array.isArray(selected)&&selected.length<=DOCUMENT_LIMITS.pages);
-  const pages=[],targets=new Set(),fonts=new Set();
+  const pages=[],targets=new Set(),fonts=new Set(),pageOf=new Map(slideIds.map((node,i)=>[mainRels.get(relationId(node))?.target,i+1]));   // 장의 파일 → 쪽 번호(장으로 가는 링크)
   for(let i=0;i<slideIds.length;i++){
     progress(options,'slides',i,slideIds.length);const node=slideIds[i],rel=mainRels.get(relationId(node));
     if(node.namespaceURI!==NS.p||node.localName!=='sldId'||!rel||rel.type!=='slide'||targets.has(rel.target))fail('INVALID_SLIDE_ORDER','원본 쪽 순서나 연결이 올바르지 않아요.');
-    targets.add(rel.target);const page=await pageData({xml,files,rels,size,source,fonts,defaultTextStyle:direct(root,'defaultTextStyle',NS.p)},rel.target,i+1);
+    targets.add(rel.target);const page=await pageData({xml,files,rels,size,source,fonts,defaultTextStyle:direct(root,'defaultTextStyle',NS.p),pageOf},rel.target,i+1);
     if(!retain||Array.isArray(selected)&&!selected.includes(i+1)){if(page.media?.length)page.videos=page.media.length;delete page.slide;delete page.media;}
     pages.push(page);
   }

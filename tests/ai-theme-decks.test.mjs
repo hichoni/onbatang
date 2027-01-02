@@ -64,7 +64,7 @@ test('큰 글의 자리를 모르는 옛 판이 함께 고치기에 들어와도
   assert.ok(state.slides.some((s) => s.items.some((it) => it.room)));
   const heard = [], old = createWire(join(), { me: 'guest0000001' });
   old.on((m) => heard.push(m));
-  const host = createCoSession({ role: 'host', wire: createWire(join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: { read: () => structuredClone(state), ready: () => true, apply() {}, info: () => ({}) }, beat: 20 });
+  const host = createCoSession({ role: 'host', wire: createWire(join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: { words: true, read: () => structuredClone(state), ready: () => true, apply() {}, info: () => ({}) }, beat: 20 });
   const beats = async (caps) => { old.send({ k: 'hello', name: '친구', caps }); await new Promise((r) => setTimeout(r, 250)); return heard.splice(0).filter((m) => m.k === 'peers').slice(-3); };
   try {
     const before = await beats(['table', 'size3', 'bigchart', 'chartcolors']);

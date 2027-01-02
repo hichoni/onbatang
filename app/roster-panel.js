@@ -4,10 +4,10 @@
 import { el, openModal, closeModal } from './ui.js';
 import { fitCells, fitWords, loadFonts } from './deck-fit.js';
 import { addPupil, dropPupil, kindOf } from './roster-read.js';
-import { ROSTER_LIMITS, bare, copyPage, crosses, fillTable, guessSpots, looksName, makeSlide, nameColumn, readRoster, sameWords, seatsOf, spotsOf, wordsOf } from './roster.js';
+import { ROSTER_LIMITS, bare, bodyWords, copyPage, crosses, fillTable, guessSpots, looksName, makeSlide, nameColumn, readRoster, sameWords, seatsOf, spotsOf } from './roster.js';
 export { alike } from './roster.js';
 import { nameTexts } from '../src/document.js';
-import { autoSized, cleanItem } from '../src/model.js';
+import { autoSized, cleanItem, shaped } from '../src/model.js';
 import { growTables, tableLow } from '../src/table-fit.js';
 import { fitRooms } from '../src/text-fit.js';
 
@@ -26,7 +26,7 @@ const short = (text, max = 18) => { const s = text.replace(/\s+/g, ' ').trim(), 
 export function fitPage(page, slide, aspect, view) {
   const mine = new Set(page.items.filter((it, i) => JSON.stringify(it.text ?? it.cells) !== JSON.stringify(slide.items[i].text ?? slide.items[i].cells)));
   if (!mine.size) return { page, over: false };
-  const rows = page.items.map((it, i) => ({ i, it, old: slide.items[i] })).filter(({ it }) => mine.has(it) && it.t === 'text' && it.text && !autoSized(it))
+  const rows = page.items.map((it, i) => ({ i, it, old: slide.items[i] })).filter(({ it }) => mine.has(it) && it.t === 'text' && it.text && !autoSized(it) && !shaped(it))
     .map((r) => { const long = r.it.text.length > 40 || (r.old.text.includes('\n') && r.it.text.length > 20); return { ...r, long, least: long ? LONG_LEAST : LEAST }; });
   const sizes = rows.length ? fitWords(rows, view) : [], items = page.items.slice();
   rows.forEach(({ i, it }, k) => {
@@ -37,7 +37,7 @@ export function fitPage(page, slide, aspect, view) {
   });
   // 표의 칸은 이름이 두 줄로 꺾이지 않게 그 칸의 글자만 줄인다
   items.forEach((it, i) => { if (it.t !== 'table' || !mine.has(it)) return; const next = fitCells(it, slide.items[i], view); if (next !== it) { items[i] = cleanItem(next, { keepSpaces: true }) || it; mine.add(items[i]); } });
-  // 틀의 큰 글은 원래 자리에 들어가게 맞추고, 표는 줄의 높이를 늘린다(style-panel.js 와 같다)
+  // 틀의 큰 글은 원래 자리에, 도형 안의 글은 그 도형에 들어가게 맞추고, 표는 줄의 높이를 늘린다(style-panel.js 와 같다)
   const only = (it) => mine.has(it), grown = growTables(items, aspect, only);
   grown.forEach((it, i) => { if (it !== items[i]) mine.add(it); });
   const next = fitRooms(grown, aspect, only).map((it, i) => (it === page.items[i] ? it : cleanItem(it, { keepSpaces: true }) || it));
@@ -189,18 +189,20 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
     const over = (range, pad) => !!range && [...range.getClientRects()].some((r) => x >= r.left - pad && x <= r.right + pad && y >= r.top && y <= r.bottom);
     const here = [...new Set(document.elementsFromPoint(x, y).map((n) => n.closest?.('.fe-card > .fi-text, .fe-card > .fi-table td, .fe-card > .fi-table th')))].filter((n) => n && card.contains(n)).map((node) => {
       const key = node.dataset.r === undefined ? String(all.indexOf(node)) : `${all.indexOf(node.closest('.fi-table'))}:${node.dataset.r}:${node.dataset.c}`, full = node.textContent, box = node.getBoundingClientRect();
-      const word = wordsOf(full).find((m) => over(rangeOf(node, m.start, m.end), 2));
+      const word = bodyWords(full, slide.items[all.indexOf(node)]?.list).find((m) => over(rangeOf(node, m.start, m.end), 2));
       return { key, word, near: word ? -2 : full && over(rangeOf(node, 0, full.length), 2) ? -1 : Math.abs(y - (box.top + box.bottom) / 2) };
     }).filter((v) => spots.some((s) => s.key === v.key)).sort((a, b) => a.near - b.near)[0];
     if (!here) return;
     before = null;
-    const ref = here.word ? trim(toSource(here.key, here.word.start, here.word.end)) : { key: here.key, start: 0, end: spots.find((s) => s.key === here.key).text.length };
+    const ref = here.word ? trim(toSource(here.key, here.word.start, here.word.end)) : wholeOf(spots.find((s) => s.key === here.key));
     // 이미 다른 칸이 들어가는 글이면 빼앗지 않고 그 칸을 고른다. 칸을 손으로 고른 뒤에 누르면 그 칸으로 바꾼다
     const owner = state.links.findIndex((refs) => refs.some((o) => crosses(o, ref)));
     if (owner >= 0 && owner !== state.active && !picked) { state.active = owner; told = `여기에는 “${short(state.roster.head[owner], 14)}” 칸이 들어가요. 바꾸려면 “넣을 자리”에서 칸을 먼저 골라 주세요. `; paintLinks(); void draw(); return; }
     picked = false;
     link(state.active, ref);
   }
+  // 글 전체. 목록이면 첫 줄의 머리표는 남긴다
+  const wholeOf = (spot) => ({ key: spot.key, start: spot.from || 0, end: spot.text.length });
   // 이름을 이을 때는 누른 낱말에서 이름만: '김나래의 자리' 의 '의' 와 '이름:' 은 남긴다
   const trim = (ref) => { const text = spots.find((s) => s.key === ref.key)?.text.slice(ref.start, ref.end) || ''; if (state.active !== nameColumn(state.roster) || !text || /\s/.test(text.trim())) return ref; const b = bare({ text, start: ref.start, end: ref.end }, true); return b.end > b.start ? { key: ref.key, start: b.start, end: b.end } : ref; };
   stage.style.setProperty('--roster-ratio', String(aspect));
@@ -350,7 +352,7 @@ export function openRosterPanel({ slide, aspect, view, room, account = false, ke
   }
   // 고를 수 있는 자리: 글상자마다 전체와 낱말, 표는 칸마다. 지금 이어진 자리가 낱말 단위가 아니면('3학년 2반') 그것도 넣는다.
   const nodes = spots.map((s) => {
-    const text = short(s.text, 22), whole = { key: s.key, start: 0, end: s.text.length };
+    const text = short(s.text, 22), whole = wholeOf(s);
     if (s.cell) return { s, label: '', list: [[whole, `${placeOf(s.key)}: ${text || '빈칸'}`]] };
     return { s, label: text, list: s.words.length > 1 ? [[whole, `전체: ${text}`], ...s.words.flatMap((w) => { const b = bare(w, true), all = [{ key: s.key, start: w.start, end: w.end }, short(w.text)]; return b.text && b.text !== w.text && looksName(b.text, true) ? [[{ key: s.key, start: b.start, end: b.end }, short(b.text)], all] : [all]; })] : [[whole, text]] };
   }).filter((n) => n.s.cell || n.s.text.trim());

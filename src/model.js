@@ -13,7 +13,9 @@
 // 프로젝트마다 다른 것(글꼴 목록, 어떤 그림 주소를 믿을지, 카드 비율, 개수 한도)은 configure() 로 한 번 정해 둔다.
 import { cleanEffect, effectable } from './effect-assets.js';
 import {flowFields,cleanMorphKey} from './slide-flow.js';
-import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset } from './shapes.js';
+import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset, holdsText, openShape } from './shapes.js';
+import { neatList, hasListLine } from './lists.js';
+import { cleanGo, canGo } from './go.js';
 import { isArtId, artColorable, artAspect, artPack, artName } from './art.js';
 import { isYouTubeId, ytStart, ytTime, YT_CC } from './youtube.js';
 import { ENTER_IDS, COMBO_IDS, TRANSITION_IDS, EMPHASIS_IDS, IDLE_IDS, EXIT_IDS, SPEED_IDS, DELAY_MAX, STILL } from './motion.js';
@@ -21,7 +23,7 @@ import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, p
 export { cleanAlt, ALT_LIMIT };
 import { cleanActivity } from './activity.js';
 import { cleanCrop } from './crop.js';
-import { cleanRuns, dropRunKey } from './runs.js';
+import { cleanRuns, dropRunKey, carryRuns, squeezeSegs } from './runs.js';
 import { designWeb, cleanWebUrl, webHost } from './web.js';
 import { cleanChart, sampleChart, chartSummary } from './chart.js';
 import { cleanMath, mathBox, mathLabel } from './math.js';
@@ -164,7 +166,11 @@ export const COLORS = [
 export const SHAPES = SHAPE_ASSETS.map(({ id, name, group }) => ({ id, name, group }));
 
 export const ALIGNS = ['l', 'c', 'r'];
+const VALIGNS = ['top', 'middle', 'bottom'];
 export const TEXT_SIZE = { min: 2.5, max: 30 };
+/** 쪽 번호의 모양: n '3' · nt '3 / 12' · p '3쪽', text 는 모든 장의 짧은 글. */
+export const FOOT_KINDS = ['n', 'nt', 'p', 'n0', 'nt0', 'p0', 'text'];
+const SHAPE_TEXT_MIN = 1;             // 도형 안의 글은 작은 도형에도 들어가야 해서 더 작게까지 쓴다
 // Imported slides contain small labels and thin rules. Keep the ordinary editing
 // defaults, while preserving these authored dimensions through cleaning and edits.
 // The render-only layout marker survives guest projections that strip provenance.
@@ -198,7 +204,7 @@ export function splitText(text, max = longTextLimit()) {
   if (rest || !out.length) out.push(rest);
   return out;
 }
-const textMin = item => pptxItem(item) ? 0.1 : TEXT_SIZE.min;
+const textMin = item => pptxItem(item) ? 0.1 : shaped(item) ? SHAPE_TEXT_MIN : TEXT_SIZE.min;
 /** 종이 문서인가: 장의 모양이 A4 면 종이 너비(mm)를, 아니면 0. 글자 크기를 pt 로 보이고 작은 글씨를 쓸 수 있는 곳을 가른다. */
 export const paperWidth = (aspect = config.aspect) => {
   const mm = Math.abs(aspect - 210 / 297) < 0.002 ? 210 : Math.abs(aspect - 297 / 210) < 0.002 ? 297 : 0, { sheet } = config;
@@ -214,8 +220,10 @@ const sizeMin = item => (item.source?.kind === 'pptx' || !paperWidth() || (pptxI
  * 보통 글상자의 최소 크기보다 작은 글(종이 문서의 본문)에는 긴 글과 같은 표(roomyText)를 단다. 표가 없으면 저장할 때 최소 크기로 커진다.
  * 이 표는 0.173.0 도 읽으므로 같은 크기로 열린다. 글자를 다시 키우면 cleanItem 이 표를 뗀다.
  */
-export const smallText = item => (item?.t === 'text' && item.size < TEXT_SIZE.min && !pptxItem(item) ? { ...item, layout: 'slide', long: true, hangingPunct: item.hangingPunct === true } : item);
-const widthMin = item => pptxItem(item) ? 0.1 : 10;
+export const smallText = item => (item?.t === 'text' && item.size < TEXT_SIZE.min && !pptxItem(item) && !shaped(item) ? { ...item, layout: 'slide', long: true, hangingPunct: item.hangingPunct === true } : item);
+/** 도형을 입은 글상자(글이 들어 있는 도형)인가. 도형의 채움색은 bgc(없으면 속이 비었다), 글자색은 color 다. */
+export const shaped = (item) => item?.t === 'text' && holdsText(item.shape);
+const widthMin = item => shaped(item) ? shapeMin(item) : pptxItem(item) ? 0.1 : 10;
 const shapeMin = item => pptxItem(item) ? 0.01 : SIZE.min;
 const heightMin = item => pptxItem(item) ? 0.01 : 0.6;
 const LOCAL_TYPEFACES = ['Arial','Calibri','Aptos','Malgun Gothic','맑은 고딕','돋움','Gulim','굴림','학교안심 이어달리기 L','학교안심 바른돋움 B'];
@@ -274,7 +282,8 @@ const position = (value, fallback) => num(value, 0, 100, fallback, 10000);
 // 숫자로 적힌 값인가(없는 값·빈 글·글자는 아니다). "정하지 않음"과 0 을 가려야 하는 값에 쓴다.
 const given = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v));
 
-const withRuns = (text, runs, base) => { const list = Array.isArray(runs) && runs.length ? cleanRuns(text, runs, base) : []; return list.length ? { runs: list } : {}; };
+// segs: 정리하면서 글이 당겨진 만큼 구간도 옮긴다(겹친 빈칸을 줄이면 그 뒤의 굵은 글자가 한 칸씩 밀리던 것).
+const withRuns = (text, runs, base, segs = null) => { const list = Array.isArray(runs) && runs.length ? (segs ? carryRuns(runs, segs, text, base) : cleanRuns(text, runs, base)) : []; return list.length ? { runs: list } : {}; };
 /** '#rrggbb' 만 색으로 받는다(소문자로). 아니면 fallback. */
 export function cleanColor(raw, fallback = '#1d2433') {
   const s = String(raw ?? '').trim().toLowerCase();
@@ -317,6 +326,33 @@ export function clip(text, max) {
 const lines = (raw) => String(raw ?? '').split(/\r\n|\r|\n/).map((l) => l.replace(/[ \t]+/g, ' ').trim())
   .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
+// 도형을 입은 글상자의 도형 쪽 값. 도형(t: 'shape')의 규칙과 같다.
+function shapeLook(it, base, flip) {
+  const asset = shapeAsset(it.shape), out = { shape: it.shape, h: measure(base, it.h, heightMin(base), SIZE.max, 30), valign: VALIGNS.includes(it.valign) ? it.valign : 'middle' };
+  if (flip.fx) out.fx = true;
+  if (flip.fy) out.fy = true;
+  if (asset.corner && given(it.r)) out.r = Math.round(num(it.r, 0, 100, 0));
+  // 속도 비고 테두리도 없으면 도형이 보이지 않는다: 테두리를 둘러 준다
+  if (Number(it.line) > 0 || !it.bgc) {
+    out.line = measure(base, it.line || EDGE.base, pptxItem(base) ? 0.01 : EDGE.min, EDGE.max, EDGE.base);
+    out.lc = cleanColor(it.lc, it.bgc ? cleanColor(it.bgc) : cleanColor(it.color));
+  }
+  // most: 글이 길어 글자를 저절로 줄였을 때, 줄이기 전의(사람이 고른) 크기
+  if (given(it.most) && Number(it.most) > Number(it.size)) out.most = num(it.most, 0.1, TEXT_SIZE.max, 7, 1000);
+  return out;
+}
+/** 도형을 입은 글상자에서 글을 뺀 도형. 글이 비면 이렇게 되돌린다. */
+export function unworded(it) {
+  const { text, size, color, font, typeface, bold, italic, under, align, valign, bgc, runs, lh, stroke, shadow, lk, lkem, lkloop, list, most, room, who, hangingPunct, nowrap, long, ...rest } = it;
+  return { ...rest, t: 'shape', color: bgc || rest.lc || color, ...(bgc ? {} : { hollow: true }) };
+}
+/** 도형에 글을 담을 글상자로 바꾼 것. 이름표 · 자리 · 움직임은 그대로다. look: 글의 모양({ size, color, font … }). 글을 담을 수 없는 도형이면 null. */
+export function worded(it, text = '', look = {}) {
+  if (it?.t !== 'shape' || !holdsText(it.shape)) return null;
+  const { color, hollow, ...rest } = it;
+  return cleanItem({ align: 'c', valign: 'middle', bold: true, color: inkFor(color), ...look, ...rest, t: 'text', text, bgc: hollow ? '' : color }, { keepSpaces: true });
+}
+
 /**
  * 놓은 것 하나를 저장할 수 있는 모양으로 정리한다. 모르는 종류이거나 내용이 없으면 null.
  * keepSpaces: 쓰는 중인 글이라 공백을 줄이지 않고 길이만 맞춘다(빈 글상자도 남긴다).
@@ -340,6 +376,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
   if (typeof it.id === 'string' && /^[a-z][a-z0-9]{5,31}$/.test(it.id)) base.id = it.id;
   const effect = effectable(it) && cleanEffect(it.effect,it);
   if (effect) base.effect = effect;
+  if (it.go && canGo(it) && cleanGo(it.go)) base.go = cleanGo(it.go);                         // 누르면 가는 곳(go.js)
   // 그룹(g): 같은 표를 단 요소들은 한 번에 고르고 함께 옮긴다. 그룹으로 묶었을 때만 적는다.
   if (typeof it.g === 'string' && GROUP_ID.test(it.g)) base.g = it.g;
   // 움직임(발표할 때)은 정했을 때만 적는다. an: 나타나는 효과(또는 'none' = 가만히) · aw: 누를 때 나타난다(motion.js).
@@ -353,18 +390,24 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
   if (Number.isFinite(it.dl) && Math.round(Math.min(DELAY_MAX, it.dl) * 10) > 0) base.dl = Math.round(Math.min(DELAY_MAX, it.dl) * 10) / 10;   // 늦추기(초, 0.1 단위): 장이 열릴 때 제 차례보다 늦게
   const flip = { fx: it.fx === true, fy: it.fy === true };                 // 좌우·상하 뒤집기
   if (it.t === 'text') {
-    const text = clip(keepSpaces ? String(it.text ?? '') : lines(it.text), textLimit(it));
-    if (!text && !keepSpaces) return null;
+    const typed = String(it.text ?? ''), neat = keepSpaces || it.list !== true ? null : neatList(typed.replace(/\r\n?/g, '\n'));
+    const text = clip(keepSpaces ? typed : neat ? neat.text : lines(it.text), textLimit(it));
+    const shape = shaped(it);
+    if (!text && !keepSpaces) return shape ? cleanItem(unworded(it)) : null;
     // 여기서 쓴 긴 글상자(roomyText)가 다시 짧아졌고 보통 글상자의 한도로도 똑같이 놓이면 표를 뗀다.
     const long = it.long === true && base.layout === 'slide' && base.source?.kind !== 'pptx';
-    if (long && text.length <= config.maxText && it.size >= TEXT_SIZE.min && it.w >= 10 && base.op >= OPACITY.min && base.x >= 0 && base.x <= 100 && base.y >= 0 && base.y <= 100) {
+    if (long && text.length <= config.maxText && it.size >= (shape ? SHAPE_TEXT_MIN : TEXT_SIZE.min) && it.w >= (shape ? SIZE.min : 10) && (!shape || it.h >= 0.6) && base.op >= OPACITY.min && base.x >= 0 && base.x <= 100 && base.y >= 0 && base.y <= 100) {
       const { layout, long: mark, hangingPunct, ...plain } = it;
       return cleanItem({ ...plain, text, ...(hangingPunct ? { hangingPunct } : {}) }, { keepSpaces });
     }
     return {
-      t: 'text', ...base, ...(long ? { long: true } : {}), w: measure(base,it.w, widthMin(base), 100, 80), text,
-      size: num(it.size, textMin(base), TEXT_SIZE.max, 7, pptxItem(base) ? 10000 : 1000),
-      ...cleanRoom(it),
+      t: 'text', ...base, ...(long ? { long: true } : {}), w: shape ? measure(base,it.w, shapeMin(base), SIZE.max, 30) : measure(base,it.w, widthMin(base), 100, 80), text,
+      size: num(it.size, shape && !pptxItem(base) ? SHAPE_TEXT_MIN : textMin(base), TEXT_SIZE.max, 7, pptxItem(base) ? 10000 : 1000),
+      // 목록: 머리표('• ' · '1. ')는 글 속의 진짜 글자이고, 이 표는 그것을 목록으로 가지런히 그리라는 뜻이다(lists.js).
+      ...(it.list === true && hasListLine(text) ? { list: true } : {}),
+      // 장마다 넣은 쪽 번호와 짧은 글(app/page-marks.js). 글은 늘 계산이 끝난 진짜 글이고, 이 표로 다시 셈할 글을 알아본다.
+      ...(FOOT_KINDS.includes(it.foot) ? { foot: it.foot } : {}),
+      ...(shape ? {} : cleanRoom(it)),
       ...(it.who === true && text.trim() ? {who:true} : {}),      // 명단에서 넣은 글(document.js nameTexts)
       ...(typeof it.hangingPunct === 'boolean' ? {hangingPunct:it.hangingPunct} : {}),
       // 줄 간격(글자 크기의 배수). 가져온 PPT 의 값도, 도구 막대의 줄 간격 단계도 이것이다. 정하지 않으면 기본(1.3).
@@ -378,8 +421,9 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       ...(it.lkem === true ? {lkem: true} : {}),
       // 머무는 동안 그 글자 효과의 계속 움직이기(live.js). 켰을 때만 적는다.
       ...(it.lkloop === true ? {lkloop: true} : {}),
+      ...(shape ? shapeLook(it, base, flip) : {}),
       ...(pptxItem(base) ? {
-        ...(given(it.h) ? {h:measure(base,it.h,0.01,140,10),valign:['top','middle','bottom'].includes(it.valign)?it.valign:'top'} : {}),
+        ...(given(it.h) && !shape ? {h:measure(base,it.h,0.01,140,10),valign:['top','middle','bottom'].includes(it.valign)?it.valign:'top'} : {}),
         ...(it.nowrap===true ? {nowrap:true} : {}),
         ...(LOCAL_TYPEFACES.includes(it.typeface) ? {typeface:it.typeface} : {}),
       } : {}),
@@ -391,7 +435,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       align: ALIGNS.includes(it.align) ? it.align : 'c',
       bgc: it.bgc ? cleanColor(it.bgc, '') : '',
       // 부분 서식: 글의 한 구간만 굵게 · 기울임 · 밑줄 · 다른 색(runs.js). 있을 때만 적는다.
-      ...withRuns(text, it.runs, { bold: it.bold === true, italic: it.italic === true, under: it.under === true, color: cleanColor(it.color) }),
+      ...withRuns(text, it.runs, { bold: it.bold === true, italic: it.italic === true, under: it.under === true, color: cleanColor(it.color) }, neat?.segs || (keepSpaces || text === typed ? null : squeezeSegs(typed, text))),
     };
   }
   if (it.t === 'emoji') {
@@ -716,10 +760,26 @@ export function thicken(item, thick) {
   const t = Math.min(THICK.max, Math.max(THICK.min, Number(thick) || THICK.min));
   return heightenItem(item, t * config.aspect);
 }
-/** 모서리 둥글기를 바꿀 수 있는 도형인가(네모·둥근 네모). */
-export const canRound = (item) => item?.t === 'shape' && !!shapeAsset(item.shape)?.corner;
+const shapely = (item) => item?.t === 'shape' || shaped(item);
+/** 모서리 둥글기를 바꿀 수 있는 도형인가(네모·둥근 네모). 글을 담은 도형도 같다. */
+export const canRound = (item) => shapely(item) && !!shapeAsset(item.shape)?.corner;
 /** 테두리를 두르거나 속을 비울 수 있는 도형인가(면 하나로 된 그림). */
-export const canEdge = (item) => item?.t === 'shape' && !!shapeAsset(item.shape)?.edge;
+export const canEdge = (item) => shapely(item) && !!shapeAsset(item.shape)?.edge;
+/** 도형의 채움색(속이 비었으면 ''). 글을 담은 도형은 채움색이 bgc 다. 도형이 아니면 ''. */
+export const fillOf = (item) => (shaped(item) ? item.bgc : item?.t === 'shape' && !item.hollow ? item.color : '');
+/** 도형 안의 글에 저절로 고르는 색: 채움색 위에서 잘 보이는 것. 속이 비었거나 구멍이 있는 도형이면 장의 글자색(ink). */
+export const wordsInk = (item, ink = '#1d2433') => { const fill = fillOf(item); return fill && !openShape(item.shape) ? inkFor(fill) : ink; };
+/**
+ * 도형의 채움색을 바꾼다. 글자색이 저절로 고른 색이던 것은 새 채움색에 맞춰 함께 바뀐다(흰 도형 위의 흰 글이 되지 않게).
+ * color 가 '' 이면 글을 담은 도형의 속을 비운다(도형이 사라지지 않게 테두리를 두른다). ink: 그때 쓸 장의 글자색.
+ */
+export function refill(item, color, ink = '#1d2433') {
+  if (item.t === 'shape') { const { hollow, ...rest } = item; return { ...rest, color }; }
+  if (!shaped(item)) return item;
+  const next = { ...item, bgc: color, ...(!color && !item.line ? { line: EDGE.base, lc: item.lc || item.bgc } : {}) };
+  const auto = !openShape(item.shape) && item.color === (item.bgc ? inkFor(item.bgc) : ink);
+  return auto ? { ...next, color: color ? inkFor(color) : ink } : next;
+}
 /**
  * 지금 모서리 둥글기(0~100: 짧은 변의 절반에 대한 %). 막대의 처음 자리로 쓴다.
  * 둥글기를 정하지 않은 둥근 네모(예전 디자인·템플릿)는 카드 너비의 4% 로 둥글므로, 그것을 지금 크기에 견준 값을 돌려준다.
@@ -768,6 +828,14 @@ export function moveItem(item, x, y, { snap = true, tall = 0 } = {}) {
 /** 전체 크기를 k 배로(글상자는 글자 크기도 함께). 너무 작아지거나 커지지 않게 한계를 둔다. */
 export function scaleItem(item, k) {
   const f = Number.isFinite(k) && k > 0 ? k : 1;
+  if (shaped(item)) {
+    // 도형 안의 글: 도형과 글자가 같은 비율로. 글자가 더 작아지거나 커질 수 없으면 거기서 멈춘다
+    const lo = Math.max(Math.min(sizeMin(item), item.size) / item.size, shapeMin(item) / item.w, heightMin(item) / item.h);
+    const hi = Math.min(TEXT_SIZE.max / (item.most || item.size), SIZE.max / item.w, SIZE.max / item.h);
+    const real = Math.min(hi, Math.max(lo, f));
+    return { ...item, size: num(item.size * real, 0.1, TEXT_SIZE.max, item.size, 1000), w: measure(item, item.w * real, 0, SIZE.max, item.w), h: measure(item, item.h * real, 0, SIZE.max, item.h),
+      ...(item.most ? { most: num(item.most * real, 0.1, TEXT_SIZE.max, item.most, 1000) } : {}) };
+  }
   if (item.t === 'text') {
     const size = measureSize({ ...item, ...(item.size * f < TEXT_SIZE.min ? { layout: 'slide' } : {}) }, item.size * f, Math.min(sizeMin(item), item.size), TEXT_SIZE.max, item.size);
     const real = size / item.size;
@@ -790,13 +858,13 @@ export function scaleItem(item, k) {
 
 /** 너비만(글상자·도형). */
 export function widenItem(item, w) {
-  if (item.t === 'text') return { ...item, w: measure(item,w, widthMin(item), 100, item.w) };
-  if (item.t === 'shape') return { ...item, w: measure(item,w, shapeMin(item), SIZE.max, item.w) };
+  if (item.t === 'text' && !shaped(item)) return { ...item, w: measure(item,w, widthMin(item), 100, item.w) };
+  if (shapely(item)) return { ...item, w: measure(item,w, shapeMin(item), SIZE.max, item.w) };
   return item;
 }
 /** 높이만(도형). */
 export function heightenItem(item, h) {
-  return item.t === 'shape' ? { ...item, h: measure(item,h, heightMin(item), SIZE.max, item.h) } : item;
+  return shapely(item) ? { ...item, h: measure(item,h, heightMin(item), SIZE.max, item.h) } : item;
 }
 
 /** 돌리기. 0·90·180·-90 도 가까이에서는 딱 붙인다. */
@@ -891,7 +959,7 @@ export function pasteItem(items, item, at = null) {
 
 /** 화면에 보일 짧은 이름(레이어 목록용). */
 export function itemLabel(it) {
-  if (it.t === 'text') return `텍스트: ${(it.text || '(빈 글)').replace(/\s+/g, ' ').slice(0, 10)}`;
+  if (it.t === 'text') return `${shaped(it) ? '도형 글' : '텍스트'}: ${(it.text || '(빈 글)').replace(/\s+/g, ' ').slice(0, 10)}`;
   if (it.t === 'emoji') return `그래픽 ${it.ch}`;
   if (it.t === 'shape') return `도형: ${SHAPES.find((s) => s.id === it.shape)?.name || '네모'}`;
   if (it.t === 'art') return `그림: ${artName(it.art) || it.art.slice(3)}`;
@@ -1044,8 +1112,10 @@ export function clampShift(items, dx, dy, talls = []) {
 // ---------- 스타일 복사 · 붙여넣기 ----------
 // 캔바의 "스타일 복사", 파워포인트의 "서식 복사"처럼 꾸밈 값만 옮긴다(글·자리·크기·사진은 그대로).
 // 종류마다 옮길 수 있는 값이 다르다. 둘 다 가진 값만 옮긴다(예: 글 → 도형이면 색과 투명도만).
+const WORD_KEYS = ['color', 'font', 'typeface', 'size', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'bgc', 'stroke', 'shadow', 'lk', 'op'];
 const STYLE_KEYS = {
-  text: ['color', 'font', 'typeface', 'size', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'bgc', 'stroke', 'shadow', 'lk', 'op'],
+  text: WORD_KEYS,
+  shapeText: [...WORD_KEYS, 'line', 'lc', 'r'],          // 글을 담은 도형: 글의 꾸밈과 도형의 꾸밈을 함께
   shape: ['color', 'line', 'lc', 'hollow', 'r', 'op'],
   art: ['color', 'op'],
   emoji: ['op'],
@@ -1054,21 +1124,34 @@ const STYLE_KEYS = {
   table: ['color', 'font', 'align', 'valign', 'line', 'lc', 'hbg', 'op'],
   link: ['color', 'line', 'head', 'startShape', 'endShape', 'dash', 'curve', 'elbow', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'op'],
 };
+const styleKind = (item) => (shaped(item) ? 'shapeText' : item?.t);
 /** 요소의 꾸밈 값 { t, values } (스타일을 옮길 수 없는 것이면 null). */
 export function styleOf(item) {
-  const keys = STYLE_KEYS[item?.t];
+  const t = styleKind(item), keys = STYLE_KEYS[t];
   if (!keys) return null;
   const values = {};
   for (const k of keys) if (item[k] !== undefined) values[k] = item[k];
-  return { t: item.t, values };
+  if (t === 'shapeText' && item.most) values.size = item.most;
+  return { t, values };
 }
-/** styleOf 로 담아 둔 꾸밈 값을 요소에 입힌다. 담아 둔 쪽에 없던 값은 지운다(굵게가 아니었으면 굵게를 푼다). 잠긴 것·옮길 값이 없는 것은 그대로 돌려준다. */
-export function applyStyle(item, style) {
-  const mine = STYLE_KEYS[item?.t], theirs = STYLE_KEYS[style?.t];
+// 도형과 글을 담은 도형은 채움색의 이름이 다르다(color ↔ bgc · hollow). 서로 옮길 때 맞춰 준다.
+// 보통 글의 꾸밈을 도형 글에 입힐 때 바탕색은 옮기지 않는다(바탕이 없던 글이면 도형의 속이 비어 버린다).
+function styleFor(kind, style) {
+  const v = style?.values || {};
+  if (kind === 'shapeText' && style?.t === 'shape') return { t: 'shape', values: { bgc: v.hollow ? '' : v.color, line: v.line, lc: v.lc, r: v.r, op: v.op }, keys: ['bgc', 'line', 'lc', 'r', 'op'] };
+  if (kind === 'shape' && style?.t === 'shapeText') return { t: 'shapeText', values: { color: v.bgc || v.lc || v.color, hollow: v.bgc ? undefined : true, line: v.line, lc: v.lc, r: v.r, op: v.op }, keys: ['color', 'hollow', 'line', 'lc', 'r', 'op'] };
+  if (kind === 'shapeText' && style?.t === 'text') return { ...style, keys: WORD_KEYS.filter((k) => k !== 'bgc' && k !== 'valign') };
+  return style;
+}
+/** styleOf 로 담아 둔 꾸밈 값을 요소에 입힌다. 담아 둔 쪽에 없던 값은 지운다(굵게가 아니었으면 굵게를 푼다). 잠긴 것·옮길 값이 없는 것은 그대로 돌려준다. ink: 장의 글자색 */
+export function applyStyle(item, source, ink) {
+  const style = styleFor(styleKind(item), source), mine = STYLE_KEYS[styleKind(item)], theirs = STYLE_KEYS[style?.t];
   if (!mine || !theirs || item.lock) return item;
-  let keys = mine.filter((k) => theirs.includes(k));
+  let keys = style.keys || mine.filter((k) => theirs.includes(k));
   if (item.t === 'art' && !artColorable(item.art)) keys = keys.filter((k) => k !== 'color');
-  const next = { ...item };
+  // 도형의 꾸밈을 글을 담은 도형에 입히면 글자색도 새 채움색에 맞춘다(흰 바탕에 흰 글이 되지 않게). 크기를 옮기면 줄이기 전 크기는 잊는다.
+  const next = { ...(style.t === 'shape' && shaped(item) ? refill(item, style.values.bgc, ink) : item) };
+  if (keys.includes('size')) delete next.most;
   for (const k of keys) { if (style.values[k] === undefined) delete next[k]; else next[k] = style.values[k]; }
   return next;
 }
@@ -1085,7 +1168,7 @@ export function canLook(item, key) {
 /** 지금 값. 속을 비운 도형의 색은 테두리 색이고, 가져온 글꼴은 그 이름이 먼저다. */
 export function lookValue(item, key) {
   if (item.t === 'table' && ['color', 'size', 'bold', 'align'].includes(key)) return key === 'size' ? item.size : rangeLook(item)[key];
-  if (key === 'color') return item.t === 'shape' && item.hollow ? item.lc : item.t === 'chart' ? item.color || '#273f3a' : item.color;
+  if (key === 'color') return shaped(item) ? item.bgc || item.lc : item.t === 'shape' && item.hollow ? item.lc : item.t === 'chart' ? item.color || '#273f3a' : item.color;
   return key === 'font' ? item.typeface || item.font : item[key];
 }
 /** 고른 것들의 같은 값: { count(바꿀 수 있는 것의 수), value(모두 같으면 그 값, 다르면 undefined), mixed } */
@@ -1104,10 +1187,13 @@ export function restyle(item, key, value) {
     return JSON.stringify(styled) !== JSON.stringify(cleanItem(item, { keepSpaces: true })) ? styled : item;
   }
   const patch = key === 'font' ? { font: next, typeface: undefined } : key === 'color' && item.t === 'shape' && item.hollow ? { lc: next } : { [key]: next };
-  const style = styleOf(item);
-  let made = style ? applyStyle(item, { t: item.t, values: { ...style.values, ...patch } }) : { ...item, ...patch };
+  const style = styleOf(item), fill = key === 'color' && shaped(item);
+  let made = fill ? (item.bgc ? refill(item, next) : { ...item, lc: next }) : style ? applyStyle(item, { t: style.t, values: { ...style.values, ...patch } }) : { ...item, ...patch };
+  // 크기가 아닌 꾸밈을 바꿀 때는 저절로 줄인 크기를 그대로 둔다(styleOf 는 줄이기 전 크기를 담는다).
+  if (key === 'size') delete made.most;
+  else if (item.most && made !== item) { made.size = item.size; made.most = item.most; }
   // 글상자 전체의 굵기 · 색을 바꾸면 그 서식의 부분 서식은 지운다(하나만 골라 바꿀 때와 같다).
-  const run = { bold: 'b', color: 'c' }[key];
+  const run = fill ? null : { bold: 'b', color: 'c' }[key];
   if (run && made.runs?.length) made = { ...made, runs: dropRunKey(made, run) };
   const clean = cleanItem(smallText(made), { keepSpaces: true });
   return clean && JSON.stringify(clean) !== JSON.stringify(cleanItem(item, { keepSpaces: true })) ? clean : item;
@@ -1152,16 +1238,17 @@ export function reshapeItems(items, from, to, { fit = false, least = 0 } = {}) {
       if (it.t === 'text' || it.t === 'table') next.size = it.size * s;
       if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'table' || it.t==='text'&&given(it.h)) next.h = it.h * k * s;
       if (it.line) next.line = it.line * s;      // 테두리도 같은 비율로 가늘어진다(둥글기는 % 라 그대로)
+      if (it.most) next.most = it.most * s;
     } else if (it.t === 'shape' || it.t === 'image' || it.t === 'art' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'math' || it.t === 'table' || it.t==='text'&&given(it.h)) {
       next = { ...it, h: it.h * k };
     }
     if (next === it) return it;
     // 한쪽 변만 크기 한도에 걸리면 그림이 찌그러진다. 너무 크면 두 변을 같은 배율로 줄이고, 너무 작으면 작은 요소로 적어 그 크기를 지킨다.
     // 네모(모서리를 둥글릴 수 있는 도형)는 바탕이나 카드로 쓰므로 너비를 줄이지 않는다. 줄이면 그 위의 글이 밖으로 나온다.
-    if (it.t === 'shape' || it.t === 'art' || it.t === 'yt' || it.t === 'image') {
-      const m = it.t === 'shape' && shapeAsset(it.shape).corner ? 1 : Math.min(1, (it.t === 'image' ? photoMax().h : SIZE.max) / next.h);
+    if (shapely(it) || it.t === 'art' || it.t === 'yt' || it.t === 'image') {
+      const m = shapely(it) && shapeAsset(it.shape).corner ? 1 : Math.min(1, (it.t === 'image' ? photoMax().h : SIZE.max) / next.h);
       if (m < 1) next = { ...next, w: next.w * m, h: next.h * m };
-      if (it.t === 'shape' && (next.w < SIZE.min || next.h < heightMin(next)) || it.t === 'image' && Math.min(next.w, next.h) < photoMin(next)) next = { ...next, layout: 'slide' };
+      if (shapely(it) && (next.w < SIZE.min || next.h < heightMin(next)) || it.t === 'image' && Math.min(next.w, next.h) < photoMin(next)) next = { ...next, layout: 'slide' };
       else if (it.t === 'art' && next.w < SIZE.min) next = { ...next, h: next.h * SIZE.min / next.w, w: SIZE.min };
     }
     const clean = cleanItem(fit ? smallText(next) : next, { keepSpaces: true }) || it;
@@ -1286,7 +1373,7 @@ const upright = (text) => /^\S(?:\s*\n\s*\S){2,}$/.test(text.trim());
 export function layoutItems(id) {
   const layout = layoutList().find((l) => l.id === id);
   if (!layout) return [];
-  const items = layoutRaw(layout).map((it) => cleanItem(it && it.t === 'shape' ? { ...it, h: tall(it.h) } : smallText(it), { keepSpaces: true })).filter(Boolean);
+  const items = layoutRaw(layout).map((it) => cleanItem(shapely(it) ? { ...it, h: tall(it.h) } : smallText(it), { keepSpaces: true })).filter(Boolean);
   // 큰 글(제목처럼 짧고, 장에서 가장 크거나 본문보다 훨씬 큰 글)에 원래 자리를 적는다. 본문은 쓰는 만큼 아래로 길어지는 것이 맞아 적지 않는다.
   const most = Math.max(0, ...items.filter((it) => it.t === 'text').map((it) => it.size));
   return items.map((it) => {
@@ -1314,7 +1401,7 @@ export const SAMPLE_NAME = '김나래';
 const personName = (text) => /^[\uac00-\ud7a3]{2,4}$/.test(text) && !/[장상증표]$/.test(text);
 export function carryTitle(from, to, placeholders = placeholderTexts(from)) {
   const words = (it) => String(it?.text || '').trim();
-  const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text');
+  const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text' && !it.foot);      // 쪽 번호는 제목이 아니다
   const biggest = (list) => { const size = Math.max(...list.map(firstSize)); return list.filter((it) => firstSize(it) === size).sort((a, b) => a.y - b.y); };
   const none = { items: to, title: '' };
   const known = new Set(placeholders.map((text) => String(text).trim()));

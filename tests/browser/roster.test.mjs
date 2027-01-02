@@ -16,9 +16,13 @@ import {DOC_LAYOUTS} from '/app/doc-layouts.js';import {hasNames} from '/src/doc
 const guest=new URLSearchParams(location.search).has('guest');
 window.shared=[];window.copied=[];window.sent=[];window.sentText=[];window.followed=[];
 await startMinican({storage:'roster-test',coEdit:{open:async()=>({send(){},on(){return()=>{};},close(){}})},fonts:ONBATANG_FONTS,titleFont:'do-hyeon',...(guest?{copyLink:{url:location.origin+'/sb',key:'test-key'}}:{
- shareAction:{label:'링크로 공유',open:async c=>{window.shared.push(1);window.shareWith=c;},saved(r){window.sentText.push(JSON.stringify(r.slides));window.sent.push(r.slides.filter(hasNames).length);}},linkManagerAction:{status:()=>({state:window.linkState||'none'}),open:async()=>{}},lessonAction:{label:'수업 만들기',accepts:r=>r.name==='수업 자료',open:async()=>{window.lessons=1;}},showFollow:{saved:()=>!!window.followSaved,open:async c=>{window.followed.push(c.quiet);return {update(){},show(){},hide(){},close(){}};}},copyAction:{label:'사본 링크',open:async()=>{window.copied.push(1);}}})});
+ shareAction:{label:'링크로 공유',open:async c=>{window.shared.push(1);window.shareWith=c;},saved(r){window.sentText.push(JSON.stringify(r.slides));window.sent.push(r.slides.filter(hasNames).length);},live:()=>window.liveNow},linkManagerAction:{status:()=>({state:window.linkState||'none'}),open:async()=>{}},lessonAction:{label:'수업 만들기',accepts:r=>r.name==='수업 자료',open:async()=>{window.lessons=1;}},showFollow:{saved:()=>!!window.followSaved,open:async c=>{window.followed.push(c.quiet);window.followWith=c;return {update(){},show(){},hide(){},close(){}};}},copyAction:{label:'사본 링크',open:async c=>{window.copied.push(1);window.copyWith=c;}}})});
 window.make=async(name,slides,ratio='16:9')=>{const r=newRecord(ratio,1);r.name=name;r.slides=slides;const saved=await putDesign(r);window.designId=saved.id;await openSavedDesign(saved.id);};
 window.openIt=openSavedDesign;
+// 호스트가 나중에 다시 올릴 때처럼 자료를 한 번 더 받는다: 장 수, 막혔으면 그 까닭
+window.reread=c=>c.records().then(list=>list.reduce((n,r)=>n+r.slides.length,0),e=>e.message);
+// 다른 창이나 기기에서 이름이 든 장이 들어온 것처럼 저장된 자료에 바로 더한다
+window.addName=async name=>{const r=(await listDesigns()).find(v=>v.id===window.designId);await putDesign({...r,slides:[...r.slides,{bg:'#fff7e0',items:[{t:'text',x:50,y:50,w:50,size:14,text:name,who:true}]}]});};
 window.award=()=>{const l=DOC_LAYOUTS.find(v=>v.id==='doc-award'),[w,h]=l.ratio.split(':').map(Number);return window.make('상장',[{bg:l.bg,items:l.items(w/h)}],l.ratio);};
 window.pages=async()=>(await listDesigns()).find(r=>r.id===window.designId).slides.map(s=>({id:s.id,names:hasNames(s),texts:s.items.filter(i=>i.t==='text').map(i=>i.text),cells:s.items.find(i=>i.t==='table')?.cells.map(c=>c.text||'')}));
 // 이 사이트가 브라우저에 적어 둔 것 모두
@@ -285,9 +289,15 @@ test('학생 이름이 든 자료는 공유와 사본 링크 전에 묻고, 이�
   await page.keyboard.press('Escape'); await page.locator('[data-names-ask]').waitFor({state: 'detached'});
   await downloadLink(page); await page.locator('[data-names-go]').click();
   await until(page, () => window.copied.length === 1);
+  assert.equal(await page.evaluate(() => window.reread(window.copyWith)), 3);
+  // 켜진 링크가 있는지는 공유 단추의 답(live)을 먼저 쓰고, 링크 창을 연 뒤에 들어온 이름은 다시 올리지 않는다
+  await page.evaluate(() => { window.liveNow = true; });
+  await openRoster(page); await page.locator('[data-roster-again]').click(); await paste(page, '박지우'); await page.locator('.cv-roster-mark').first().waitFor(); await make(page); await saved(page, 4);
+  assert.match(await page.evaluate(() => document.getElementById('toast').textContent), /공유 링크에는 “링크로 공유”에서 확인한 뒤에 반영돼요/);
+  assert.match(await page.evaluate(() => window.reread(window.copyWith)), /그사이에 학생 이름이 새로 들어왔어요/);
   // 같이 고치기: 시작하기 전에 칸 안에서 알린다
   await menu('[data-co-edit]');
-  assert.match(await page.locator('[data-co-names]').textContent(), /학생 이름이 든 장이 3장 있어요/);
+  assert.match(await page.locator('[data-co-names]').textContent(), /학생 이름이 든 장이 4장 있어요/);
   await page.locator('.cv-co-x').click();
   // 내 틀에 담을 때도 알린다
   if (!await page.locator('[data-my-templates]').isVisible()) await page.locator('[data-tool-group="design"]').click();
@@ -310,6 +320,7 @@ test('켜 둔 공유 링크에는 허락한 뒤에만 이름이 올라가고, �
   await page.evaluate(() => { window.followSaved = true; });
   await page.locator('.cv-show-btn').click(); await page.locator('.cv-show').waitFor(); await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => window.followed.length), 0, '저절로 다시 켜지지 않는다');
+  assert.match(await page.locator('.cv-show #toast').textContent(), /함께 보기를 이어서 켜지 않았어요/);
   await page.locator('[data-show-follow]').click();
   await page.locator('.cv-show [data-names-ask]').waitFor();
   const at = await page.locator('.cv-show-count').textContent();
@@ -334,6 +345,7 @@ test('켜 둔 공유 링크에는 허락한 뒤에만 이름이 올라가고, �
   await openRoster(page); await page.locator('[data-roster-again]').click(); await paste(page, '박지우\n이솔'); await page.locator('.cv-roster-mark').first().waitFor(); await make(page); await saved(page, 5);
   await page.waitForTimeout(800);
   assert.equal(await page.evaluate(() => window.sent.filter(Boolean).length), 0, '새 이름은 다시 묻기 전에는 가지 않는다');
+  assert.match(await page.evaluate(() => window.reread(window.followWith)), /함께 보기를 끝내고 다시 켜 주세요/);
   // 새 자료의 공유 단추에서 계속하기를 누르면 그때까지의 것이 반영되고, 그 뒤로는 고칠 때마다 반영된다
   const home = async () => { await page.locator('.cv-back').click(); await page.locator('[data-card-links]').first().waitFor(); };
   await home();
@@ -355,6 +367,10 @@ test('켜 둔 공유 링크에는 허락한 뒤에만 이름이 올라가고, �
   await page.locator('[data-card-links]').first().click(); await page.locator('[data-names-ask]').waitFor();
   assert.equal(await page.evaluate(() => window.copied.length), 0);
   await page.locator('[data-names-go]').click(); await until(page, () => window.copied.length === 1, null, '첫 화면의 링크');
+  // 창을 연 뒤에 다른 기기에서 들어온 이름은 다시 올리지 않는다
+  assert.equal(await page.evaluate(() => window.reread(window.copyWith)), 1);
+  await page.evaluate(() => window.addName('최한결'));
+  assert.match(await page.evaluate(() => window.reread(window.copyWith)), /그사이에 학생 이름이 새로 들어왔어요/);
   assert.deepEqual(errors, []);
 });
 
@@ -549,6 +565,23 @@ test('7일 링크: 만들기 전과 다시 올리기 전에 알리고, 이름이
   await page.locator('[data-guest-resend]').click();
   await until(page, () => /다시 올렸어요/.test(document.querySelector('.cv-guest-msg').textContent));
   assert.equal(calls.filter(name => /publish/.test(name)).length, sent + 1);
+  // 창을 연 사이에 새 이름이 들어오면 한 번 멈추고 다시 알린다(같이 고치는 사람이 넣은 것처럼, 창 뒤에서 다시 실행으로 되살린다)
+  await page.locator('.modal-close').click();
+  await openRoster(page); await page.locator('[data-roster-again]').click(); await paste(page, '박지우'); await page.locator('.cv-roster-mark').first().waitFor(); await make(page); await saved(page, 3);
+  await page.locator('.fe-tb.undo').click(); await saved(page, 2);
+  const asked = calls.filter(name => /get/.test(name)).length;
+  await link(); await page.locator('[data-guest-resend]').waitFor();
+  for (let i = 0; i < 100 && calls.filter(name => /get/.test(name)).length === asked; i++) await page.waitForTimeout(100);
+  await until(page, () => !document.querySelector('.cv-guest').inert, null, '링크를 확인한 뒤');      // 확인을 마치고 다시 그린 다음에 이름이 들어와야 한다
+  assert.match(await page.locator('[data-guest-names]').textContent(), /학생 이름이 든 장이 2장/);
+  await page.evaluate(() => { const app = document.getElementById('app'), was = app.inert; app.inert = false; document.querySelector('.fe-tb.redo').click(); app.inert = was; }); await saved(page, 3);
+  await page.locator('[data-guest-resend]').click();
+  await until(page, () => /학생 이름이 새로 들어왔어요/.test(document.querySelector('.cv-guest-msg').textContent), null, '새 이름 알림');
+  assert.equal(calls.filter(name => /publish/.test(name)).length, sent + 1, '새 이름은 알리기 전에 올리지 않는다');
+  assert.match(await page.locator('[data-guest-names]').textContent(), /학생 이름이 든 장이 3장/);
+  await page.locator('[data-guest-resend]').click();
+  await until(page, () => /다시 올렸어요/.test(document.querySelector('.cv-guest-msg').textContent), null, '알린 뒤의 다시 올리기');
+  assert.equal(calls.filter(name => /publish/.test(name)).length, sent + 2);
   assert.deepEqual(errors, []);
 });
 

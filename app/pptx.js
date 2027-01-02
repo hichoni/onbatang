@@ -2,9 +2,12 @@
 // Package parts follow ISO/IEC 29500 PresentationML; ZIP creation stays dependency-free.
 import {projectCamera} from '../src/slide-flow.js';
 import {zipStore} from './zip.js';
-import {autoSized, cleanDesign, settings, fontList, backgroundOf, hangsPunctuation} from '../src/model.js';
+import {autoSized, cleanDesign, settings, fontList, backgroundOf, hangsPunctuation, shaped, unworded} from '../src/model.js';
+import {wordsPad} from '../src/shapes.js';
+import {listLines, markWidth} from '../src/lists.js';
+import {goesToPage} from '../src/go.js';
 import {designToBlob, designSheet} from '../src/export.js';
-import {itemView, paintCard} from '../src/render.js';
+import {itemView, paintCard, wordsOf} from '../src/render.js';
 import {sceneFrame} from '../src/scene.js';
 import {runPieces} from '../src/runs.js';
 import { cellLook, rowHeights, tableDims, tableOwners, tableSummary, TABLE_LEADING } from '../src/table.js';
@@ -40,8 +43,12 @@ function xml(value) {
 }
 const color = value => /^#[a-f0-9]{6}$/i.test(value || '') ? value.slice(1).toUpperCase() : '1D2433';
 const solid = (value, opacity = 100) => `<a:solidFill><a:srgbClr val="${color(value)}">${opacity < 100 ? `<a:alpha val="${Math.round(opacity * 1000)}"/>` : ''}</a:srgbClr></a:solidFill>`;
-const rels = entries => XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.map(([id, type, target]) => `<Relationship Id="${xml(id)}" Type="${R}/${type}" Target="${xml(target)}"/>`).join('')}</Relationships>`;
+const rels = entries => XML + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.map(([id, type, target, mode]) => `<Relationship Id="${xml(id)}" Type="${R}/${type}" Target="${xml(target)}"${mode ? ` TargetMode="${mode}"` : ''}/>`).join('')}</Relationships>`;
 const group = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
+// 조각의 이름표. link: 조각 전체를 누르면 가는 곳(a:hlinkClick). 없으면 빈 글.
+const named = (id, name, link = '', more = '') => `<p:cNvPr id="${id}" name="${xml(name)}"${more}${link ? `>${link}</p:cNvPr>` : '/>'}`;
+// 누르면 가는 곳(src/go.js)의 낱말 → PowerPoint 쇼의 이동
+const JUMPS = {'#next': 'nextslide', '#prev': 'previousslide', '#first': 'firstslide', '#last': 'lastslide', '#back': 'lastslideviewed'};
 const namespaces = `xmlns:a="${A}" xmlns:r="${R}" xmlns:p="${P}"`;
 // 발표자 노트: 노트 쪽(세로 A4 비율)의 아래쪽 본문 칸에 글만 적는다. PowerPoint 의 노트 창에 그대로 보인다.
 const NOTES_BODY = '<p:nvSpPr><p:cNvPr id="2" name="Notes Placeholder 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4400550"/><a:ext cx="5486400" cy="3600450"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>';
@@ -118,15 +125,28 @@ function nativeLink(item, id, size) {
   const flip = `${x2 < x1 ? ' flipH="1"' : ''}${y2 < y1 ? ' flipV="1"' : ''}`;
   return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${xml(item.id || `연결선 ${id}`)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm${flip}><a:off x="${Math.round(Math.min(x1, x2))}" y="${Math.round(Math.min(y1, y2))}"/><a:ext cx="${Math.max(1, Math.round(Math.abs(x2 - x1)))}" cy="${Math.max(1, Math.round(Math.abs(y2 - y1)))}"/></a:xfrm><a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>${ln}</p:spPr></p:cxnSp>`;
 }
-function nativeShape(item, box, id, size) {
+function presetOf(item, box, size) {
   const rounded = ['round', 'pill', 'line'].includes(item.shape) || item.r > 0;
   const preset = item.shape === 'circle' ? 'ellipse' : rounded ? 'roundRect' : 'rect';
   // Legacy round rectangles use 4cqw in editor.css (lines use 1cqw), capped
   // at half the short side. Resolve against this export's aspect, not global config.
   const radius = item.shape === 'pill' ? 100 : item.r ?? (item.shape === 'round' || item.shape === 'line'
     ? Math.min(100, (item.shape === 'round' ? 8 : 2) * size.width / Math.min(box.w, box.h)) : 0);
+  return {preset, radius};
+}
+// body: 도형 안의 글(textBody). 글이 없는 도형이면 빈 글.
+function nativeShape(item, box, id, size, link = '', body = '') {
+  const {preset, radius} = presetOf(item, box, size);
   const edge = Math.min((item.line || 0) * size.width / 100, Math.min(box.w, box.h) / 2);
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(item.id || `도형 ${id}`)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${preset}"><a:avLst>${preset === 'roundRect' ? `<a:gd name="adj" fmla="val ${Math.round(radius * 500)}"/>` : ''}</a:avLst></a:prstGeom>${item.hollow ? '<a:noFill/>' : solid(item.color, item.op)}<a:ln w="${Math.round(edge)}">${edge ? solid(item.lc || item.color, item.op) : '<a:noFill/>'}</a:ln></p:spPr></p:sp>`;
+  return `<p:sp><p:nvSpPr>${named(id, item.id || `도형 ${id}`, link)}<p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${preset}"><a:avLst>${preset === 'roundRect' ? `<a:gd name="adj" fmla="val ${Math.round(radius * 500)}"/>` : ''}</a:avLst></a:prstGeom>${item.hollow ? '<a:noFill/>' : solid(item.color, item.op)}<a:ln w="${Math.round(edge)}">${edge ? solid(item.lc || item.color, item.op) : '<a:noFill/>'}</a:ln></p:spPr>${body}</p:sp>`;
+}
+// 도형 안의 글 칸: 안쪽 여백 { l, t, r, b }(EMU)과 글이 놓일 너비 room(카드 너비의 %).
+// PowerPoint 는 동그라미와 둥근 네모의 글 자리를 도형보다 좁게 잡고 거기서 여백을 또 뺀다. 그만큼 덜어 적어야 화면과 같은 자리가 된다.
+function wordsFrame(item, box, size) {
+  const pad = wordsPad(item, size.aspect), cq = size.width / 100, {preset, radius} = presetOf(item, box, size), arc = Math.min(box.w, box.h) * radius / 100;
+  const [x, y] = (!nativeShapes.has(item.shape) ? [0, 0] : preset === 'ellipse' ? [box.w, box.h] : [arc, arc]).map(v => v / 2 * (1 - Math.SQRT1_2));
+  const less = (v, own) => Math.max(0, Math.round(v * cq - own)), [l, t, r, b] = [less(pad.l, x), less(pad.t, y), less(pad.r, x), less(pad.b, y)];
+  return {insets: {l, t, r, b}, room: (box.w - 2 * x - l - r) / cq};
 }
 function typeface(item, warn) {
   if (item.typeface) return item.typeface;
@@ -137,7 +157,27 @@ function typeface(item, warn) {
 }
 // 한 줄의 너비를 넓게 어림한 값(글자 크기의 배수). 제목 글꼴이 없는 PC 에서는 맑은 고딕, 굴림 같은 더 넓은 글꼴로 바뀐다: 한글 한 자가 글자 크기만 하다.
 const roomNeeded = text => Math.max(...text.split('\n').map(line => [...line].reduce((sum, ch) => sum + (ch < 'ᄀ' ? .7 : 1.05), 0)));
-function nativeText(item, box, id, size, warn, whole) {
+// 목록(list)의 줄마다: 문단에 적을 글의 자리(from ~ to)와 들여 쓴 너비(left, hang: 글자 크기의 배수), PowerPoint 의 머리표(bullet).
+// 머리표와 번호는 글에서 떼어 PowerPoint 가 그리게 한다. '가.' 처럼 PowerPoint 에 없는 번호는 글자로 남기고 들여쓰기만 맞춘다.
+function listRows(text) {
+  const rows = listLines(text), wide = markWidth(rows), counts = [], used = new Set();
+  return rows.map(({line, at, item: li, skip}) => {
+    if (!li) { counts.length = 0; return {from: at + skip, to: at + line.length, left: 0}; }
+    const {level, kind, n, mark, head} = li;
+    // PowerPoint 는 빈 문단에 머리표를 그리지 않고 번호도 세지 않는다: 쓴 것이 없는 항목은 머리표를 글자로 남긴다.
+    if (!line.slice(head).trim()) { counts.length = level; used.add(level); return {from: at + head - mark.length - 1, to: at + line.length, left: wide * (level + 1), hang: wide, level, bullet: ''}; }
+    const type = /^[1-9]\d*\.$/.test(mark) ? 'arabicPeriod' : /^[1-9]\d*\)$/.test(mark) ? 'arabicParenR' : '';
+    // PowerPoint 는 목록이 끊기면 1부터 센다. 다른 수에서 시작한 목록은 이어지는 줄마다 그 시작 번호를 함께 적는다.
+    // 앞에 다른 목록이 있었으면 1 도 적는다(빈 줄을 건너 이어 세지 않게).
+    const was = counts[level], on = was?.type === type && was.next === n, start = on ? was.start : n, told = on ? was.told : start > 1 || used.has(level);
+    counts.length = level; counts[level] = type ? {type, start, told, next: n + 1} : undefined;
+    if (type) used.add(level);
+    const bullet = kind !== 'num' ? `<a:buFont typeface="${/[✓☐]/.test(mark) ? 'Segoe UI Symbol' : 'Arial'}"/><a:buChar char="${mark}"/>` : type ? `<a:buAutoNum type="${type}"${told ? ` startAt="${start}"` : ''}/>` : '';
+    return {from: at + head - (bullet ? 0 : mark.length + 1), to: at + line.length, left: wide * (level + 1), hang: wide, level, bullet};
+  });
+}
+// 글 칸(p:txBody): 글상자와 글을 담은 도형이 함께 쓴다. insets · room 은 wordsFrame 과 같다.
+function textBody(item, size, warn, whole, {insets, room}) {
   const requestedSize = item.size * size.width / 12700;
   if (!Number.isFinite(requestedSize) || requestedSize < 100 || requestedSize > 400000) fail('UNSUPPORTED_FONT_SIZE', 'PowerPoint에서 편집할 글자 크기는 1~4000pt여야 해요. 글자 크기를 바꾸거나 그림 PPTX로 내보내 주세요.', {elementId: item.id, pointSize: requestedSize / 100});
   const family = typeface(item, warn), fontSize = Math.round(requestedSize);
@@ -153,20 +193,25 @@ function nativeText(item, box, id, size, warn, whole) {
   const lines = [[]];
   for (const piece of runPieces(item.text, item.runs)) piece.text.split('\n').forEach((part, k) => { if (k) lines.push([]); if (part) lines[lines.length - 1].push({ text: part, run: piece.run }); });
   const runsXml = (pieces) => (pieces.length ? pieces : [{ text: '', run: null }]).map(({ text, run }) => `<a:r>${run ? propsOf(run) : properties}<a:t xml:space="preserve">${xml(text)}</a:t></a:r>`).join('');
-  const inset = item.bgc ? Math.round(item.size * size.width / 100 * .5) : 0;
+  const rows = item.list ? listRows(item.text) : null, em = value => Math.round(value * item.size * size.width / 100);
   // 화면에서 저절로 넘어간 줄이 없는 글(whole)은 글꼴이 바뀌어 넓어져도 줄이 넘어가지 않게 적는다. 칸은 그대로라 가운데와 오른쪽 맞춤의 자리도 그대로다.
   // 칸이 넉넉한 글은 어떤 글꼴로도 넘어가지 않으니 그대로 둔다: PowerPoint 에서 길게 고치면 줄이 저절로 바뀐다.
-  const keep = item.nowrap || whole && item.size * roomNeeded(item.text) > item.w - (item.bgc ? item.size : 0);
+  const needed = rows ? Math.max(...rows.map(row => row.left + roomNeeded(item.text.slice(row.from, row.to)))) : roomNeeded(item.text);
+  const keep = item.nowrap || whole && item.size * needed > room;
   // CSS line-height multiplies the font size. DrawingML percentages multiply
   // the font's normal line metrics instead, making otherwise identical text taller.
   // Exact points preserve the authored baseline distance without shrinking text
   // to an explicit frame whose visible overflow may be intentional in the editor.
   const lineSpacing = Math.round(requestedSize * (item.lh || 1.25));
-  const paragraphs = lines.map(pieces => `<a:p><a:pPr algn="${{l: 'l', c: 'ctr', r: 'r'}[item.align] || 'ctr'}" hangingPunct="${hangsPunctuation(item) ? 1 : 0}"><a:lnSpc><a:spcPts val="${lineSpacing}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft></a:pPr>${runsXml(pieces)}<a:endParaRPr ${style}/></a:p>`).join('');
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(item.id || `글상자 ${id}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${item.bgc ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${item.bgc ? solid(item.bgc, item.op) : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="${keep ? 'none' : 'square'}" lIns="${inset}" rIns="${inset}" tIns="${Math.round(inset * .44)}" bIns="${Math.round(inset * .44)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[item.valign] || 't'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+  const paragraph = (pieces, row) => `<a:p><a:pPr algn="${{l: 'l', c: 'ctr', r: 'r'}[item.align] || 'ctr'}" hangingPunct="${hangsPunctuation(item) ? 1 : 0}"${row?.left ? ` marL="${em(row.left)}" indent="${-em(row.hang)}"${row.level ? ` lvl="${row.level}"` : ''}` : ''}><a:lnSpc><a:spcPts val="${lineSpacing}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>${row?.bullet || ''}</a:pPr>${runsXml(pieces)}<a:endParaRPr ${style}/></a:p>`;
+  const paragraphs = (rows ? rows.map(row => paragraph(runPieces(item.text, item.runs, row.from, row.to), row)) : lines.map(pieces => paragraph(pieces))).join('');
+  return `<p:txBody><a:bodyPr wrap="${keep ? 'none' : 'square'}" lIns="${insets.l}" rIns="${insets.r}" tIns="${insets.t}" bIns="${insets.b}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[item.valign] || 't'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;
+}
+function nativeText(item, box, id, body, link = '', name = item.id || `글상자 ${id}`) {
+  return `<p:sp><p:nvSpPr>${named(id, name, link)}<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="${item.bgc ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${item.bgc ? solid(item.bgc, item.op) : '<a:noFill/>'}<a:ln><a:noFill/></a:ln></p:spPr>${body}</p:sp>`;
 }
 // 표 → PowerPoint 표(고칠 수 있다). 줄 높이는 화면에서 잰 높이(heights: EMU)를 그대로 적는다. PowerPoint 는 맞닿은 두 칸에 같은 선이 적혀 있어야 그 선을 그린다.
-function nativeTable(item, box, id, size, heights, warn) {
+function nativeTable(item, box, id, size, heights, warn, link = '') {
   const { R, C } = tableDims(item), owners = tableOwners(item), family = typeface(item, warn), cq = size.width / 100;
   warn('FONT_NOT_EMBEDDED', '글자는 편집할 수 있으며, 받는 기기에 글꼴이 없으면 다른 글꼴로 보일 수 있어요.', {font: family});
   // 칸 너비 · 줄 높이: 정수로 나눈 합이 표의 크기와 같게(나머지는 마지막 것에)
@@ -192,20 +237,20 @@ function nativeTable(item, box, id, size, heights, warn) {
       + `<a:tcPr marL="${Math.round(pad * (look.align === 'l' ? .5 : .1))}" marR="${Math.round(pad * (look.align === 'r' ? .5 : .1))}" marT="${Math.round(pad * .3)}" marB="${Math.round(pad * .3)}" anchor="${{top: 't', middle: 'ctr', bottom: 'b'}[look.valign]}">${edge('lnL', upright(r, c))}${edge('lnR', upright(r, c + 1))}${edge('lnT', level(r, c))}${edge('lnB', level(r + 1, c))}${look.bgc ? solid(look.bgc) : '<a:noFill/>'}</a:tcPr></a:tc>`;
   };
   const rows = tall.map((h, r) => `<a:tr h="${h}">${widths.map((_, c) => tc(r, c)).join('')}</a:tr>`).join('');
-  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${xml(item.id || `표 ${id}`)}" descr="${xml(item.alt || tableSummary(item))}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
+  return `<p:graphicFrame><p:nvGraphicFramePr>${named(id, item.id || `표 ${id}`, link, ` descr="${xml(item.alt || tableSummary(item))}"`)}<p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>`
     + `<p:xfrm><a:off x="${Math.round(box.x)}" y="${Math.round(box.y)}"/><a:ext cx="${Math.round(box.w)}" cy="${tall.reduce((a, b) => a + b, 0)}"/></p:xfrm><a:graphic><a:graphicData uri="${A.replace(/main$/, 'table')}"><a:tbl><a:tblPr${item.hr ? ' firstRow="1"' : ''}${item.hc ? ' firstCol="1"' : ''}/><a:tblGrid>${widths.map(w => `<a:gridCol w="${w}"/>`).join('')}</a:tblGrid>${rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 }
-function picture(box, id, relation, name, item = {}, crop = '') {
-  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${xml(name)}"${item.alt ? ` descr="${xml(item.alt)}"` : ''}/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${relation}">${item.op < 100 ? `<a:alphaModFix amt="${Math.round(item.op * 1000)}"/>` : ''}</a:blip>${crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${transform(box, item)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:ln><a:noFill/></a:ln></p:spPr></p:pic>`;
+function picture(box, id, relation, name, item = {}, crop = '', link = '') {
+  return `<p:pic><p:nvPicPr>${named(id, name, link, item.alt ? ` descr="${xml(item.alt)}"` : '')}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${relation}">${item.op < 100 ? `<a:alphaModFix amt="${Math.round(item.op * 1000)}"/>` : ''}</a:blip>${crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${transform(box, item)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:ln><a:noFill/></a:ln></p:spPr></p:pic>`;
 }
 // 수식 → PowerPoint 수식(고칠 수 있다). PowerPoint 가 스스로 쓰는 모양 그대로: 수식을 모르는 프로그램은 대신 그림(fallback)을 쓴다.
 // 글상자는 수식 조각의 자리 · 크기 · 돌림을 그대로 쓰고, 수식은 가운데에 놓는다. 그림은 지금 보이는 모양이다(설명 글은 TeX).
 const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006', A14 = 'http://schemas.microsoft.com/office/drawing/2010/main';
-function equation(box, id, relation, pictureBox, omml, item, name, size) {
+function equation(box, id, relation, pictureBox, omml, item, name, size, link = '') {
   const descr = ` descr="${xml(`수식: ${item.tex}`.slice(0, 1000))}"`;
-  const shape = `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(name)}"${descr}/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
+  const shape = `<p:sp><p:nvSpPr>${named(id, name, link, descr)}<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(box, item)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
     + `<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="ctr"/><a14:m>${omml}</a14:m><a:endParaRPr lang="ko-KR" sz="${size}" dirty="0"/></a:p></p:txBody></p:sp>`;
-  return `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice xmlns:a14="${A14}" Requires="a14">${shape}</mc:Choice><mc:Fallback>${picture(pictureBox, id, relation, name, {...item, alt: `수식: ${item.tex}`})}</mc:Fallback></mc:AlternateContent>`;
+  return `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice xmlns:a14="${A14}" Requires="a14">${shape}</mc:Choice><mc:Fallback>${picture(pictureBox, id, relation, name, {...item, alt: `수식: ${item.tex}`}, '', link)}</mc:Fallback></mc:AlternateContent>`;
 }
 /** 수식 글자 크기(1/100 pt): 저장한 모양(1000 = 1em)이 수식 상자에 들어간 배율에서 1em 의 높이. */
 export function equationSize(item, box) {
@@ -344,11 +389,12 @@ async function textFrame(item, size, warn) {
     const card = paintCard(document.createElement('div'), 'paper'); card.className = 'fe-card';
     card.style.cssText = `position:fixed;left:-20000px;top:0;width:960px;height:${960 / size.aspect}px;visibility:hidden;pointer-events:none;`;
     card.style.setProperty('--fe-ratio', String(size.aspect));
-    const node = itemView({...item, h: undefined, rot: 0, fx: false, fy: false}), tall = () => node.getBoundingClientRect().height; card.append(node); document.body.append(card);
+    // 글을 담은 도형은 도형의 크기로 글 칸의 너비가 정해진다: 높이를 지우지 않고 그 안의 글 칸을 잰다
+    const node = itemView({...item, ...(shaped(item) ? {} : {h: undefined}), rot: 0, fx: false, fy: false}), words = wordsOf(node), tall = () => words.getBoundingClientRect().height; card.append(node); document.body.append(card);
     try {
       // 아직 보지 않은 장의 글꼴은 이때 처음 받는다: 한 번 재어 받기 시작하게 한 뒤 기다린다
       tall(); await document.fonts?.ready;
-      const height = tall(), text = autoSized(item) ? brokenText(node, item.text) : ''; node.style.whiteSpace = 'pre';
+      const height = tall(), text = autoSized(item) && !item.list ? brokenText(node, item.text) : ''; node.style.whiteSpace = 'pre';
       if (height > 0) return {height: fixed || height / 960 * size.width, whole: !!text || Math.abs(tall() - height) < 1, text: text || item.text};
     } finally { card.remove(); }
   }
@@ -384,6 +430,8 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
   const slideSize = dimensions(size, aspect), input = structuredClone(slides), warnings = [], files = [], media = [], content = [], slideIds = [];
   const photos = new Map();   // 사진 주소 → 받아 둔 사진(media: 담은 파일 이름). 여러 장에 놓은 같은 사진은 한 번만 담는다
   const topics = [];   // 장마다 그 장에서 시작하는 주제 이름(PowerPoint 의 구역)
+  const pageOf = new Map();   // 링크로 갈 수 있는 장의 이름표 → 쪽 번호(숨긴 장은 뺀다)
+  input.forEach((page, i) => { if (page?.id && page.hidden !== true && !pageOf.has(page.id)) pageOf.set(page.id, i + 1); });
   let byteCount = 0, noted = false;
   const add = (name, value) => { const bytes = typeof value === 'string' ? encoder.encode(value) : value; byteCount += bytes.length + name.length * 2 + 100; if (byteCount > PPTX_MAX_BYTES) fail('PPTX_SIZE_LIMIT', 'PPTX 파일이 128MB를 넘어요. 자료를 나누어 내보내 주세요.'); files.push({name, bytes}); };
   const warn = (pageNumber, elementId) => (code, message, extra = {}) => warnings.push({code, pageNumber, ...(elementId ? {elementId} : {}), message, ...extra});
@@ -406,10 +454,20 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
     const pageWarn = warn(pageNumber), relations = [['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']], shapes = [];
     if (design.notes) relations.push([`rId${relations.length + 1}`, 'notesSlide', `../notesSlides/notesSlide${pageNumber}.xml`]);
     const full = {x: 0, y: 0, w: slideSize.width, h: slideSize.height};
-    async function raster(result, name, item = {}, box = full, crop = '') {
+    async function raster(result, name, item = {}, box = full, crop = '', link = '') {
       const mediaName = result?.media || await addImage(result, warn(pageNumber, item.id));
       const relation = `rId${relations.length + 1}`; relations.push([relation, 'image', `../media/${mediaName}`]);
-      shapes.push(picture(box, shapes.length + 2, relation, name, item, crop));
+      shapes.push(picture(box, shapes.length + 2, relation, name, item, crop, link));
+    }
+    // 누르면 가는 곳(item.go) → 조각 전체에 거는 a:hlinkClick. 없으면 빈 글.
+    function linkOf(item) {
+      if (!item.go) return '';
+      if (JUMPS[item.go]) return `<a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=${JUMPS[item.go]}"/>`;
+      const inside = goesToPage(item.go), to = inside ? pageOf.get(item.go.slice(1)) : 0;
+      if (inside && !to) { warn(pageNumber, item.id)('LINK_TARGET_MISSING', '숨긴 장이나 이 파일에 없는 장으로 가는 링크는 뺐어요.'); return ''; }
+      const relation = `rId${relations.length + 1}`;
+      relations.push(inside ? [relation, 'slide', `slide${to}.xml`] : [relation, 'hyperlink', item.go, 'External']);
+      return `<a:hlinkClick r:id="${relation}"${inside ? ' action="ppaction://hlinksldjump"' : ''}/>`;
     }
     const options = {aspect: slideSize.aspect, signal, pageNumber};
     // 수식 하나를 PowerPoint 수식으로: TeX → MathML(mathml) → OMML. 옮기지 못하면 false(부르는 쪽이 그림으로 넣는다).
@@ -421,12 +479,13 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
       const rendered = await cancellable(renderItem(design, itemIndex, options), signal);
       const mediaName = await addImage(rendered, warn(pageNumber, item.id));
       const relation = `rId${relations.length + 1}`; relations.push([relation, 'image', `../media/${mediaName}`]);
-      shapes.push(equation(box, id, relation, rasterBox(rendered, slideSize), omml, item, item.id || `수식 ${id}`, sz));
+      shapes.push(equation(box, id, relation, rasterBox(rendered, slideSize), omml, item, item.id || `수식 ${id}`, sz, linkOf(item)));
       return true;
     }
     if (design.video || design.pa || design.tr || design.items.some(item => (item.an && item.an !== 'none') || item.em || item.ex || item.aw || (item.lp && item.lp !== 'none'))) pageWarn('STATIC_EXPORT', '움직임과 소리는 포함하지 않고 현재 그림을 저장해요.');
     // 웹사이트 장: PowerPoint 에는 사이트가 들어가지 않는다(표지 그림 · 주소만).
     if (design.web) pageWarn('WEB_AS_PICTURE', design.web.html ? `HTML 장은 표지 그림으로 저장해요. 파일: ${design.web.filename}` : `웹사이트 장은 표지 그림으로 저장해요. 주소: ${design.web.url}`);
+    if (mode === 'image' && design.items.some(item => item.go)) pageWarn('LINK_OMITTED', '장을 그림 한 장으로 저장해서 조각에 걸어 둔 링크는 넣지 못했어요.');
     if (mode === 'image') await raster(await cancellable(renderSlide(original, options), signal), `슬라이드 ${pageNumber}`);
     else {
       if (design.video || design.web || !/^#[a-f0-9]{6}$/i.test(backgroundOf(design.bg).bg)) {
@@ -436,18 +495,32 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
       for (let itemIndex = 0; itemIndex < design.items.length; itemIndex += 1) {
         abort(signal); const item = design.items[itemIndex], itemWarn = warn(pageNumber, item.id), id = shapes.length + 2;
         if (item.t === 'text') {
-          const frame = await cancellable(textFrame(item, slideSize, itemWarn), signal);
-          shapes.push(nativeText({...item, text: frame.text ?? item.text}, itemBox(item, slideSize, frame.height), id, slideSize, itemWarn, frame.whole));
-        } else if (item.t === 'shape' && nativeShapes.has(item.shape)) shapes.push(nativeShape(item, itemBox(item, slideSize), id, slideSize));
+          const frame = await cancellable(textFrame(item, slideSize, itemWarn), signal), box = itemBox(item, slideSize, frame.height), link = linkOf(item);
+          if (shaped(item)) {
+            const bare = unworded(item), body = textBody(item, slideSize, itemWarn, frame.whole, wordsFrame(item, box, slideSize));
+            // 뒤집지 않고 적는다: 이 도형들은 뒤집어도 모양이 같은데, PowerPoint 는 위아래로 뒤집은 도형의 글을 거꾸로 그린다.
+            if (nativeShapes.has(item.shape)) shapes.push(nativeShape({...bare, fx: false, fy: false}, box, id, slideSize, link, body));
+            else {
+              itemWarn('ELEMENT_RASTERIZED', '이 도형은 모양을 보존한 그림으로 저장하고, 안의 글은 그 위의 글상자로 저장해요.', {type: 'shape', shape: item.shape});
+              const rendered = await cancellable(renderItem({...design, items: design.items.map((other, n) => n === itemIndex ? bare : other)}, itemIndex, options), signal);
+              await raster(rendered, item.id || `그림 ${id}`, {}, rasterBox(rendered, slideSize), '', link);
+              const over = shapes.length + 2;
+              shapes.push(nativeText({...item, bgc: '', fx: false, fy: false}, box, over, body, link, `${item.id || `도형 ${id}`} 글`));
+            }
+          } else {
+            const inset = item.bgc ? Math.round(item.size * slideSize.width / 100 * .5) : 0, across = Math.round(inset * .44);
+            shapes.push(nativeText(item, box, id, textBody({...item, text: frame.text ?? item.text}, slideSize, itemWarn, frame.whole, {insets: {l: inset, t: across, r: inset, b: across}, room: item.w - (item.bgc ? item.size : 0)}), link));
+          }
+        } else if (item.t === 'shape' && nativeShapes.has(item.shape)) shapes.push(nativeShape(item, itemBox(item, slideSize), id, slideSize, linkOf(item)));
         else if (item.t === 'link') { shapes.push(nativeLink(item, id, slideSize)); if (item.label) shapes.push(nativeLinkLabel(item, shapes.length + 2, slideSize)); }
         else if (item.t === 'image' && item.mask === 'none') {
           const loaded = photos.get(item.url) || await photo(item, signal); photos.set(item.url, loaded); loaded.media ||= await addImage(loaded, itemWarn);
           const box = itemBox(item, slideSize), sourceAspect = loaded.width / loaded.height, targetAspect = box.w / box.h;
           const horizontal = sourceAspect > targetAspect, crop = Math.max(0, Math.round((1 - (horizontal ? targetAspect / sourceAspect : sourceAspect / targetAspect)) * 50000));
           const c=item.crop,explicit=c?`<a:srcRect l="${Math.round(c.x*100000)}" t="${Math.round(c.y*100000)}" r="${Math.round((1-c.x-c.w)*100000)}" b="${Math.round((1-c.y-c.h)*100000)}"/>`:null;
-          await raster(loaded, item.id || `사진 ${id}`, item, box, explicit??(crop ? `<a:srcRect ${horizontal ? `l="${crop}" r="${crop}"` : `t="${crop}" b="${crop}"`}/>` : ''));
+          await raster(loaded, item.id || `사진 ${id}`, item, box, explicit??(crop ? `<a:srcRect ${horizontal ? `l="${crop}" r="${crop}"` : `t="${crop}" b="${crop}"`}/>` : ''), linkOf(item));
         } else if (item.t === 'table' && !item.rot && item.op === 100 && Math.min(...item.cells.map(c => c.z || 1)) * item.size * slideSize.width / 12700 >= 100) {
-          shapes.push(nativeTable(item, itemBox(item, slideSize), id, slideSize, await cancellable(tableHeights(item, slideSize), signal), itemWarn));
+          shapes.push(nativeTable(item, itemBox(item, slideSize), id, slideSize, await cancellable(tableHeights(item, slideSize), signal), itemWarn, linkOf(item)));
         } else if (item.t === 'math' && typeof mathml === 'function' && await equationOf(item, itemIndex, id)) {
           // 고칠 수 있는 수식으로 넣었다(그림은 수식을 모르는 프로그램이 쓴다)
         } else {
@@ -457,7 +530,7 @@ export async function createPptx({slides, aspect = 16 / 9, size, title = '온바
           else if (item.t === 'table') itemWarn('TABLE_AS_PICTURE', '돌리거나 비치게 한 표, 글자가 아주 작은 표는 보이는 그대로 그림으로 저장해요. PowerPoint에서 고치려면 기울기와 투명도를 되돌리고 다시 내려받아요.');
           else itemWarn('ELEMENT_RASTERIZED', '이 요소는 모양을 보존한 그림으로 저장해요.', {type: item.t, ...(item.shape ? {shape: item.shape} : {})});
           const rendered = await cancellable(renderItem(design, itemIndex, options), signal);
-          await raster(rendered, item.id || `그림 ${id}`, {}, rasterBox(rendered, slideSize));
+          await raster(rendered, item.id || `그림 ${id}`, {}, rasterBox(rendered, slideSize), '', linkOf(item));
         }
       }
     }

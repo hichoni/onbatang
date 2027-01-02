@@ -36,7 +36,8 @@ function fieldDiff(before, after, skip) {
   for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (skip.has(k)) continue;
     if (!(k in after)) unset.push(k);
-    else if (!(k in before) || !same(before[k], after[k])) set[k] = after[k];
+    // 종류가 바뀌면(도형에 글을 쓰거나 지움) 칸을 모두 보낸다: 도형 글을 모르는 예전 판은 글로 바뀔 때 모양과 테두리를 버리므로, 다시 도형이 될 때 그 값이 있어야 한다.
+    else if (!(k in before) || before.t !== after.t || !same(before[k], after[k])) set[k] = after[k];
   }
   if (after.t === 'table' && TABLE_KEYS.some((k) => k in set)) for (const k of TABLE_KEYS) set[k] = after[k];
   return Object.keys(set).length || unset.length ? { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) } : null;
@@ -283,10 +284,17 @@ export function createWire(channel, { me, max = 60000, rate = 25, keepMs = 60000
  * 돌려주는 것: { changed() 내가 고쳤다(조금 모았다가 보낸다) · flush() · select(slide, sel) 내가 보는 장 · 고른 요소 · peers() · lockedBy(slide, id) · live() · close() }
  */
 /** 이 판이 아는 조각 가운데 옛 판이 모르는 것. 인사할 때 서로 알린다(적지 않는 판은 모르는 판이다). */
-export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors', 'room', 'who', 'qr', 'seat']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색 · 큰 글이 기억하는 틀의 자리 · 학생 이름이 든 글의 표시 · QR 의 주소 · 자리표의 이름 칸
+export const CO_CAPS = Object.freeze(['table', 'size3', 'bigchart', 'chartcolors', 'room', 'shapetext', 'list', 'foot', 'go', 'who', 'qr', 'seat']);     // 표 · 소수 셋째 자리까지의 글자 크기 · 차트의 글자 크게 · 차트의 직접 고른 색 · 큰 글이 기억하는 틀의 자리 · 글을 담은 도형 · 목록 표시 · 쪽 번호 표시 · 눌러서 가는 곳 · 학생 이름이 든 글의 표시 · QR 의 주소 · 자리표의 이름 칸
+// 모르는 판은 받은 그림에서 이 칸들을 버린다: 모두가 알 때만 지문을 견준다(hostPeers)
+const DROPPED = ['room', 'shapetext', 'list', 'foot', 'go', 'who', 'qr', 'seat'];
+// 글을 담은 도형을 모르는 판에서는 도형이 보통 글상자가 되어 이 칸들이 없다
+const WORD_CAPS = ['shapetext', 'list', 'foot', 'go'];
+const SHAPE_KEYS = ['shape', 'h', 'valign', 'line', 'lc', 'r', 'fx', 'fy', 'most'];
 const capsOf = (raw) => (Array.isArray(raw) ? raw.filter((c) => typeof c === 'string').slice(0, 20) : []);
 export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, beat = 10000, lost = 150000, helloEvery = 2000, joinMs = 30000, stuckMs = 20000, now = () => Date.now() }) {
   const host = role === 'host';
+  // 배포 전에 열어 둔 창도 이 파일은 새로 받을 수 있다. 도형 글 들을 아는지는 이 파일이 아니라 그 창의 편집기가 정한다(doc.words).
+  const myCaps = doc.words ? CO_CAPS : CO_CAPS.filter((cap) => !WORD_CAPS.includes(cap));
   const peers = new Map();         // id → { id, name, color, slide, sel, seen, host? }
   let seq = 0;                     // 마지막으로 끼워 넣은 차례 번호
   let base = null;                 // 마지막으로 보내거나 받은 그림(차이를 구할 때 견준다)
@@ -373,9 +381,11 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   // 시작한 사람: 들어온 사람이 고친 것을 끼워 넣고, 차례 번호를 붙여 모두에게 나눠 준다(보낸 사람에게도: 다 돌아왔는지 안다).
   function take(m) {
     let ops = cleanOps(m.ops);
-    // 옛 판은 차트의 '글자 크게'와 직접 고른 색을 몰라서 그 칸을 지운 것으로 보낸다. 지운 것이 아니므로 넘긴다.
-    const knows = peers.get(m.from)?.caps || [], blind = [['bigchart', 'big'], ['chartcolors', 'colors']].filter(([cap]) => !knows.includes(cap)).map(([, key]) => key);
-    if (blind.length) ops = ops.map((op) => (op.unset?.some((k) => blind.includes(k)) ? { ...op, unset: op.unset.filter((k) => !blind.includes(k)) } : op));
+    // 옛 판은 차트의 '글자 크게'와 직접 고른 색, 목록과 쪽 번호의 표시, 눌러서 가는 곳을 몰라서 그 칸을 지운 것으로 보낸다. 지운 것이 아니므로 넘긴다.
+    const knows = peers.get(m.from)?.caps || [], blind = [['bigchart', 'big'], ['chartcolors', 'colors'], ['list', 'list'], ['foot', 'foot'], ['go', 'go']].filter(([cap]) => !knows.includes(cap)).map(([, key]) => key);
+    // 글을 담은 도형을 모르는 판이 보낸 것이면 그 조각의 도형 쪽 칸도 지우지 않는다
+    const shapeKeys = (op) => { const it = knows.includes('shapetext') || op.o !== 'item' ? null : base?.slides.find((s) => s.id === op.s)?.items.find((v) => v.id === op.i); return it?.t === 'text' && it.shape ? SHAPE_KEYS : []; };
+    if (blind.length || !knows.includes('shapetext')) ops = ops.map((op) => { const keep = op.unset?.length ? [...blind, ...shapeKeys(op)] : []; return op.unset?.some((k) => keep.includes(k)) ? { ...op, unset: op.unset.filter((k) => !keep.includes(k)) } : op; });
     flush();                       // 내가 먼저 고친 것이 먼저다
     if (!knows.includes('who') || !knows.includes('seat')) ops = ops.map(keepNames);
     apply(ops);
@@ -384,7 +394,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
   }
   function sendFull(to) {
     flush();
-    wire.send({ k: 'full', to, seq, state: { ...base, slides: base.slides.map(shareSlide) }, info: doc.info?.() || {}, caps: CO_CAPS, peers: list() });
+    wire.send({ k: 'full', to, seq, state: { ...base, slides: base.slides.map(shareSlide) }, info: doc.info?.() || {}, caps: myCaps, peers: list() });
   }
   // 들어온 사람: 시작한 사람이 나눠 준 것을 차례대로 끼워 넣는다.
   function commit(m) {
@@ -435,7 +445,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     asked = now();
     asks++;
     for (let i = inbox.length - 1; i >= 0; i--) if (inbox[i].k === 'commit') inbox.splice(i, 1);
-    wire.send({ k: 'sync', name: me.name, caps: CO_CAPS });
+    wire.send({ k: 'sync', name: me.name, caps: myCaps });
   }
   function seen() {
     hostSeen = now();
@@ -454,12 +464,12 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     for (const id of [...peers.keys()]) if (!keep.has(id)) peers.delete(id);
     tellPeers();
   }
-  // 글자 크기를 성글게 적거나 큰 글의 자리(room)나 이름 표시, QR 의 주소를 버리는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
-  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors', 'room', 'who', 'qr', 'seat'].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
+  // 글자 크기를 성글게 적거나 큰 글의 자리(room)나 이름 표시, QR 의 주소, 글을 담은 도형과 목록의 표시를 버리는 옛 판과는 지문이 늘 다르다: 견주면 자료를 거듭 다시 받게 되므로 지문을 보내지 않는다(놓친 것은 차례로 안다).
+  function hostPeers() { wire.send({ k: 'peers', seq, peers: list(), ...([...peers.values()].some((p) => !p.host && !['size3', 'bigchart', 'chartcolors', ...DROPPED].every((c) => p.caps?.includes(c))) || inbox.length || timer || wire.waiting?.() ? {} : { hash: myHash() }) }); }
   function here() {
     clearTimeout(hereTimer);
     hereTimer = 0;
-    if (!ended) wire.send({ k: 'here', name: me.name, slide: mine.slide, sel: mine.sel, caps: CO_CAPS });
+    if (!ended) wire.send({ k: 'here', name: me.name, slide: mine.slide, sel: mine.sel, caps: myCaps });
   }
   // 시작한 사람: 처음 보는 사람이면 넣는다(인사 없이 고친 것이 먼저 오기도 한다: 창이 뒤에 숨었다 돌아온 사람).
   function welcome(m) {
@@ -492,7 +502,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
       if (phase !== 'live') return;
       peersFrom(m.peers);
       // 지문이 다르면 다시 받는다(내 것이 모두 돌아왔고, 같은 차례까지 받았을 때만 견준다)
-      if (typeof m.hash === 'string' && ['room', 'who', 'qr', 'seat'].every((c) => caps?.includes(c)) && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
+      if (typeof m.hash === 'string' && DROPPED.every((c) => caps?.includes(c)) && m.seq === seq && !pending.size && !inbox.length && !timer && myHash() !== m.hash) ask();
       return;
     }
     if (m.k === 'here') { const p = peers.get(m.from); if (p) { where(p, m); tellPeers(); } return; }
@@ -509,7 +519,7 @@ export function createCoSession({ role, wire, me, doc, on = {}, delay = 150, bea
     }, beat);
   } else {
     const started = now();
-    const hello = () => wire.send({ k: 'hello', name: me.name, caps: CO_CAPS });
+    const hello = () => wire.send({ k: 'hello', name: me.name, caps: myCaps });
     hello();
     helloTimer = setInterval(() => {
       if (phase !== 'waiting') { clearInterval(helloTimer); return; }

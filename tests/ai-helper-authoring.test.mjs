@@ -27,6 +27,12 @@ test('학생 이름이 든 글을 빼고 새로 쓴 글에도 이름 표시가 �
  const checked=checkEdits({ops:[{op:'remove',item:'p1.1'},add('축하해요, 김나래'),add('참 잘했어요')]},ctx,{slides});assert.equal(checked.ops.length,3);
  const made=applyEdits(slides,checked.ops,ctx).slides[0].items;assert.deepEqual(made.slice(-2).map(it=>[it.text,it.who]),[['축하해요, 김나래',true],['참 잘했어요',undefined]]);
 });
+test('QR 코드는 너비나 높이만 바꾸라는 답에도 네모를 지킨다',()=>{
+ configure({aspect:16/9,maxItems:24});const url='data:image/png;base64,aGVsbG8=',code={id:'eqrcode01',t:'image',url,qr:'https://example.com',qc:'#111111',x:80,y:75,w:13.5,h:24},photo={id:'ephoto001',t:'image',url,x:30,y:50,w:30,h:40},slides=[{id:'pqrpage01',bg:'#ffffff',items:[code,photo]}],ctx=editContext(slides,[0],{fonts:[['gothic','기본']]});
+ const after=(item,style)=>applyEdits(slides,checkEdits({ops:[{op:'style',item,style}]},ctx,{slides}).ops,ctx).slides[0].items;
+ for(const style of [{w:20},{h:30},{w:20,h:10}]){const it=after('p1.1',style)[0];assert.notEqual(it.w,13.5);assert.ok(Math.abs(it.h/it.w-24/13.5)<.02,JSON.stringify([style,it.w,it.h]));}
+ const it=after('p1.2',{w:20})[1];assert.deepEqual([it.w,it.h],[20,40],'여느 사진은 그대로');
+});
 test('whole-deck generation fills a truly empty page or inserts after content; stale or overfull decks never change',()=>{
  const blank=[{id:'pblank001',items:[]}],pages=[{id:'pnew00001',items:[text]},{id:'pnew00002',items:[text]}];
  assert.equal(insertAiPages(blank,structuredClone(blank),0,pages).slides.length,2);

@@ -25,7 +25,7 @@ import {htmlFlowPages} from './html-lesson-flow.js';
 import {designToHtmlFlow} from '../src/export.js';
 import {fitTables,growTables} from '../src/table-fit.js';
 import {fitRooms} from '../src/text-fit.js';
-import {cleanItems} from '../src/model.js';
+import {cleanItems, shaped} from '../src/model.js';
 import {activityDefinitionHash} from './lesson-results.js';
 import {openLessonResults} from './lesson-results-ui.js';
 import {cleanGaiActivity,gaiAppCover,gaiAppResult} from '../src/gai-app.js';
@@ -83,6 +83,9 @@ import { saveVoice, loadVoice, listVoices, removeVoices, ownVoices } from './voi
 import { moveToTrash, restoreRecords, listTrash, readTrashed, dropTrash, sweepTrash, shownRows } from './trash.js';
 import { openTrashPanel, askWithoutTrash } from './trash-panel.js';
 import { openStylePanel } from './style-panel.js';
+import { carryMarks, hasMarks, isMark, numberPages, reseatMarks, withoutCount } from './page-marks.js';
+import { goesToPage, goIndex } from '../src/go.js';
+import { liveLinks, goNode, openAddress, watchGo } from '../src/go-live.js';
 import { openMyTemplates } from './my-templates-panel.js';
 import { freshSlides, listTemplates, readTemplate, readTemplateCover, saveTemplate } from './my-shelf.js';
 import { zipStore } from './zip.js';
@@ -1032,8 +1035,9 @@ async function openCopyFromCard(button){
   button.disabled=true;
   try{
     const ids=button.linkDesignIds;
-    let named=0;for(const id of ids)named+=((await getDesign(id))?.slides||[]).filter(showsNames).length;      // 읽지 못하면 올리지도 않는다
-    if(!await askNamed(named)||S.open||S.phase!=='home')return;
+    const first=[];for(const id of ids)first.push(...((await getDesign(id))?.slides||[]));      // 읽지 못하면 올리지도 않는다
+    const agreed=new Set(namesOf(first));      // 묻고 나서 다른 창이나 기기에서 새로 들어온 이름은 올리지 않는다
+    if(!await askNamed(first.filter(showsNames).length)||S.open||S.phase!=='home')return;
     const session=await copyAction.open({designId:ids[0],title:button.linkTitle,autoRefresh:false,
       records:async()=>{
         // Always read the saved contents at upload time, including every PPT part.
@@ -1044,7 +1048,8 @@ async function openCopyFromCard(button){
           if(!record)throw Error('자료가 삭제되었거나 바뀌었어요. 목록을 새로 고친 뒤 다시 만들어 주세요.');
           records.push(record);
         }
-        return records;
+        if(namesOf(records.flatMap(row=>row.slides)).some(word=>!agreed.has(word)))throw Error('그사이에 학생 이름이 새로 들어왔어요. 이 창을 닫고 링크 공유를 다시 눌러 주세요.');
+        return countedParts(records);
       },onChange:()=>refreshHomeLinks(true)});
     if(session?.closed)await session.closed;
   }catch(error){console.warn(error);toast(String(error?.message||'링크 만들기를 열지 못했어요. 잠시 뒤 다시 시도해 주세요.').slice(0,200),4500);}
@@ -1483,6 +1488,7 @@ function openDesign(record, isNew) {
     outline: { open: () => openOutline(O) },
     roster: { open: () => openRoster(O) },
     deckStyle: { open: () => openDeckStyle(O) },
+    links: { pages: () => goPages(O) },
     myTemplates: { open: () => openMine(O) },
     // 영상 장면(그 장의 바탕에 까는 영상): 파일은 이 기기에 두고(videos.js), 어느 그림에 딸린 것인지 함께 적는다.
     // 저장하지 못하면 오류가 나고, 편집기가 영상을 넣지 않은 채 알린다(저장되지 않은 영상을 그림에 적어 두지 않는다).
@@ -1853,7 +1859,7 @@ async function writeAssistParts(O, parts, to) {
     if (!record) throw Error('다른 파트를 찾지 못했어요. 닫고 다시 열어 주세요.');
     const left = new Map(rows.map((row) => [row[from].id, row]));
     if (left.has(undefined) || left.size !== rows.length) throw Error('이름표가 없는 장이 있어 다른 파트는 바꾸지 못했어요.');
-    const same = (a, b) => { try { return JSON.stringify(cleanDesign(a)) === JSON.stringify(cleanDesign(b)); } catch { return false; } };
+    const same = (a, b) => { try { return JSON.stringify(cleanDesign(withoutCount(a))) === JSON.stringify(cleanDesign(withoutCount(b))); } catch { return false; } };
     const next = record.slides.map((page) => {
       const row = left.get(page.id);
       if (!row) return page;
@@ -2030,7 +2036,7 @@ async function reorderStrip(O,from,to,{replay=false}={}){
     const pages=materialPages(O);if(from<0||to<0||from>=pages.length||to>=pages.length||from===to)return;
     const pageOrder=movePage(pages.map(v=>v.page.id),from,to),deck=fileDecks().find(d=>d.id===O.materialDeck.fileDeck);
     if(deck)keepFileDeck({...deck,pageOrder});
-    O.materialDeck={...O.materialDeck,pageOrder};renderStrip(O);
+    O.materialDeck={...O.materialDeck,pageOrder};countPages(O);renderStrip(O);
     if(!replay)noteUndo(O,{t:'order',doc:O.record.id,from,to});
     return true;
   }
@@ -2039,7 +2045,7 @@ async function reorderStrip(O,from,to,{replay=false}={}){
   const pages=materialPages(O);if(from<0||to<0||from>=pages.length||to>=pages.length||from===to)return;
   O.leaving=true;app.inert=true;let done=false;
   try{await persistLocal(O);const deck=await materialNavigation.reorder({designId:O.record.id,materialRef:O.materialDeck.materialRef,pageIds:movePage(pages.map(v=>v.page.id),from,to)});
-    if(!O.closed&&S.open===O){O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};renderStrip(O);done=true;if(!replay)noteUndo(O,{t:'order',doc:O.record.id,from,to});toast('슬라이드 순서를 저장했어요. 원본과 이전 저장본은 그대로예요.');}
+    if(!O.closed&&S.open===O){O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};countPages(O);renderStrip(O);done=true;if(!replay)noteUndo(O,{t:'order',doc:O.record.id,from,to});toast('슬라이드 순서를 저장했어요. 원본과 이전 저장본은 그대로예요.');}
   }catch(error){toast(error?.message||'순서를 저장하지 못했어요. 원래 순서와 편집은 유지돼요.',5000);}
   finally{O.leaving=false;if(!O.closed&&S.open===O)app.inert=false;}
   return done;
@@ -2078,7 +2084,7 @@ async function loadMaterialNavigation(O) {
   // 전체 자료를 모르는 곳(공용 온바탕 · GBE-AI Lab 계정에서 가져온 파트들): 같은 PPT 의 파트들을 이어 모든 쪽을 보여 준다.
   if (!materialNavigation) {
     const loose=await looseDeck(O).catch(()=>null);
-    if(loose&&!O.closed&&S.open===O){O.materialDeck=loose;renderStrip(O);}
+    if(loose&&!O.closed&&S.open===O){O.materialDeck=loose;countPages(O);renderStrip(O);}
     return;
   }
   const loading=materialLoading(O,{title:'PPT 전체 슬라이드를 불러오고 있어요',detail:'저장된 모든 쪽을 순서대로 연결해요.'});
@@ -2088,11 +2094,11 @@ async function loadMaterialNavigation(O) {
     if(O.closed||S.open!==O)return;
     if(deck?.documents?.some(record=>record.id===O.record.id)){
       O.materialDeck={...deck,documents:deck.documents.map(migrateRecord)};
-      renderStrip(O);
+      countPages(O);renderStrip(O);
     }else if(!deck){
       // 이 기기에 PPT 원본(전체 자료)이 없는 파트(다른 기기에서 계정으로 받아 온 것): 같은 PPT 의 파트들을 이어 모든 쪽을 보여 준다.
       const loose=await looseDeck(O);
-      if(loose&&!O.closed&&S.open===O){O.materialDeck=loose;renderStrip(O);if(!loose.fileDeck)toast(LOOSE_NOTE,6500);}
+      if(loose&&!O.closed&&S.open===O){O.materialDeck=loose;countPages(O);renderStrip(O);if(!loose.fileDeck)toast(LOOSE_NOTE,6500);}
     }
   }catch(error){O.materialLoadError=error;if(!O.closed&&S.open===O)toast('PPT 전체 목록을 열지 못했어요. 현재 편집과 저장 자료는 유지돼요. 내 자료에서 다시 열어주세요.',5000);}
   finally{loading.finish();}
@@ -2111,9 +2117,16 @@ async function looseDeck(O){
 }
 const LOOSE_PUBLIC='여러 파트로 나뉜 PPT라 쪽 차례 바꾸기는 한 파트 안에서만 돼요. 모든 쪽을 보고 고치는 것은 그대로 할 수 있어요.';
 const looseBlock=O=>{if(O.materialDeck?.loose){toast(materialNavigation?LOOSE_NOTE:LOOSE_PUBLIC,6500);return true;}return false;};
+// 번호가 그대로면 앞서 만든 장을 다시 쓴다(장 목록의 작은 그림은 장 객체로 기억해 둔다)
+const counted=new WeakMap(),markWords=page=>page.items.filter(isMark).map(it=>it.text).join('\n');
+const sameCount=(page,made)=>{const had=counted.get(page);if(had&&markWords(had)===markWords(made))return had;counted.set(page,made);return made;};
 function materialPages(O){
   const pages=O.materialDeck.documents.flatMap(record=>(record.id===O.record.id?currentSlides(O):record.slides).map((page,index)=>({record,page,index})));
-  return orderPages(pages,withNewPages(O.materialDeck.pageOrder,O.materialDeck.documents.map(record=>record.id===O.record.id?currentSlides(O):record.slides)));
+  const rows=orderPages(pages,withNewPages(O.materialDeck.pageOrder,O.materialDeck.documents.map(record=>record.id===O.record.id?currentSlides(O):record.slides)));
+  // 다른 파트에 적혀 있는 쪽 번호는 그 파트를 마지막으로 열었을 때의 것이다: 보여 주고 내보낼 때는 지금 차례로 센다
+  const all=rows.map(v=>v.page),rest=all.filter((_,i)=>rows[i].record.id!==O.record.id),now=hasMarks(rest)?numberPages(rest,all):rest;
+  if(now===rest)return rows;
+  let at=0;return rows.map(v=>{if(v.record.id===O.record.id)return v;const page=now[at++];return page===v.page?v:{...v,page:sameCount(v.page,page)};});
 }
 // 전체 자료에 새로 더하거나 복제한 장(고정본의 쪽 차례에 아직 없는 장)은 맨 끝이 아니라 그 파트에서 바로 앞 장의 뒤에 둔다
 // (파트의 첫 장이면 그 파트의 다음 장 앞에). 쪽 차례(pageOrder)를 바꾸지 않고 보이는 차례만 정한다.
@@ -2198,7 +2211,7 @@ async function navigateMaterialPage(O,value) {
     O.persistedRecord=structuredClone(ready);O.record={...ready};delete O.record.slides;O.slides=ready.slides;O.at=value.index;
     O.dirty=false;O.saved=true;O.localOk=true;O.accountOk=null;O.nameInput.value=ready.name;
     setupApp(ready);markRatio(O,O.shapes);O.editor.setUploads(libraryOf(ready.uploads,ready.slides));showSlide(O);
-    setStatus(O,accountFor(ready)?'저장돼 있어요':'이 기기에 저장돼 있어요');upsert(ready);renderStrip(O);
+    setStatus(O,accountFor(ready)?'저장돼 있어요':'이 기기에 저장돼 있어요');upsert(ready);countPages(O);renderStrip(O);
   }catch{
     if(!O.closed&&S.open===O){setStatus(O,'현재 쪽을 저장하거나 다음 쪽을 열지 못했어요. 편집은 그대로 유지돼요.','bad');toast('저장 상태를 확인한 뒤 다시 이동해주세요.',5000);}
   }finally{loading.finish();O.leaving=false;if(!O.closed&&S.open===O)app.inert=false;}
@@ -2249,6 +2262,7 @@ function slideMenuGroups(O, { strip = false } = {}) {
     strip ? [] : [
       { icon: 'swap', label: '찾아 바꾸기', run: () => openFindReplace(O) },
       { icon: 'palette', label: '모양 한 번에 바꾸기', run: () => openDeckStyle(O) },
+      { icon: 'number', label: '쪽 번호 넣기', run: () => openDeckStyle(O, 'marks') },
       { icon: 'template', label: '내 틀', run: () => openMine(O) },
       { icon: 'check', label: '단축키 보기', hint: '?', run: () => openShortcuts() },
       { icon: 'check', label: '새 기능 보기', run: () => openWhatsNew() },
@@ -2296,6 +2310,7 @@ const EDITOR_KEYS = [
   ['Ctrl+G · Ctrl+Shift+G', '그룹으로 묶기 · 풀기'],
   ['두 조각 고르기 → 연결선', '두 조각을 화살표로 잇기(옮기면 따라와요)'],
   ['Ctrl+B', '굵게(글 · 여럿 고른 글)'],
+  ['Ctrl+K', '링크(누르면 다른 장이나 주소로 가기)'],
   ['I', '스포이드: 화면에서 색 찍기'],
   ['Alt (끄는 동안)', '맞춤선에 붙지 않게 하기'],
   ['Ctrl+휠 · Ctrl+= · Ctrl+-', '장을 크게 · 작게 보기'],
@@ -2357,11 +2372,11 @@ function openFindReplace(O) {
   requestAnimationFrame(() => find.focus());
 }
 // 모양 한 번에 바꾸기: 지금 연 자료(여러 파트면 지금 연 파트)의 모든 장에 색 · 글꼴 · 학교 로고를 입힌다(style-panel.js).
-function openDeckStyle(O) {
+function openDeckStyle(O, show = '') {
   if (O.closed || O.aiWorking || O.inlineImport || videoBusy(O)) return;
   const aspect = aspectOf(O.record);
   openStylePanel({
-    slides: () => currentSlides(O), at: O.at, aspect, fonts: fontList(), view: (slide) => slideView(slide, aspect, 360),
+    show, slides: () => currentSlides(O), at: O.at, aspect, fonts: fontList(), view: (slide) => slideView(slide, aspect, 360),
     note: O.materialDeck ? '여러 파트로 된 전체 자료는 지금 연 파트의 장에만 입혀요.' : '',
     onApply: async (make, { one, isClosed }) => {
       O.slides[O.at] = O.editor.getDesign();
@@ -2454,6 +2469,9 @@ const followKey = (id) => `follow:${id}`;      // 함께 보기의 허락은 공
 const heldTold = new Set();
 // 켜진 공유 링크가 없다는 것이 분명한가(모르면 있다고 본다)
 function linkOff(id) {
+  // 공유 단추가 제 링크를 알고 있으면 그 답을 쓴다. 아래의 목록은 첫 화면에서 읽은 것이고, 저절로 반영되지 않는 링크도 함께 센다
+  let live; try { live = shareAction?.live?.(id); } catch { /* 모르면 목록을 본다 */ }
+  if (typeof live === 'boolean') return !live;
   const ids = S.open ? deckRecords(S.open).map((r) => r.id) : [];
   try { return linkManagerAction?.status?.(ids.includes(id) ? ids : [id])?.state === 'none'; } catch { return false; }
 }
@@ -2461,7 +2479,7 @@ function shareSaved(record) {
   if (typeof shareAction?.saved !== 'function') return;
   if (!namesAllowed(record.id, record.slides)) {
     // 켜진 링크가 예전 모습으로 멈춰 있는 것을 모르고 지나가지 않게 자료마다 한 번 알린다
-    if (!heldTold.has(record.id) && !linkOff(record.id)) { heldTold.add(record.id); toast(`학생 이름이 새로 들어 있어서 공유 링크에는 아직 반영하지 않았어요. “${shareAction.label}”에서 확인하면 반영돼요.`, 7000); }
+    if (!heldTold.has(record.id) && !linkOff(record.id)) { heldTold.add(record.id); toast(`학생 이름이 든 글이 새로 들어오거나 바뀌어서 공유 링크에는 아직 반영하지 않았어요. “${shareAction.label}”에서 확인하면 반영돼요.`, 7000); }
     return;
   }
   heldTold.delete(record.id);      // 이름을 되돌렸다가 다음에 또 새 이름이 들어오면 그때 다시 알린다
@@ -2526,7 +2544,7 @@ function openMine(O) {
       const made = slides.map((s) => (Math.abs(from - aspect) < 1e-6 ? s : { ...s, items: reshapeItems(s.items, from, aspect, { fit: true }) }));
       let added = 0;
       changeSlides(O, (all, at) => {
-        const here = all[at], empty = !here.items.length && !here.video && !here.web && !here.live && !here.activity && !here.notes;
+        const here = all[at], empty = here.items.every(isMark) && !here.video && !here.web && !here.live && !here.activity && !here.notes;
         if (all.length + made.length - (empty ? 1 : 0) > MAX_SLIDES) return [all, -1];
         const next = all.slice(); next.splice(empty ? at : at + 1, empty ? 1 : 0, ...made); added = made.length;
         return [next, empty ? at : at + 1];
@@ -2575,7 +2593,7 @@ function openOutline(O) {
   const input = el('textarea', { class: 'cv-outline-input', rows: '11', 'aria-label': '개요', spellcheck: 'false', placeholder: `예)\n${OUTLINE_SAMPLE}` });
   const result = el('p', { class: 'cv-down-note', role: 'status', 'aria-live': 'polite' });
   const list = el('div', { class: 'cv-outline-thumbs' });
-  const blank = (d) => !d.items.length && !d.video && !d.activity && !d.notes;
+  const blank = (d) => d.items.every(isMark) && !d.video && !d.activity && !d.notes;
   // 장 모양: 테마 색 묶음(장마다 배치를 골라 꾸민다) 또는 "글만"(지금 바탕의 글 장). 고른 것은 이 기기에 기억한다.
   const STYLE_KEY = 'onbatang-outline-style-v1', known = (v) => v === 'plain' || OUTLINE_STYLES.some((t) => t.id === v);
   let style = (() => { try { const v = localStorage.getItem(STYLE_KEY); if (known(v)) return v; } catch { /* 기억하지 못해도 괜찮다 */ }
@@ -2853,12 +2871,59 @@ function patchSlideKept(O, patch) {
   O.editor.patchSlide(patch);
   noteUndo(O, { t: 'deck', doc: O.record.id, before, after: deckState(O) });
 }
+/** 장을 부를 이름: 가장 위에 있는 글(쪽 번호와 모든 장의 짧은 글은 빼고). 도형 안의 글과 수만 적은 글('1')은 다른 글이 없을 때만 쓴다. 없으면 ''. */
+function titleOf(page) {
+  const late = (it) => shaped(it) || !/\p{L}/u.test(it.text);
+  const top = (page?.items || []).filter((it) => it.t === 'text' && !isMark(it) && String(it.text || '').trim()).sort((a, b) => late(a) - late(b) || (Number(a.y) || 0) - (Number(b.y) || 0))[0];
+  return top ? Array.from(String(top.text).replace(/\s+/g, ' ').trim()).slice(0, 60).join('') : '';
+}
+/** 링크로 고를 수 있는 장들(보이는 차례대로): { id, name, hidden, here }. 여러 파트로 된 자료이면 모든 파트의 장이다. */
+const goPages = (O) => (O.materialLoadError ? [] : lessonPages(O)).map(({ record, page }, i) => ({ id: page.id, name: `${i + 1}. ${titleOf(page) || '글 없는 장'}`, hidden: !!page.hidden, here: record.id === O.record.id && page.id === O.slides[O.at]?.id }));
+/** 다른 파트에 적힌 쪽 번호를 지금 차례로 맞춘 자료들(링크, 함께 보기, 온바탕 파일에 담을 때). 저장된 것은 그대로 둔다: 그 파트를 열 때 맞춰 저장한다. */
+function countedRecords(O, records) {
+  if (!O.materialDeck || O.materialLoadError || !records.some((r) => hasMarks(r.slides))) return records;
+  return countedBy(materialPages(O).map((v) => v.page), records);
+}
+const countedBy = (all, records) => records.map((r) => { const slides = numberPages(r.slides, all); return slides === r.slides ? r : { ...r, slides }; });
+/** 첫 화면의 카드에서 만드는 링크: 저장된 파트들의 쪽 번호를 그 자료의 쪽 차례로 맞춘다. */
+async function countedParts(records) {
+  if (records.length < 2 || !records.some((r) => hasMarks(r.slides))) return records;
+  const file = fileDecks().find((d) => records.every((r) => d.documents.includes(r.id)));
+  const order = file ? file.pageOrder : (await materialNavigation?.load?.({ designId: records[0].id }).catch(() => null))?.pageOrder;
+  return countedBy(orderPages(records.flatMap((r) => r.slides), withNewPages(order, records.map((r) => r.slides))), records);
+}
+/** 쪽 번호를 셀 장들: 여러 파트로 된 자료이면 모든 파트의 장을 보이는 차례로(지금 파트는 slides 로 본다). */
+function pagesAround(O, slides) {
+  if (!O.materialDeck || O.materialLoadError || !hasMarks(slides)) return slides;
+  const mine = new Map(slides.map((page) => [page.id, page])), known = new Set(), out = [];
+  for (const { record, page } of materialPages(O)) {
+    if (record.id !== O.record.id) { out.push(page); continue; }
+    if (!mine.has(page.id)) continue;
+    // 막 더한 장은 아직 쪽 차례에 없다: 이 파트의 앞 장 바로 뒤로 센다
+    for (const s of slides) { if (known.has(s.id)) continue; known.add(s.id); out.push(s); if (s.id === page.id) break; }
+  }
+  for (const s of slides) if (!known.has(s.id)) out.push(s);
+  return out;
+}
+/** 장의 차례나 숨김이 바뀐 뒤 쪽 번호를 다시 적는다(page-marks.js). 되돌리기 기록에는 남기지 않는다: 되돌리면 그때의 차례로 다시 센다. */
+function keepNumbers(O) {
+  if (O.viewing || !O.editor) return false;
+  const list = currentSlides(O), next = hasMarks(list) ? numberPages(list, pagesAround(O, list)) : list;
+  if (next === list) return false;
+  const was = list[O.at], now = next[O.at];
+  if (now !== was) O.editor.merge(now, { items: new Map(now.items.filter((it, i) => it !== was.items[i]).map((it) => [it.id, it])), added: new Set(), order: now.items.map((it) => it.id) });
+  O.slides = O.slides.map((slide, i) => (i === O.at || next[i] === list[i] ? slide : next[i]));
+  return true;
+}
+// 여러 파트로 된 자료에서 전체 차례를 알게 됐거나 차례가 바뀌었을 때: 지금 파트의 번호가 달라졌으면 저장까지 한다
+const countPages = (O) => { if (keepNumbers(O)) touched(O); };
 function applyDeck(O, state) {
   keepStack(O);
   if(state.name!==undefined){O.record.name=state.name;O.nameInput.value=state.name;}
   if (state.shape) { takeShape(O, state.shape); O.reshaped = state.reshaped; }
   O.slides = state.slides.slice();
   O.at = Math.max(0, Math.min(state.at, O.slides.length - 1));
+  O.slides = numberPages(O.slides, pagesAround(O, O.slides));
   showSlide(O);
   renderStrip(O);
   touched(O);
@@ -2954,9 +3019,10 @@ function changeSlides(O, change) {
   O.slides[O.at] = O.editor.getDesign();
   const before = O.slides;
   const was = O.at;
-  const [next, at] = change(O.slides, O.at);
+  let [next, at] = change(O.slides, O.at);
   if (at < 0) { toast(`슬라이드는 ${MAX_SLIDES}장까지 만들 수 있어요.`, 3500); return; }
   if (next === O.slides) return;
+  next = numberPages(carryMarks(next, before, aspectOf(O.record)), pagesAround(O, next));
   // 장을 더하고 · 복제하고 · 지우고 · 옮긴 것도 Ctrl+Z 로 되돌린다(앞뒤의 장 목록을 적어 둔다)
   noteUndo(O, { t: 'deck', doc: O.record.id, before: { slides: before.slice(), at: was }, after: { slides: next.slice(), at } });
   O.slides = next;
@@ -2986,7 +3052,7 @@ async function offerSlideFlow(O){
         next.forEach((page,i)=>{if(JSON.stringify(page)!==JSON.stringify(snapshot[i])){const row=entries[i];if(!changes.has(row.record.id))changes.set(row.record.id,[]);changes.get(row.record.id).push({page,before:snapshot[i]});}});
         const plan=async(id,rows)=>{
           const record=await getDesign(id);if(!record)throw Error('자료가 다른 창에서 바뀌었어요. 닫고 다시 열어주세요.');
-          for(const {before}of rows){const current=record.slides.find(p=>p.id===before.id);if(!current||JSON.stringify(cleanDesign(current))!==JSON.stringify(cleanDesign(before)))throw Error('다른 창에서 고친 장이 있어요. 덮어쓰지 않았습니다. 닫고 다시 열어주세요.');}
+          for(const {before}of rows){const current=record.slides.find(p=>p.id===before.id);if(!current||JSON.stringify(cleanDesign(withoutCount(current)))!==JSON.stringify(cleanDesign(withoutCount(before))))throw Error('다른 창에서 고친 장이 있어요. 덮어쓰지 않았습니다. 닫고 다시 열어주세요.');}
           const byId=new Map(rows.map(v=>[v.page.id,v.page]));return {expected:record,record:{...record,slides:record.slides.map(page=>byId.get(page.id)||page),synced:false}};
         };
         // 다른 파트부터 본다: 거기서 막히면 지금 파트에도 아무것도 적지 않는다
@@ -3141,7 +3207,7 @@ function selectActivityRecord(O,record,pageId){
   clearTimeout(O.timer);clearTimeout(O.thumbTimer);O.dirty=false;O.saved=true;O.localOk=true;
   O.nameInput.value=ready.name;setupApp(ready);markRatio(O,O.shapes);
   O.editor.setUploads(libraryOf(ready.uploads,ready.slides));O.editor.setDesign(O.slides[O.at]);
-  upsert(ready);renderStrip(O);setStatus(O,'활동과 결과를 이 기기에 저장했어요');
+  upsert(ready);setStatus(O,'활동과 결과를 이 기기에 저장했어요');countPages(O);renderStrip(O);
 }
 /** 지금 파트를 저장소의 것(stored)으로 바꿔도 받아 둔 AI 결과를 그대로 넣을 수 있는가. */
 function storedFits(O,stored){
@@ -3444,7 +3510,7 @@ async function present(O) {
   let htmlPresentation=null;
   // 휴대폰 리모컨(호스트 · GBE-AI Lab): 휴대폰에서 다음 · 앞 · 그 장으로 · 검은 화면을 보내고, 발표는 지금 장 · 발표자 노트를 알려 준다.
   let remote = null, remoteJob = null,remoteCueView=null;
-  const pageTitle = (k) => { const t = (slides[k]?.items || []).filter((it) => it.t === 'text' && String(it.text || '').trim()).sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0))[0]; return t ? Array.from(String(t.text).replace(/\s+/g, ' ').trim()).slice(0, 60).join('') : ''; };
+  const pageTitle = (k) => titleOf(slides[k]);
   const remoteThumbs = new WeakMap(), remoteThumbJobs = new WeakSet();
   // Only rasterize the two teacher-visible pages when a remote is connected.
   // No original PPT, app code, student state or source asset URLs are sent.
@@ -3521,8 +3587,8 @@ async function present(O) {
     if (follow) { remote?.hide?.(); follow.show?.(); return; }   // 창은 한 번에 하나만 보인다(리모컨 창은 숨길 뿐 이어진다)
     if (followJob || asking) return;
     // 함께 보기도 링크에 올리는 일이다. 저절로 다시 켤 때는 이미 허락한 자료만 켠다
-    const named = namedPages(O), records = () => deckRecords(O).map((r) => ({ id: followKey(r.id), slides: r.slides }));
-    if (named && quiet && !records().every((r) => namesAllowed(r.id, r.slides))) return;
+    const named = namedPages(O), records = () => countedRecords(O, deckRecords(O)).map((r) => ({ id: followKey(r.id), slides: r.slides }));
+    if (named && quiet && !records().every((r) => namesAllowed(r.id, r.slides))) { toast('학생 이름이 든 글이 바뀌어서 함께 보기를 이어서 켜지 않았어요. 함께 보기를 누르면 확인하고 켜요.', 6000); return; }
     if (named && !quiet) {
       asking = true;
       const yes = await askNamed(named, overlay).finally(() => { asking = false; });
@@ -3535,7 +3601,11 @@ async function present(O) {
     const onEnd = () => { ended = true; if (!mine || follow !== mine) return; follow = null; watchFollow(false); paintFollow(); };
     try {
       followJob = showFollow.open({ designId: followDesignId(), title: O.materialDeck?.title || O.record.name,
-        records: () => linkRecordsFromEditor(O), place: followPlace, root: overlay, quiet, buttonClass: 'cv-show-key', notify: (text) => toast(text, 4500), onEnd,
+        records: async () => {
+          const list = await linkRecordsFromEditor(O);
+          if (!list.every((r) => namesAllowed(followKey(r.id), r.slides))) throw Error('그사이에 학생 이름이 새로 들어왔어요. 함께 보기를 끝내고 다시 켜 주세요.');
+          return list;
+        }, place: followPlace, root: overlay, quiet, buttonClass: 'cv-show-key', notify: (text) => toast(text, 4500), onEnd,
         onChange: () => { if (!closed && mine && follow === mine) paintFollow(); } });
       mine = await followJob;
       if (closed) mine?.close?.({ keep: true });
@@ -3712,7 +3782,17 @@ async function present(O) {
     if (mode === 'view') overlay.focus({ preventScroll: true });
   };
   const webKey = (label, title, onClick, data) => el('button', { class: 'cv-show-key', type: 'button', title, 'aria-label': title, dataset: data, onClick: (e) => { e.stopPropagation(); onClick(); } }, label);
-  const openSite = (url) => { try { window.open(url, '_blank', 'noopener'); } catch (error) { console.warn(error); } };
+  // 새 창을 열면 브라우저가 전체 화면을 풀기도 한다: 그것 때문에 발표가 끝나지 않게 방금 연 때를 적어 둔다(onFull)
+  const went = watchGo();
+  const openSite = (url) => { went.left(); try { window.open(url, '_blank', 'noopener'); } catch (error) { console.warn(error); } };
+  // 누르면 가는 링크(go.js): 지금 장과 방금 보던 장을 적어 두고, 갈 수 있는 것만 눌리게 한다.
+  let hereId = '', backId = '';
+  const goPlace = () => ({ ids: slides.map((s) => s.id), at: i, back: backId ? slides.findIndex((s) => s.id === backId) : -1, names: slides.map((s, k) => ({ id: s.id, name: `${k + 1}. ${pageTitle(k)}` })) });
+  const followLink = (go, e) => {
+    went.moved(e);
+    if (goesToPage(go)) { const p = goPlace(), to = goIndex(go, p.ids, p.at, p.back); if (to >= 0) jump(to); } else { went.left(); openAddress(go); }
+    overlay.focus({ preventScroll: true });
+  };
   // 웹 장의 단추 묶음(오른쪽 위 모서리): 둘러보기 켜기 · 끄기 스위치(ON/OFF가 색과 글로 보인다) · 새 창. 켠 동안에는 ◀ ▶ 도.
   // 사이트 한가운데를 가리지 않게 작은 아이콘으로 모서리에 두고, 보기 상태에서는 발표 막대처럼 화면 끝으로 마우스를 가져갈 때만 보인다.
   const webIcon = (name, title, onClick, data) => el('button', { class: 'cv-web-icon', type: 'button', title, 'aria-label': title, dataset: data, onClick: (e) => { e.stopPropagation(); onClick(); } }, ic(name));
@@ -3774,6 +3854,7 @@ async function present(O) {
   // 어느 길로 끝나든 함께 보기에 한 번 알린다.
   const draw = (dir = 0) => {
     steps = 0; still = dir < 0 && !!stage.firstElementChild;
+    if (slides[i].id !== hereId) { backId = hereId; hereId = slides[i].id; }
     try { drawPage(dir); } finally { tellFollow(); }
   };
   const drawPage = (dir) => {
@@ -3836,6 +3917,7 @@ async function present(O) {
     if (design.web) mountWeb(design.web, design.id);
     liveWebBoxes(view);                       // 장 안의 웹사이트 상자: 그 자리에 실제 사이트(바로 누르고 쓴다. 상자 밖을 누르면 다음 장)
     liveBackdrops(view);                      // 움직이는 바탕: 장이 열린 때부터 코드가 순간마다 그린다(장을 떼면 저절로 멈춘다)
+    liveLinks(view, goPlace());
     if (!dir || !old) {
       for (const n of [...stage.children]) drop(n);
       stage.append(view);
@@ -3913,6 +3995,7 @@ async function present(O) {
     // 아래 막대의 단추에 초점이 있을 때 스페이스 · 엔터는 그 단추를 누르는 글쇠다(다음 장으로 넘기지 않는다).
     if ((e.key === ' ' || e.key === 'Enter') && e.target?.closest?.('.cv-show-key')) { e.stopPropagation(); return; }
     if ((e.key === ' ' || e.key === 'Enter') && e.target?.closest?.('[data-effect-trigger]')) return;
+    if (e.key === 'Enter' && goNode(e.target)) { e.preventDefault(); e.stopPropagation(); followLink(goNode(e.target).dataset.go); return; }
     // 웹사이트를 둘러보는 중의 Esc 는 발표를 끝내지 않고 보기로 돌아간다.
     if (e.key === 'Escape' && web?.mode === 'use' && !web.html) { e.preventDefault(); e.stopPropagation(); webMode('view'); return; }
     // 유튜브를 틀었으면 스페이스 바는 멈추기 · 다시 틀기다(다음 장은 → · PageDown · 누르기).
@@ -3933,7 +4016,7 @@ async function present(O) {
     // 발표자 화면 창을 열거나 카메라 · 마이크 허락을 묻는 동안 브라우저가 전체 화면을 풀 수 있다: 그때는 창 안에서 이어 간다(F 로 다시 켠다).
     // 녹음하는 중에도 끝내지 않는다(녹음을 잃지 않게. Esc 나 끝내기로 끝낸다).
     // 함께 보기 창이 화면을 잡고 있을 때(큰 QR 을 띄웠거나 방금 Esc 로 닫음)도 끝내지 않는다: 그 Esc 는 큰 QR 을 닫으려던 것이다.
-    if (!tools?.presenting() && !tools?.camera() && !starting && !voice && !asking && !followHolds()) close();
+    if (!tools?.presenting() && !tools?.camera() && !starting && !voice && !asking && !followHolds() && !went.away()) close();
   };
   function close() {
     if(savingActivity)return;
@@ -3951,7 +4034,7 @@ async function present(O) {
     tube = [];
     for (const n of [...stage.children]) drop(n);
     document.removeEventListener('keydown', onKey, true);
-    document.removeEventListener('fullscreenchange', onFull);
+    document.removeEventListener('fullscreenchange', onFull);went.close();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     overlay.remove();
     O.htmlPresenting = false; syncHtmlWorkspace(O);
@@ -3961,7 +4044,7 @@ async function present(O) {
     stopVoice();clearInterval(voiceTick);
     if(stopping.length)Promise.all(stopping).then(()=>{if(takes.length)offerVoice(O,takes,entries.map((v)=>v.page.id));});
   }
-  const overlay = el('div', { class: `cv-show${slides.some(page=>page.activity)?' cv-show-lesson':''}`, role: 'dialog', 'aria-label': '발표 화면', tabindex: '-1', onClick: e => {if(tools?.claimClick(e))return;if(!e.composedPath().some(n=>n.classList?.contains('cv-show-activity')))go(1);} },
+  const overlay = el('div', { class: `cv-show${slides.some(page=>page.activity)?' cv-show-lesson':''}`, role: 'dialog', 'aria-label': '발표 화면', tabindex: '-1', onClick: e => {if(tools?.claimClick(e)||went.again(e))return;const link=goNode(e.target,e);if(link){followLink(link.dataset.go,e);return;}if(!e.composedPath().some(n=>n.classList?.contains('cv-show-activity')))go(1);} },
     stage,
     el('div', { class: 'cv-show-bar' }, btn(ic('left'), '앞 장', () => go(-1)), count, btn(ic('right'), '다음 장', () => go(1)), filmBtn));
   overlay.style.setProperty('--cv-show-ratio', String(aspect));
@@ -4099,7 +4182,7 @@ function setRatio(O, id) {
   // 틀의 배치와 크기의 한도가 설정의 모양을 따르므로, 셈하는 동안만 그 모양으로 바꿔 놓는다
   const inShape = (aspect, run) => { configure({ aspect }); try { return run(); } finally { configure({ aspect: now }); } }, inNew = (run) => inShape(to, run);
   const fit = (items, mine) => fitRooms(fitTables(items, to, mine), to, mine);
-  const remake = (how, slides, sources) => inNew(() => (how === 'layout' ? refitDeck(slides, sources, from, to, fit) : slides.map((d) => ({ ...d, items: reshapeItems(d.items, from, to, { fit: how === 'fit' }) }))));
+  const remake = (how, slides, sources) => inNew(() => reseatMarks(how === 'layout' ? refitDeck(slides, sources, from, to, fit) : slides.map((d) => ({ ...d, items: fitRooms(reshapeItems(d.items, from, to, { fit: how === 'fit' }), to, shaped) })), slides, from, to));
   const apply = (next) => {
     const before = { ...deckState(O), shape: shapeOf(O), reshaped: O.reshaped };
     keepStack(O);
@@ -4171,6 +4254,7 @@ function setStatus(O, text, cls = '') {
 }
 function touched(O) {
   if (O.closed||O.recoveryRequired) return;
+  if (keepNumbers(O)) renderStrip(O);
   syncHtmlWorkspace(O);
   O.co?.changed();                       // 같이 고치는 중이면 고친 것을 조금 모았다가 나눈다
   clearTimeout(O.thumbTimer);
@@ -4558,6 +4642,7 @@ function coRatio(O, state) {
 /** 모임(co-edit.js)이 보는 그림 쪽. ctx.O 는 들어온 사람이면 그림을 받은 뒤에 생긴다. */
 function coDoc(ctx, kit, { code = '' } = {}) {
   return {
+    words: true,                  // 이 편집기는 글을 담은 도형, 목록, 쪽 번호, 링크를 안다(co-edit.js 의 CO_CAPS)
     read: () => { const O = ctx.O; return { ratio: O.record.ratio, size: O.record.size, originalSize: O.record.originalSize, slides: currentSlides(O).map(kit.shareSlide) }; },
     // 끄는 중 · 메뉴가 열린 중 · 영상을 찍는 중에는 기다린다(손 밑의 것이 바뀌지 않게)
     ready: () => !ctx.O || ctx.O.closed || (ctx.O.editor.idle() && !ctx.O.editor.busy()),
@@ -4840,8 +4925,8 @@ async function linkRecordsFromEditor(O) {
   await flushSavedDesign(O.record.id, { keep: true });
   if (O.closed || S.open !== O) throw Error('EDITOR_BUSY');
   const current = { ...O.record, updatedAt: O.persistedRecord.updatedAt, slides: currentSlides(O), uploads: O.editor.getUploads().map(u => u.url) };
-  return (O.materialDeck?.documents || [current]).map(record =>
-    structuredClone(migrateRecord(record.id === O.record.id ? current : record)));
+  return countedRecords(O, (O.materialDeck?.documents || [current]).map(record =>
+    structuredClone(migrateRecord(record.id === O.record.id ? current : record))));
 }
 // 링크 공유(내보내기): 저장을 마친 뒤 현재 화면의 모든 파트를 호스트에 준다.
 async function openCopyFromEditor(O) {
@@ -4849,9 +4934,14 @@ async function openCopyFromEditor(O) {
   try {
     if (O.materialLoadingPromise) await O.materialLoadingPromise;
     if (O.closed || S.open !== O || !await askNames(O) || O.closed || S.open !== O) return;
-    const ids = deckRecords(O).map((r) => r.id);
+    const ids = deckRecords(O).map((r) => r.id), agreed = new Set(namesOf(deckRecords(O).flatMap((r) => r.slides)));
     await copyAction.open({ designId: ids[0], title: O.materialDeck?.title || O.record.name,
-      records: () => linkRecordsFromEditor(O) });
+      records: async () => {
+        const list = await linkRecordsFromEditor(O);
+        // 창을 연 뒤에 같이 고치는 사람이 넣은 이름은 묻지 않고 올리지 않는다
+        if (namesOf(list.flatMap((r) => r.slides)).some((word) => !agreed.has(word))) throw Error('그사이에 학생 이름이 새로 들어왔어요. 이 창을 닫고 링크 공유를 다시 눌러 주세요.');
+        return list;
+      } });
   } catch (error) { toast(String(error?.message || '링크 창을 열지 못했어요.').slice(0, 200), 4500); }
 }
 // 7일 링크(공용 온바탕 · 누구나): 이 자료의 모든 파트를 링크 하나로 보낸다. 만든 때부터 7일만 열리고 그 뒤에는 서버에서 지워진다(app/copy-link.js).
@@ -4889,8 +4979,10 @@ async function openGuestLink(O) {
     try { await job(); } catch (error) { console.warn(error); message.textContent = kit.guestMessage(error); if (/onbatang_copy_not_found/.test(String(error?.message))) { forget(mode); paint(); } }
     finally { box.inert = false; }
   };
+  let told = new Set(), typed = '';      // told: 이 창이 알린 장에 든 이름. 그 뒤에 같이 고치는 사람이 넣은 이름은 한 번 더 알린 뒤에 올린다
   const send = async (title) => {
     const kind = mode, list = await records();
+    if (namesOf(list.flatMap((r) => r.slides)).some((word) => !told.has(word))) { typed = title; if (saved[kind]) changed[kind] = true; paint(); throw Error('new_names'); }
     const made = await links.publish({ title, records: list, link: saved[kind], mode: kind,
       onProgress: (p) => { message.textContent = p.phase === 'card' ? '미리보기 그림을 만들고 있어요…' : `자료를 올리고 있어요 · 파트 ${p.completed + 1} / ${p.total}`; },
       card: () => cards.linkCard(list, { render: designToCanvas }) });
@@ -4902,13 +4994,14 @@ async function openGuestLink(O) {
   const until = (iso) => new Date(iso).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' });
   function paint() {
     if (closed) return;
+    told = new Set(namesOf(deckRecords(O).flatMap((r) => r.slides)));
     const named = namedPages(O), names = () => (named ? el('p', { class: 'cv-guest-note warn', dataset: { guestNames: '' }, text: namesNote(named) }) : '');
     tabs.replaceChildren(...LINK_MODES.map(([id, label, desc]) => el('button', { class: `cv-guest-mode${mode === id ? ' on' : ''}`, type: 'button', 'aria-pressed': String(mode === id), dataset: { guestMode: id },
       onClick: () => { if (mode === id) return; mode = id; message.textContent = ''; paint(); } }, el('b', { text: label }), el('small', { text: desc }))));
     const link = saved[mode], label = LINK_MODES.find(([id]) => id === mode)[1];
     if (!link) {
       const pages = O.materialDeck ? O.materialDeck.documents.reduce((n, r) => n + (r.id === O.record.id ? O.slides.length : r.slides.length), 0) : O.slides.length;
-      const title = el('input', { type: 'text', maxlength: '60', value: name(), 'aria-label': '링크 제목', dataset: { guestTitle: '' } });
+      const title = el('input', { type: 'text', maxlength: '60', value: typed || name(), 'aria-label': '링크 제목', dataset: { guestTitle: '' } });
       body.replaceChildren(
         el('p', { class: 'cv-guest-note', text: `보낼 자료: ${pages}쪽${ids.length > 1 ? ` · 파트 ${ids.length}개` : ''}` }),
         el('ul', { class: 'cv-guest-terms' },
@@ -5694,6 +5787,7 @@ async function makeOnbatangFile(O, { live = false } = {}) {
       if (!record) throw Error('다른 파트를 불러오지 못했어요. 자료를 다시 열고 해 주세요.');
       records.push(record);
     }
+    records.splice(0, records.length, ...countedRecords(O, records));
     const keys = [...new Set(records.flatMap((r) => deckVideos(r.slides)))], about = new Map((await listVideos().catch(() => [])).map((v) => [v.key, v]));
     const videos = [];
     for (const [i, key] of keys.entries()) {
@@ -6134,9 +6228,9 @@ async function printDeck(O,{layout='slides',edge='margin',cards={}}={}){
       // 카드는 찍히는 크기에 맞춘다(비율이 다른 장은 칸 안에 들어가는 크기로).
       const cardW=sheet?Math.min(sheet.w,sheet.h*aspect):0;
       const width=sheet?cardPixels({w:cardW,h:cardW/aspect},entries.length):exportSize(isBanner(aspect)?'banner':isPaper(aspect)?'large':'medium',aspect).width;
-      const {blob}=await designToBlob(value.page,{width,aspect,type:'image/png'});
+      const {blob,links}=await designToBlob(value.page,{width,aspect,type:'image/png',withEffects:layout==='slides'});
       const url=URL.createObjectURL(blob);urls.push(url);
-      pages.push({url,aspect,notes:value.page.notes||'',number:index+1});
+      pages.push({id:value.page.id,url,aspect,notes:value.page.notes||'',number:index+1,...(links&&!value.page.web&&!value.page.activity?{links}:{})});
     }
     if(abort.signal.aborted)return;
     status.textContent='인쇄 창을 여는 중이에요…';
@@ -6169,11 +6263,12 @@ async function makeHtmlLesson(O,{notes=false}={}){
       status.textContent=`${index+1} / ${entries.length}쪽을 수업에 담고 있어요…`;
       const aspect=aspectOf(value.record);setupApp(value.record);
       const {width}=exportSize('medium',aspect);
-      const {blob,effects}=await designToBlob(value.page,{width,aspect,type:'image/png',withEffects:true});
+      const {blob,effects,links}=await designToBlob(value.page,{width,aspect,type:'image/png',withEffects:true});
       const image=await new Promise((yes,no)=>{const reader=new FileReader();reader.onload=()=>yes(reader.result);reader.onerror=no;reader.readAsDataURL(blob);});
       const activity=value.page.activity;
       pages.push({id:value.page.id,image,aspect,...(notes?slideNotes(value.page):{}),...(topics.get(value.page.id)?{topic:topics.get(value.page.id)}:{}),...slideDur(value.page),...(value.page.source?.kind==='result'?{result:true}:{}),...(activity?{activity,binding:{documentId:value.record.id,pageId:value.page.id,activityId:activity.id,kind:activity.kind,definitionHash:await activityDefinitionHash(activity)}}:{})});
       if (effects) pages[pages.length-1].effects = notes?effects:effects.map(row=>({...row,effect:withoutCinemaNotes(row.effect)}));
+      if (links) pages[pages.length-1].links = links;
       if(flowPages.has(index)){
         const flow=await designToHtmlFlow(value.page,{width,aspect,signal:abort.signal});
         if(flow)pages[pages.length-1].flow=flow;
@@ -6212,7 +6307,7 @@ async function makePptx(O, {all, mode}) {
         selected.push(...structuredClone(draft.slides));parts.push(draft.slides);
       }
       progress.max=selected.length;
-      selected=orderPages(selected,withNewPages(O.materialDeck.pageOrder,parts));
+      selected=numberPages(orderPages(selected,withNewPages(O.materialDeck.pageOrder,parts)));
     }
     // 수식이 있으면 PowerPoint 에서 고칠 수 있는 수식으로 넣는다: TeX → MathML 은 MathJax(수식 창과 같은 것)를 이때 한 번만 받아 쓴다.
     let mathJax = null;
@@ -6440,7 +6535,7 @@ function readOpen() {
  * - copyAction: {open({designId,title,records(),autoRefresh?,onChange?}) → {closed?}}; 링크 공유. 카드에서는 autoRefresh:false로 기존 링크를 자동 갱신하지 않으며 onChange로 상태를 다시 읽고 closed 약속으로 초점을 복귀한다.
  * - copyLink: {url?,key?}; 공용 온바탕이 켠다. 주소의 ?copy=코드를 열면 그 자료를 이 기기에 사본으로 받아 바로 연다(app/copy-link.js).
  * - linkManagerAction: {open({opener,designIds?,title?,onCreate?}),status?(designIds),links?(designIds),setEnabled?({designIds,key,enabled}),subscribe?(listener),refresh?({force})}; 계정 링크 관리. status는 {state,label,detail}, links는 {key,url,label,enabled,pending?} 목록이다. setEnabled는 선택한 링크만 변경하며 결과·실패 재조회 후 알린다. 자료 카드는 묶음의 모든 id를 넘긴다.
- * - shareAction: {label,title?,open({designId,flush(),goTo(slideIndex,{upload})}),saved?(record)}; 편집기 위 막대의 공유 단추(GBE-AI Lab의 보기 전용 링크). saved 는 이 기기에 저장할 때마다 불린다(링크에 반영은 호스트가 모아서). 기본값은 숨김.
+ * - shareAction: {label,title?,open({designId,flush(),goTo(slideIndex,{upload})}),saved?(record),live?(designId)→boolean|undefined}; 편집기 위 막대의 공유 단추(GBE-AI Lab의 보기 전용 링크). saved 는 이 기기에 저장할 때마다 불린다(링크에 반영은 호스트가 모아서). live 는 그 자료에 저절로 반영되는 링크가 켜져 있는지이고, 모르면 undefined. 기본값은 숨김.
  */
 export function startMinican({ root = document.getElementById('app'), fonts = [], titleFont = '', storage = 'minican', onView: view = null, brand: mark = null, onBrandClick: hostHome = null, sync: account = null, resyncGap: resyncWait = 30000, importAction: importing = null, materialAction: material = null, lessonAction: lesson = null, accountAction: accountLibrary = null, cloudAction: cloudLibrary = null, shareAction: sharing = null, linkManagerAction: managingLinks = null, copyAction: copying = null, copyLink: copyIntake = null, accountBridge: bridging = null, showRemote: remoting = null, phoneRemote: phoning = null, coEdit: coing = null, coRelay: relaying = null, showAudience: audiencing = null, showFollow: following = null, wallAction: walling = null, materialNavigation: navigation = null, appMaker: maker = null, activityAuthoring: authoring = false, presentationAction: presenting = null, resume = false, embed = null, syncDelay = null } = {}) {
   if (app) throw new Error('minican already started');

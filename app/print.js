@@ -1,5 +1,6 @@
 // PDF·인쇄용 문서를 만든다(화면을 모르는 순수한 함수: 그림 주소와 노트를 받아 HTML 글을 돌려준다).
 // 쪽 나누기는 CSS @page · break-after 로 한다. 브라우저 인쇄 창의 "PDF로 저장"이 그대로 PDF 를 만든다.
+import { cleanGoSpots, goesToPage, goIndex } from '../src/go.js';
 export const PRINT_LAYOUTS = Object.freeze([
   { id: 'slides', name: '슬라이드 한 장씩', per: 1, hint: 'A4 한 쪽에 슬라이드 한 장을 크게 담아요. 세로로 긴 자료는 세로 종이에, 가로 자료는 가로 종이에 나와요.' },
   { id: 'notes', name: '노트와 함께', per: 1, hint: '세로 A4 위쪽에 슬라이드, 아래쪽에 발표자 노트를 담아요(발표 준비용).' },
@@ -67,6 +68,17 @@ export function cutLines(sheet, n = sheet.per) {
   return { cut: cut.join(''), crop: crop.join('') };
 }
 const escape = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// 누르면 가는 링크(PDF 로 저장하면 눌린다): links 는 장 그림 위의 자리들(src/go.js 의 cleanGoSpots), ids 는 담는 장들의 이름표.
+// 자리는 장의 %다. 그림과 똑같은 크기(w × h mm)의 상자 안에 그림과 링크를 함께 놓는다.
+function withAnchors(p, ids, img, w, h) {
+  const rows = cleanGoSpots(p.links).flatMap((row) => {
+    const to = goesToPage(row.go) ? goIndex(row.go, ids, p.number - 1) : -1;
+    if (goesToPage(row.go) && to < 0) return [];
+    return [`<a href="${to >= 0 ? `#p${to + 1}` : escape(row.go)}" title="${escape(row.label)}" style="left:${row.x}%;top:${row.y}%;width:${row.w}%;height:${row.h}%;transform:translate(-50%,-50%) rotate(${row.rot}deg)"></a>`];
+  });
+  const wide = Math.min(w, h * p.aspect), mm = (v) => `${Math.round(v * 100) / 100}mm`;
+  return rows.length && p.aspect > 0 ? `<span class="go" style="width:${mm(wide)};height:${mm(wide / p.aspect)}">${img}${rows.join('')}</span>` : img;
+}
 const safeUrl = (url) => (/^(blob:|data:image\/(png|jpeg);)/.test(String(url)) ? String(url) : '');
 
 /**
@@ -86,16 +98,24 @@ export function printHtml(title, pages, layout = 'slides', { edge = 'margin', ca
   // 현수막과 배너는 A4 에 얹지 않고, 여백 없이 뽑을 때 그 비율의 종이로 만든다(긴 쪽 500mm. 인쇄소에서 그대로 키운다).
   const banner = full && pages.length > 0 && pages.every((p) => p.aspect === pages[0].aspect) && (pages[0].aspect >= 3 || pages[0].aspect <= 0.34) ? pages[0].aspect : 0;
   const mm = (v) => Math.round(v * 10) / 10;
-  const slide = (p) => `<figure class="slide"><img src="${escape(safeUrl(p.url))}" alt="${p.number}쪽">${full ? '' : `<figcaption>${p.number}</figcaption>`}</figure>`;
+  // A4: 가로 297×210mm · 세로 210×297mm. 여백 10mm 를 뺀 높이에 맞춘다. 꽉 차게는 종이 높이에서 아주 조금만 뺀다(반올림으로 빈 쪽이 더 나오지 않게).
+  const heightOf = (wide) => (wide ? 210 : 297) - (full ? 0.2 : 22);
+  const height = banner ? mm(banner >= 1 ? 500 / banner : 500) - 0.2 : heightOf(landscape), margin = full ? '0' : '10mm';
+  // 장으로 가는 링크는 '#p3' 처럼 그 쪽의 이름표로 간다. 링크가 하나도 없으면 인쇄용 글은 예전과 같다.
+  const linked = single && pages.some((p) => p.links?.length), ids = linked ? pages.map((p) => p.id) : [];
+  const picture = (p) => {
+    const img = `<img src="${escape(safeUrl(p.url))}" alt="${p.number}쪽">`;
+    if (!linked || !p.links?.length) return img;
+    const wide = mixed ? !tall(p) : landscape, paper = banner ? (banner >= 1 ? 500 : 500 * banner) : (wide ? 297 : 210) - (full ? 0 : 20);
+    return withAnchors(p, ids, img, paper, (banner ? height : heightOf(wide)) - (full ? 0 : 6));
+  };
+  const slide = (p) => `<figure class="slide"${linked ? ` id="p${p.number}"` : ''}>${picture(p)}${full ? '' : `<figcaption>${p.number}</figcaption>`}</figure>`;
   const sheets = [];
   if (kind.id === 'notes') {
     for (const p of pages) sheets.push(`<section class="sheet notes">${slide(p)}<div class="note${p.notes ? '' : ' empty'}">${escape(p.notes || '노트 없음')}</div></section>`);
   } else {
     for (let i = 0; i < pages.length; i += kind.per) sheets.push(`<section class="sheet grid${mixed ? (tall(pages[i]) ? ' tall' : ' wide') : ''}">${pages.slice(i, i + kind.per).map(slide).join('')}</section>`);
   }
-  // A4: 가로 297×210mm · 세로 210×297mm. 여백 10mm 를 뺀 높이에 맞춘다. 꽉 차게는 종이 높이에서 아주 조금만 뺀다(반올림으로 빈 쪽이 더 나오지 않게).
-  const heightOf = (wide) => (wide ? 210 : 297) - (full ? 0.2 : 22);
-  const height = banner ? mm(banner >= 1 ? 500 / banner : 500) - 0.2 : heightOf(landscape), margin = full ? '0' : '10mm';
   // 비율이 다른 쪽이 섞였을 때만 쪽마다 종이 방향을 따로 정한다.
   const named = mixed ? [['tall', false], ['wide', true]].map(([id, wide]) => `
 @page ${id} { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: ${margin}; }
@@ -112,7 +132,10 @@ html, body { margin: 0; background: #fff; color: #1d2433; font-family: system-ui
 .slide figcaption { font-size: 8pt; color: #697399; }${full ? `
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .slide { gap: 0; }
-.slide img { width: 100%; height: 100%; max-height: none; border: 0; }` : ''}${named}
+.slide img { width: 100%; height: 100%; max-height: none; border: 0; }` : ''}${linked ? `
+.go { position: relative; display: block; flex: none; }
+.go img { width: 100%; height: 100%; max-height: none; }
+.go a { position: absolute; display: block; }` : ''}${named}
 .notes { display: grid; grid-template-rows: 125mm minmax(0, 1fr); gap: 6mm; }
 .note { padding: 4mm 5mm; border-top: .4mm solid #c9cfdc; font-size: 11.5pt; line-height: 1.6; white-space: pre-wrap; overflow: hidden; }
 .note.empty { color: #9aa0b4; }

@@ -738,7 +738,7 @@ export function slideLook(design) {
 }
 /** 글상자 하나의 글자 효과: 그 글상자에 고른 것(lk: 효과 이름 | 'none') → 없으면 장의 효과(slide). 글이 아니면 null. */
 export function itemLook(item, slide = null) {
-  if (item?.t !== 'text') return null;
+  if (item?.t !== 'text' || item.shape) return null;      // 도형 안의 글에는 입히지 않는다(빛이 도형의 윤곽에 번진다)
   const pick = cleanLook(item.lk);
   return pick ? lookById(pick) : slide;
 }
@@ -969,7 +969,7 @@ export function lookText(node, look, t, n = 0, { move = true, u = Infinity, plai
 // 그 카드의 글들(다른 카드 안의 것은 빼고), 놓인 차례대로.
 const textsOf = (card) => [...card.querySelectorAll('.fi-text')].filter((n) => n.closest('.fe-card') === card);
 // 글 요소 하나의 효과: 그 글상자에 고른 것(itemView 가 적는 data-lk) → 없으면 장의 효과.
-const nodeLook = (node, look) => { const pick = cleanLook(node.dataset.lk); return pick ? lookById(pick) : look; };
+const nodeLook = (node, look) => { if (node.classList.contains('in-shape')) return null; const pick = cleanLook(node.dataset.lk); return pick ? lookById(pick) : look; };
 // 글이 지금 보이는가(나타나기 효과 · 누를 때 나오기로 숨어 있으면 거짓). 움직임 효과가 돌고 있으면 그 글은 따로 나타나는 것이다.
 const visibleNow = (node) => { const cs = getComputedStyle(node); return cs.visibility !== 'hidden' && Number(cs.opacity) > 0.02; };
 const animated = (node) => !!node.getAnimations?.().some((a) => a.playState === 'running');

@@ -2,7 +2,8 @@
 import { el } from './dom.js';
 import {projectCamera} from './slide-flow.js';
 import { backgroundOf, cleanDesign, fontFamilyOf, settings, hangsPunctuation } from './model.js';
-import { shapeAsset, shapeSvg } from './shapes.js';
+import { shapeAsset, shapeSvg, wordsPad } from './shapes.js';
+import { listFlow } from './list-view.js';
 import { artSvg, loadArt, artReady } from './art.js';
 import { sceneView } from './scene.js';
 import { liveView, liveSeed, slideLook, itemLook, lookText, LIVE_STILL } from './live.js';
@@ -28,20 +29,21 @@ const YT_PLAY = '<svg viewBox="0 0 68 48" aria-hidden="true" focusable="false"><
 export function itemView(item, { lazy = false } = {}) {
   let node;
   if (item.t === 'text') {
+    // 도형을 입은 글상자(shape): 뒤에 도형을 깔고, 글은 그 안의 칸(.fi-words)에 놓는다. 보통 글상자는 글이 요소 바로 안에 있다.
+    const words = item.shape ? el('div', { class: 'fi-words', text: item.text }) : null;
     node = el('div', {
-      class: `fi fi-text al-${item.align}${item.bold ? ' bold' : ''}${item.italic ? ' italic' : ''}${item.under ? ' under' : ''}${item.bgc ? ' boxed' : ''}`,
-      text: item.text,
-    });
+      class: `fi fi-text al-${item.align}${item.bold ? ' bold' : ''}${item.italic ? ' italic' : ''}${item.under ? ' under' : ''}${item.shape ? ' in-shape' : item.bgc ? ' boxed' : ''}`,
+      text: words ? null : item.text,
+    }, words && el('span', { class: `fi-back fi-shape sh-${item.shape}`, 'aria-hidden': 'true', html: shapeSvg(item.shape) }), words);
     // 글꼴 파일을 받기 전이나 그 글꼴에 없는 글자, 보는 기기에 없는 원본 글꼴(PPT 의 맑은 고딕 · Calibri 등)은 장의 기본 글꼴로 보인다.
     const family = item.typeface || fontFamilyOf(item.font);
     if (family) node.style.fontFamily = `"${family}", ${CARD_FONT}`;
     node.style.color = item.color;
-    if (item.bgc) node.style.background = item.bgc;
+    if (item.bgc && !words) node.style.background = item.bgc;
     node.style.textShadow = textShadow(item);
     if (item.lk) node.dataset.lk = item.lk;     // 이 글상자의 글자 효과(live.js 의 lookCard 가 읽는다)
     if (item.lkloop) node.dataset.lkLoop = '1'; // 글자 효과의 계속 움직이기
-    if (item.runs?.length) paintRuns(node, item);
-    else if (!item.nowrap && hangsPunctuation(item)) hangParagraphEnds(node, item.text);
+    paintWords(words || node, item);
   } else if (item.t === 'link') {
     // 연결선: 두 조각 사이의 선(links.js 가 계산한 자리). 선 둘레만 눌린다(빈 네모는 밑의 조각을 가리지 않는다).
     node = el('div', { class: `fi fi-link${item.dash ? ' dash' : ''}`, html: linkSvg(item) });
@@ -83,8 +85,20 @@ export function itemView(item, { lazy = false } = {}) {
     const img = el('img', { class: item.crop ? 'fi-crop-source' : `fi fi-image mk-${item.mask}`, loading: lazy ? 'lazy' : null, src: item.url, alt: item.alt || '', draggable: 'false', onError: () => node.classList.add('broken') });
     node = item.crop ? el('div', {class:`fi fi-image fi-cropped mk-${item.mask}`}, img) : img;
   }
+  if (item.go) node.dataset.go = item.go;       // 누르면 가는 곳(go.js). 발표와 공유 화면에서만 눌린다(liveLinks)
   placeItem(node, item);
   return node;
+}
+/** 글이 놓이는 칸: 도형을 입은 글상자는 도형 안의 칸, 보통 글상자는 그 요소. */
+export const wordsOf = (node) => node?.querySelector?.(':scope > .fi-words') || node;
+/** 글 칸(host)에 글을 그린다: 목록 · 부분 서식 · 문장부호 내어 쓰기. open: 고치는 중인 목록(커서가 머리표 안에 들어가지 않게). */
+export function paintWords(host, item, { open = false } = {}) {
+  if (item.list) {
+    const style = runStyle(item);
+    host.style.textDecorationLine = style.each ? 'none' : '';
+    host.replaceChildren(listFlow(item, (from, to) => runNodes(item, style, from, to), { open }));
+  } else if (item.runs?.length) paintRuns(host, item);
+  else if (!item.nowrap && hangsPunctuation(item)) hangParagraphEnds(host, item.text);
 }
 
 // Chromium does not implement CSS hanging-punctuation. PresentationML's Office
@@ -95,17 +109,20 @@ export function itemView(item, { lazy = false } = {}) {
 // 부분 서식(runs): 서식이 다른 구간만 <span> 으로 감싼다. 굵기는 글상자의 굵기와 같은 단계로(가져온 PPT 글은 700, 그 밖은 900).
 // 문장 끝 문장부호 내어 쓰기는 부분 서식이 없는 글에만 한다.
 // 직접 쓴 긴 글상자(long: model.js 의 roomyText)는 표만 가져온 글과 같고 굵기는 보통 글상자와 같다.
-const slideWeight = item => item.source?.kind === 'pptx' || (item.layout === 'slide' && !item.long);
+const slideWeight = item => item.source?.kind === 'pptx' || (item.layout === 'slide' && !item.long && !item.shape);
+// each: 밑줄은 자식이 지울 수 없다(부모의 밑줄이 자식에게도 그어진다). 밑줄 친 글상자의 한 구간만 밑줄을 뺐으면 조각마다 긋는다.
+const runStyle = (item) => ({ heavy: slideWeight(item) ? '700' : '900', light: slideWeight(item) ? '400' : '500', each: !!item.under && !!item.runs?.some((r) => r.u === false) });
 export function paintRuns(node, item) {
-  const heavy = slideWeight(item) ? '700' : '900';
-  const light = slideWeight(item) ? '400' : '500';
-  // 밑줄은 자식이 지울 수 없다(부모의 밑줄이 자식에게도 그어진다). 밑줄 친 글상자의 한 구간만 밑줄을 뺐으면 조각마다 긋는다.
-  const each = item.under && item.runs.some((r) => r.u === false);
-  if (each) node.style.textDecorationLine = 'none';
+  const style = runStyle(item);
+  if (style.each) node.style.textDecorationLine = 'none';
   // 한 덩어리(.fi-runs)로 감싼다: 높이가 있는 글상자(PPT 에서 가져온 것)는 세로 맞춤 때문에 세로 flex 라, 조각이 따로 놓이면 조각마다 줄이 나뉜다.
   const flow = el('span', { class: 'fi-runs' });
   node.replaceChildren(flow);
-  flow.append(...runPieces(item.text, item.runs).map(({ text, run }) => {
+  flow.append(...runNodes(item, style));
+}
+// 글의 from ~ to 를 부분 서식까지 입힌 노드들
+function runNodes(item, { heavy, light, each }, from = 0, to = item.text.length) {
+  return runPieces(item.text, item.runs, from, to).map(({ text, run }) => {
     if (!run && !each) return document.createTextNode(text);
     const span = el('span', { class: 'fi-run', text });
     if (run?.b !== undefined) span.style.fontWeight = run.b ? heavy : light;
@@ -114,7 +131,7 @@ export function paintRuns(node, item) {
     if (under) { span.style.textDecorationLine = 'underline'; span.style.textUnderlineOffset = '.12em'; }
     if (run?.c) span.style.color = run.c;
     return span;
-  }));
+  });
 }
 function hangParagraphEnds(node, text) {
   const paragraphs = text.split('\n');
@@ -156,7 +173,16 @@ export function placeItem(node, item) {
   node.style.top = `${item.y}%`;
   node.style.opacity = item.op < 100 ? String(item.op / 100) : '';
   // 가운데 점에 맞추고 → 돌리고 → (좌우·상하) 뒤집는다.
-  node.style.transform = `translate(-50%, -50%) rotate(${item.rot}deg)${item.fx || item.fy ? ` scale(${item.fx ? -1 : 1}, ${item.fy ? -1 : 1})` : ''}`;
+  const back = item.t === 'text' && item.shape ? node.querySelector(':scope > .fi-back') : null, flip = item.fx || item.fy ? `scale(${item.fx ? -1 : 1}, ${item.fy ? -1 : 1})` : '';
+  node.style.transform = `translate(-50%, -50%) rotate(${item.rot}deg)${flip && !back ? ` ${flip}` : ''}`;
+  if (back) {
+    // 글을 담은 도형: 뒤집기와 꾸밈은 뒤에 깔린 도형에만 입힌다(글은 바로 선다). 글은 도형 모양에 맞춘 안쪽 자리에 놓는다
+    const pad = wordsPad(item, settings().aspect);
+    back.style.transform = flip;
+    back.style.color = item.bgc || item.lc || '';
+    dressShape(back, { ...item, color: item.bgc || item.lc, hollow: !item.bgc });
+    node.style.padding = `${pad.t}cqw ${pad.r}cqw ${pad.b}cqw ${pad.l}cqw`;
+  }
   if (item.t === 'text') {
     node.style.width = `${item.w}%`; node.style.fontSize = `${item.size}cqw`;
     node.style.height=item.h?`${item.h}%`:'';

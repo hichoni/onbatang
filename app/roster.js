@@ -3,6 +3,7 @@
 //   links: 명단의 칸마다 이어진 자리들 [[{ key, start, end }]]. key 는 글상자면 'items 의 차례', 표의 칸이면 '차례:줄:칸'.
 import { newId } from '../src/document.js';
 import { relink } from '../src/links.js';
+import { listLines } from '../src/lists.js';
 import { cleanItem, roomyText } from '../src/model.js';
 import { shiftRuns } from '../src/runs.js';
 import { cellAt, isHeadCell, setCellText, tableOwners } from '../src/table.js';
@@ -26,14 +27,23 @@ export function wordsOf(text) {
   }
   return out.map(({ one, ...word }) => word);
 }
+/** 글의 줄마다 목록의 머리표와 번호가 놓인 자리 [[start, end]]. 목록이 아니면 빈 목록. */
+const markersOf = (text, list) => (list ? listLines(text).filter((row) => row.item).map((row) => [row.at, row.at + row.item.head]) : []);
+/** wordsOf 와 같되, 목록이면 머리표와 번호를 뺀다. */
+export const bodyWords = (text, list) => { const marks = markersOf(text, list), words = wordsOf(text); return marks.length ? words.filter((w) => !marks.some(([s, e]) => w.start < e && w.end > s)) : words; };
 /**
  * 바꿀 수 있는 글 자리 모두: 글상자와 표의 칸(빈칸도). { key, item(items 의 차례), cell?: { r, c }, text, words: [{ start, end, text }] }
- * 잠긴 조각도 넣는다: 잠금은 실수로 밀리지 않게 하는 것이고, 여기서는 새로 만든 장의 글만 바뀐다.
+ * 잠긴 조각도 넣는다: 잠금은 실수로 밀리지 않게 하는 것이고, 여기서는 새로 만든 장의 글만 바뀐다. 쪽 번호와 모든 장의 짧은 글(foot)은 뺀다.
+ * 목록의 머리표와 번호는 낱말로 치지 않는다. 첫 줄에 머리표가 있으면 from 이 그 뒤의 자리다.
  */
 export function spotsOf(slide) {
   const out = [];
   (slide?.items || []).forEach((it, item) => {
-    if (it?.t === 'text') out.push({ key: String(item), item, text: it.text || '', words: wordsOf(it.text || ''), ...(it.who ? { who: true } : {}) });
+    if (it?.t === 'text') {
+      if (it.foot) return;
+      const text = it.text || '', first = markersOf(text, it.list)[0];
+      out.push({ key: String(item), item, text, words: bodyWords(text, it.list), ...(it.who ? { who: true } : {}), ...(first?.[0] === 0 ? { from: first[1] } : {}) });
+    }
     else if (it?.t === 'table') {
       const C = it.cols.length, owners = tableOwners(it);
       it.cells.forEach((cell, at) => {
@@ -141,13 +151,13 @@ export function guessSpots(slide, roster) {
   each(() => { const only = spots.filter((s) => /^\s*\d{1,2}\s*$/.test(s.text)); return only.length === 1 ? { key: only[0].key, start: only[0].words[0].start, end: only[0].words[0].end } : null; }, (kind) => kind === 'number');
   each(() => { const day = spots.find((s) => /^\s*\d{1,2}월\s*\d{1,2}일\s*$/.test(s.text)); return day && { key: day.key, start: 0, end: day.text.length }; }, (kind) => kind === 'birthday');
   // '금상', '대상' 처럼 짧은 것은 상 이름이 틀림없는 것과 명단에 똑같이 적힌 것만
-  each((c) => { const mine = new Set(roster.rows.map((row) => flat(row[c]))), prizes = [...mine].some((v) => /대상$/.test(v)), list = spots.filter((s) => !s.cell && /^[^\n]{1,30}상$/.test(s.text.trim()) && (/^[금은동특]상$/.test(flat(s.text)) || mine.has(flat(s.text)) || (prizes && /(?:^|\s)대상$/.test(s.text.trim())) || (flat(s.text).length > 2 && !/(?:^|\s)(?:세|항|일|이|대|현|상|예|증|영|책|의|인)상$/.test(s.text.trim())))); return new Set(list.map((s) => s.text.trim())).size === 1 ? { key: list[0].key, start: 0, end: list[0].text.length } : null; }, (kind) => kind === 'prize');
+  each((c) => { const mine = new Set(roster.rows.map((row) => flat(row[c]))), prizes = [...mine].some((v) => /대상$/.test(v)), list = spots.filter((s) => !s.cell && /^[^\n]{1,30}상$/.test(s.text.trim()) && (/^[금은동특]상$/.test(flat(s.text)) || mine.has(flat(s.text)) || (prizes && /(?:^|\s)대상$/.test(s.text.trim())) || (flat(s.text).length > 2 && !/(?:^|\s)(?:세|항|일|이|대|현|상|예|증|영|책|의|인)상$/.test(s.text.trim())))); return new Set(list.map((s) => s.text.trim())).size === 1 ? { key: list[0].key, start: list[0].from || 0, end: list[0].text.length } : null; }, (kind) => kind === 'prize');
   // 그 밖에는 칸 이름과 똑같이 적힌 글상자. 표의 칸이면 그 글은 제목이므로 옆의 빈칸을 쓴다.
   each((c, kind) => {
     const same = kind === 'name' ? [] : spots.filter((s) => label(s.text) === label(roster.head[c]));
     for (const spot of same) { const blank = besideLabel(slide, spot, spots); if (blank) return { key: blank.key, start: 0, end: blank.text.length }; }
     const plain = same.find((s) => !s.cell);
-    return plain ? { key: plain.key, start: 0, end: plain.text.length } : null;
+    return plain ? { key: plain.key, start: plain.from || 0, end: plain.text.length } : null;
   });
   return links;
 }
@@ -181,6 +191,13 @@ export function copyPage(slide) {
   page.items = relink(slide.items.map((it) => { const id = newId(); if (it.id) ids.set(it.id, id); return { ...clone(it), id, ...(it.id ? { origin: { elementId: it.id, ...(slide.id ? { pageId: slide.id } : {}) } } : {}) }; }), ids);
   return page;
 }
+// 이름 표시(who)를 할 글인가. 번호와 반, 상과 모둠과 맡은 일, 꿈과 취미와 칭찬만으로는 누구인지 알 수 없다. 생일과 별명은 알 수 있고, '김나래 팀'처럼 명단의 이름이 든 값도 알 수 있다
+const PLAIN = /^(?:역할|역할이름|맡은역할|맡은일|하는일|할일|1인1역|부서|직책|직급|직위|동아리|모둠이름|모둠명|팀|팀명|팀이름|등급|훈격|수상|상훈|부문|꿈|장래희망|과정|과정명|강좌|강좌명|프로그램|종목|악기|덕목|특기|취미|장점|강점|좋아하는(?:것|음식|색|동물|놀이|과목|운동|책|계절)|한마디|칭찬|칭찬한마디|칭찬글|칭찬문구|문구)$/;
+function ownWords(roster, col, value) {
+  const by = nameColumn(roster); if (col === by) return true;
+  if (!COUNT.test(flat(value)) && !/^[\uac00-\ud7a3]{1,6}반$/.test(flat(value)) && !['prize', 'team', 'room', 'class'].includes(kindOf(roster, col)) && !PLAIN.test(label(roster.head[col]))) return true;
+  return by >= 0 && roster.rows.some((row) => { const name = flat(row[by]); return name.length > 1 && flat(value).includes(name); });
+}
 /**
  * 명단의 한 줄(r)로 만든 장: { page, marks: [{ key, start, end, col, from, to }] }.
  * marks 는 넣은 글이 놓인 자리다(start, end 는 새 글에서, from, to 는 본의 글에서). 크게 보기의 테두리와 누른 곳 찾기에 쓴다.
@@ -196,7 +213,7 @@ export function makeSlide(slide, roster, r, links) {
       const old = before.slice(e.start, e.end), value = valueFor(old, roster.rows[r]?.[e.col]), tail = particle(old, value, before.slice(e.end));
       marks.push({ key, col: e.col, start: e.start + shift, end: e.start + shift + value.length, from: e.start, to: e.end });
       shift += value.length - (e.end - e.start);
-      if (value && (!COUNT.test(flat(value)) || e.col === nameColumn(roster))) who = true;
+      if (value && ownWords(roster, e.col, value)) who = true;
       return { start: e.start, end: e.end + tail.length, value: value + tail };
     });
     // 뒤에서부터 하나씩 바꾸며 부분 서식의 구간을 맞춘다(바꾼 글은 그 자리 첫 글자의 서식을 따른다)

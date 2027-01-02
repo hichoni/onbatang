@@ -47,7 +47,7 @@ export function polishMotion(slides, ctx, { keep = true } = {}) {
   for (const index of ctx.picks) {
     const slide = list[index], items = Array.isArray(slide?.items) ? slide.items : [], roles = rolesOf(slide);
     const kind = slide?.activity?.kind || '';
-    const texts = items.filter((it) => it.t === 'text' && said(it));
+    const texts = items.filter((it) => it.t === 'text' && !it.foot && said(it));
     // ---- 전환 ----
     let tr = '', trWhy = '';
     if (kind === 'quiz') { tr = 'flip'; trWhy = '퀴즈 장은 뒤집히며'; }
@@ -61,7 +61,7 @@ export function polishMotion(slides, ctx, { keep = true } = {}) {
     const plan = new Map();                                       // 자리 번호 → { 정할 값 …, why }
     const free = (i, key) => !(keep && items[i][key] !== undefined) && !(plan.get(i) && Object.hasOwn(plan.get(i), key));
     const set = (i, props, why) => {
-      if (!ctx.keyOf(index, i) || items[i].lock) return;
+      if (!ctx.keyOf(index, i) || items[i].lock || items[i].foot) return;
       const cur = plan.get(i) || {};
       let any = false;
       for (const [key, value] of Object.entries(props)) {

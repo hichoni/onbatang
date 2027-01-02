@@ -1,5 +1,6 @@
 import {convertPptx} from './client.js';
 import {DOCUMENT_LIMITS,cleanSize,isId,legacyId,newId} from '../../src/document.js';
+import {moveGo} from '../../src/go.js';
 import {migrateRecord} from '../designs.js';
 import {applyFontPlan,loadImportFontAssets} from './fonts.js';
 
@@ -38,7 +39,7 @@ export async function renderImportedMath(document,maths,{signal,load=async()=>{c
   const turned=!!m.rot;
   const x=turned?box.x:m.ax==='l'?left+w/2:m.ax==='r'?right-w/2:box.x,y=turned?box.y:m.ay==='t'?top+h/2:m.ay==='b'?bottom-h/2:box.y;
   const old=slide.items[at],round=v=>Math.round(v*100)/100;
-  slide.items[at]={id:old.id,layout:old.layout,source:old.source,assetRefs:old.assetRefs,t:'math',x:round(Math.max(0,Math.min(100,x))),y:round(Math.max(0,Math.min(100,y))),
+  slide.items[at]={id:old.id,layout:old.layout,source:old.source,assetRefs:old.assetRefs,...(old.go?{go:old.go}:{}),t:'math',x:round(Math.max(0,Math.min(100,x))),y:round(Math.max(0,Math.min(100,y))),
    w:Math.max(1,round(w)),h:Math.max(0.5,round(h)),rot:m.rot||0,color:m.color,tex:m.tex,m:got.m};
   done++;
  }
@@ -186,6 +187,12 @@ export function createPptxImportWorkflow({imports,convert=convertPptx,applyFonts
       }
       document.slides=part.pages.map(n=>pages.get(n));
       if(document.slides.some(p=>!p))fail('PAGE_NOT_AVAILABLE');
+      // 고르지 않은 쪽으로 가는 링크는 뺀다. 나누어 저장한 파트끼리는 한 자료로 이어 보이므로 고른 쪽 전체를 본다.
+      const chosen=new Map(job.selectedPages.map(n=>legacyId('p',`${inspection.source.sha256}:${n}`)).map(id=>[id,id])),lostLinks=[];
+      for(const slide of document.slides){
+       const count=()=>slide.items.filter(item=>item.go).length,was=count();
+       slide.items=moveGo(slide.items,chosen,{only:true});if(count()<was)lostLinks.push(slide.source.pageNumber);
+      }
       const before=clone(document),applied=fontPlan?applyFonts(document,fontPlan):document;
       // Font services return a document; wrappers may additionally report applied changes.
       let payload=migrateRecord(applied.document||applied);
@@ -197,6 +204,7 @@ export function createPptxImportWorkflow({imports,convert=convertPptx,applyFonts
       report.importModes=Object.fromEntries(part.pages.map(n=>[n,switched.includes(n)?'editable':importModes[n]||'editable']));
       for(const n of switched)report.warnings.push({code:'BLANK_IMAGE_SWITCHED',message:`${n}쪽은 PPT 화면이 한 가지 색으로만 보여서(영상 · 나중에 나타나는 요소) 글 · 도형으로 가져왔어요.`,pageNumber:n});
       for(const n of blankPages.filter(n=>rendered.has(n)))report.warnings.push({code:'BLANK_IMAGE',message:`${n}쪽의 PPT 화면이 한 가지 색으로만 보여요. 원본과 비교해 주세요.`,pageNumber:n});
+      for(const n of lostLinks)report.warnings.push({code:'LINK_TARGET_MISSING',message:`${n}쪽에서 가져오지 않은 쪽으로 가는 링크는 뺐어요.`,pageNumber:n});
       if(mathNote?.failed)report.warnings.push({code:'MATH_AS_PICTURE',message:`수식 ${mathNote.failed}개는 온바탕 수식으로 그리지 못해 원본의 그림으로 가져왔어요.`});
       for(const n of videoNotes)report.warnings.push({code:'VIDEO_NOT_SAVED',message:`${n}쪽의 영상을 이 기기에 저장하지 못해 표지 그림으로 가져왔어요. "바탕 영상"에서 다시 넣을 수 있어요.`,pageNumber:n});
       report.fontChanges=payload.slides.flatMap(p=>p.items.filter(e=>e.t==='text').flatMap(e=>{

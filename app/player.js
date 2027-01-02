@@ -9,12 +9,16 @@ import { scenePlayer } from '../src/scene.js';
 import { cleanDesign } from '../src/model.js';
 import { stepOpenQuestion, OPEN_PANEL, panelOpeners, panelMark } from '../src/effect-player.js';
 import { connectHtmlPresentation } from '../src/html-presentation.js';
+import { goesToPage, goIndex } from '../src/go.js';
+import { liveLinks, goNode, openAddress, watchGo } from '../src/go-live.js';
 
 /**
  * stage: 장을 그릴 자리(비워 두고 넘긴다) · slides: 장들(그림 기록의 slides, 보일 것만) · aspect: 가로 ÷ 세로.
  * onChange({ at, total, left, cue }): 장이 바뀌거나 누를 때 나오는 것이 나올 때마다(left: 이 장에 남은 누를 것).
  *   cue: HTML 발표면 { index, total, title, notes, nextTitle }, 아니면 null.
  * onKey({ key, code }): HTML 발표 안에서 누른 넘기기 키(연결된 뒤에는 HTML 이 아니라 여기로 온다). 없으면 next · prev 로 넘긴다.
+ * links: 참이면 링크를 건 조각이 눌린다(다른 장으로 가거나 주소를 새 창으로 연다). 그 누르기는 재생기 밖으로 나가지 않는다.
+ *   함께 보기처럼 자리를 남이 정하는 곳에서는 켜지 않는다.
  * 돌려주는 것: { at, total, next(), prev(), go(n), mark(), seek(place), destroy() } · next() · prev() 는 움직였으면 true.
  * mark(): 지금 자리 { at, still(모든 요소가 나온 채로 열렸나), steps(이 장이 열린 뒤 넘긴 걸음: 바탕 영상 틀기 · 누를 때 나오는 것 · 유튜브),
  *   cue?(HTML 발표의 장면), panel?([그 장에서 몇 번째 여는 것, 단계]: 열려 있는 구절 공개 · 질문 판) }.
@@ -23,7 +27,7 @@ import { connectHtmlPresentation } from '../src/html-presentation.js';
  *   판은 그 자리의 것을 열어 그 단계로 맞추고, 자리에 판이 없으면 열린 판을 닫는다.
  * HTML 발표 장에서는 next() · prev() 가 장면부터 넘기고, 첫 · 끝 장면에서 장을 넘긴다. 불러오는 동안(최대 15초)은 장을 넘기지 않는다.
  */
-export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = () => {}, onKey = null, edge = 1920 } = {}) {
+export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = () => {}, onKey = null, edge = 1920, links = false } = {}) {
   const pages = slides.map((s) => cleanDesign(s, { keepSpaces: true }));
   let at = 0, parts = null, turning = null, leaving = null, film = null, waiting = null, tube = [], timers = [], alive = true, outro = 0, steps = 0, still = false, wantCue = null;
   const shown = new WeakMap(), films = new WeakMap(), tubes = new WeakMap(), decks = new WeakMap();
@@ -59,6 +63,18 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     card.style.aspectRatio = String(aspect);
     return card;
   };
+  // 누르면 가는 링크(go.js)
+  let here = -1, back = -1;
+  const place = () => ({ ids: pages.map((p) => p.id), at, back });
+  const went = links ? watchGo() : null;
+  const press = (e) => {
+    if (e.type === 'click' && went.again(e)) { e.preventDefault(); e.stopPropagation(); return; }
+    const node = e.type === 'keydown' && e.key !== 'Enter' ? null : goNode(e.target, e), go = node?.dataset.go;
+    if (!go || cards().at(-1) !== node.closest('.fe-card')) return;
+    e.preventDefault(); e.stopPropagation(); went.moved(e);
+    if (goesToPage(go)) { const p = place(), to = goIndex(go, p.ids, p.at, p.back); if (to >= 0) api.go(to); } else openAddress(go);
+  };
+  if (links) for (const type of ['click', 'keydown']) stage.addEventListener(type, press);
   // 장을 뗀다(그 장의 영상 · 유튜브도 함께 치운다).
   const drop = (card) => {
     decks.get(card)?.destroy(); decks.delete(card);
@@ -144,7 +160,9 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
     steps = 0; still = calm; wantCue = null;
     settle();
     parts?.stop({ freeze: true }); // 실제 보이던 자세를 다음 장으로 잇는다
+    if (at !== here) { back = here; here = at; }
     const design = pages[at], card = view(design), old = cards().at(-1) || null;
+    if (links) liveLinks(card, place());
     shown.set(card, design);
     stage.append(card);
     if (!dir || !old) {
@@ -220,7 +238,9 @@ export function mountPlayer(stage, { slides = [], aspect = 16 / 9, onChange = ()
       return { at, still, steps, ...(Number.isSafeInteger(cue) ? { cue } : {}), ...(panel ? { panel } : {}) };
     },
     destroy() {
+      went?.close();
       alive = false;
+      for (const type of ['click', 'keydown']) stage.removeEventListener(type, press);
       panelWatch?.disconnect();
       clearTimeout(outro);
       for (const t of timers) clearTimeout(t);

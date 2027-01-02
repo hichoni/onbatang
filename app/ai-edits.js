@@ -9,10 +9,11 @@
 //   { op: 'move',  items: [...], step?, … }                  여러 조각을 같은 움직임으로, 차례대로 step 초씩 늦춰서(한 줄의 카드 · 사진)
 //   { op: 'slide', slide, tr?, pa?, topic?, notes? }         장의 전환 · 조합 효과 · 주제 · 발표자 노트
 // item · slide 는 요청마다 새로 붙이는 짧은 이름표(p1, p1.3)다. 저장된 이름표가 없는 그림에서도 쓸 수 있다.
-import { cleanDesign, cleanItem, itemLabel, textLimit, settings } from '../src/model.js';
+import { cleanDesign, cleanItem, itemLabel, shaped, textLimit, settings } from '../src/model.js';
 import { ENTERS, IDLES, EMPHASES, EXITS, TRANSITIONS, COMBOS, SPEEDS, STILL, DELAY_MAX } from '../src/motion.js';
 import { cleanNotes, cleanTopic, nameTexts, newId, LOGO_ALT } from '../src/document.js';
 import { cleanRuns } from '../src/runs.js';
+import { hasListLine, listLines, setList, tidyList } from '../src/lists.js';
 import {stylePatch} from '../src/ai-style.js';
 import {validateNativeItem} from '../src/ai-compose.js';
 
@@ -48,15 +49,16 @@ const flat = (it) => THIN.has(it.shape) || (it.h <= 2.6 && it.w >= it.h * 2);   
 
 /**
  * 장의 조각마다 구실을 가린다(자리 순서대로의 배열).
- * 글: title(제목) · kicker(제목 위의 작은 글) · section-number(구역 표지의 큰 번호) · number(큰 숫자) · chip(배경색 글) · closing(맨 아래 한 줄) · caption(아주 작은 글) · body
+ * 글: title(제목) · kicker(제목 위의 작은 글) · section-number(구역 표지의 큰 번호) · number(큰 숫자) · chip(배경색 글 · 글을 담은 도형) · closing(맨 아래 한 줄) · caption(아주 작은 글) · body
+ *     foot(쪽 번호와 모든 장의 짧은 글. 장의 내용이 아니라 로고처럼 놓아둔 것이라 제목 찾기와 보낼 것에서 뺀다)
  * 도형: arrow · bar(제목 밑 띠 · 선) · back(바탕) · frame(사진 틀) · card(다른 조각이 올라앉은 판) · icon(작은 그림 도형) · picture(큰 그림 도형) · deco
  * 그 밖: photo · back-photo · link · emoji · art · chart · math · video · web
  */
 export function rolesOf(slide) {
   const items = Array.isArray(slide?.items) ? slide.items : [];
-  const texts = items.map((it, i) => ({ it, i })).filter((v) => v.it.t === 'text' && said(v.it));
-  // 제목이 될 수 있는 글: 칩 · 구역 번호 · 큰 숫자는 뺀다
-  const plain = texts.filter((v) => !v.it.bgc && !(SECTION_NO.test(said(v.it)) && v.it.size >= 20) && !(NUMBERISH.test(said(v.it)) && v.it.size >= 5));
+  const texts = items.map((it, i) => ({ it, i })).filter((v) => v.it.t === 'text' && !v.it.foot && said(v.it));
+  // 제목이 될 수 있는 글: 칩(글을 담은 도형도) · 구역 번호 · 큰 숫자는 뺀다
+  const plain = texts.filter((v) => !v.it.bgc && !shaped(v.it) && !(SECTION_NO.test(said(v.it)) && v.it.size >= 20) && !(NUMBERISH.test(said(v.it)) && v.it.size >= 5));
   const upper = plain.filter((v) => v.it.y <= 42);
   const biggest = (list) => list.reduce((best, v) => (!best || v.it.size > best.it.size + 0.05 ? v : best), null);
   const high = biggest(upper), big = biggest(plain.filter((v) => (said(v.it).match(/\p{L}/gu) || []).length > 1));
@@ -70,9 +72,10 @@ export function rolesOf(slide) {
   return items.map((it, i) => {
     if (it.t === 'text') {
       const s = said(it);
+      if (it.foot) return 'foot';
       if (i === title) return 'title';
       if (SECTION_NO.test(s) && it.size >= 20) return 'section-number';
-      if (it.bgc) return 'chip';
+      if (it.bgc || shaped(it)) return 'chip';
       if (NUMBERISH.test(s) && it.size >= 5) return 'number';
       if (head && it.y < head.y && it.size <= Math.max(2.5, head.size * 0.62)) return 'kicker';
       if (it.y >= 84 && it.align === 'c' && it.w >= 50 && it.size >= 1.9) return 'closing';
@@ -95,11 +98,11 @@ export function rolesOf(slide) {
     return it.t;
   });
 }
-/** 그 장의 제목 글(없으면 첫 글, 그것도 없으면 빈 글). */
+/** 그 장의 제목 글(없으면 첫 글, 그것도 없으면 빈 글). 도형 안의 글은 다른 글이 없을 때만 본다. */
 export function titleOf(slide) {
   const items = Array.isArray(slide?.items) ? slide.items : [];
   const at = rolesOf(slide).indexOf('title');
-  const text = at >= 0 ? items[at] : items.find((it) => it.t === 'text' && said(it));
+  const words = items.filter((it) => it.t === 'text' && !it.foot && said(it)), text = at >= 0 ? items[at] : words.find((it) => !shaped(it)) || words[0];
   return text ? said(text).replace(/\s+/g, ' ').slice(0, 60) : '';
 }
 /** 바탕이 어두운 장인지(글자색을 고를 때와 같은 밝기 기준). 바탕색을 모르면 글자색으로 어림한다. */
@@ -182,8 +185,8 @@ export function editContext(slides, picks, { title = '', aspect = 16 / 9, limits
       const itemKeys = new Array(items.length).fill('');
       keys.set(index, { key, items: itemKeys });
       const roles = rolesOf(slide);
-      // 조각이 너무 많으면 꾸밈부터 덜어 낸다(자리 순서는 그대로 둔다)
-      let keep = items.map((_, i) => i).filter(i=>!selectedIds||selectedIds.includes(items[i].id));
+      // 조각이 너무 많으면 꾸밈부터 덜어 낸다(자리 순서는 그대로 둔다). 쪽 번호는 이름표를 주지 않아 고칠 수도 없다
+      let keep = items.map((_, i) => i).filter(i=>roles[i]!=='foot'&&(!selectedIds||selectedIds.includes(items[i].id)));
       if (keep.length > limits.items) {
         const order = keep.slice().sort((a, b) => (WEIGHT[roles[a]] ?? 2) - (WEIGHT[roles[b]] ?? 2) || a - b).slice(0, limits.items);
         dropped += keep.length - order.length;
@@ -229,6 +232,8 @@ const line = (v, max) => Array.from(String(v ?? '').replace(/\s+/g, ' ').trim())
 const pickId = (v, set) => (typeof v === 'string' && set.has(v) ? v : undefined);
 const NO_ITEMS = new Set(['quiz', 'gai-app', 'pixel-art']);   // 활동 장의 조각(표지)은 활동이 그린다: 건드리지 않는다
 const NO_WORDS = new Set(['wall']);                           // 한바탕 장의 표지(주소 · 코드)는 글을 바꾸지 않는다(움직임만)
+// QR 코드는 너비나 높이만 바꾸면 가장자리가 잘려 휴대폰이 읽지 못한다: 바뀐 쪽에 맞춰 다른 쪽도 함께 바꾼다.
+const square = (style, it) => (!it?.qr || !(it.w > 0 && it.h > 0) || !style ? style : Number.isFinite(style.w) ? { ...style, h: style.w * it.h / it.w } : Number.isFinite(style.h) ? { ...style, w: style.h * it.w / it.h } : style);
 
 /**
  * 받은 답({ say, ops })을 검사해 쓸 수 있는 지시만 남긴다. 모르는 지시 · 이번에 보내지 않은 이름표 · 모르는 효과 이름은 버린다.
@@ -282,7 +287,7 @@ export function checkEdits(answer, ctx, { limits = EDIT_LIMITS, slides = [] } = 
       if(ctx.locked(o.item)||kindOf(at.slide)){drop('지울 수 없는 요소');continue;}
       ops.push({op:'remove',item:o.item,...(why?{why}:{})});
     }else if(o.op==='style'){
-      const patch=ctx.locked(o.item)?null:stylePatch(o.style,slides[at.slide]?.items[at.item],ctx.request.deck.aspect,ctx.request.fonts||[]);
+      const patch=ctx.locked(o.item)?null:stylePatch(square(o.style,slides[at.slide]?.items[at.item]),slides[at.slide]?.items[at.item],ctx.request.deck.aspect,ctx.request.fonts||[]);
       if(!patch||kindOf(at.slide)){drop('적용할 수 없는 배치');continue;}
       ops.push({op:'style',item:o.item,style:patch,...(why?{why}:{})});
     }else if (o.op === 'text') {
@@ -336,6 +341,14 @@ function carryRuns(item, text) {
     if (at >= 0) out.push({ ...r, s: at, e: at + word.length });
   }
   return out;
+}
+// 목록인 글을 바꿀 때: 번호와 단계를 가지런히 하고, 답에 머리표가 빠졌으면(또는 '- ' 로 왔으면) 전에 쓰던 머리표를 다시 단다
+function keepList(old, text) {
+  if (hasListLine(text)) return tidyList(text).text;
+  const rows = listLines(old), first = rows.findIndex((r) => r.item), lines = text.split('\n');
+  if (first < 0 || lines.length <= first) return text;             // 목록 위의 글만 남았다
+  const made = lines.map((l, i) => (i < first ? l : l.replace(/^\s*[-*]\s+/, '')));
+  return setList(made.join('\n'), made.slice(0, first).reduce((n, l) => n + l.length + 1, 0), made.join('\n').length, rows[first].item.kind).text;
 }
 const MOVE_WORDS = { an: (v) => (v === STILL ? '가만히 나타나기' : v === 'fade' ? '서서히 나타나기' : `나타나기 ‘${NAMES.an.get(v)}’`), lp: (v) => (v === STILL ? '계속 움직이지 않기' : `계속 ‘${NAMES.lp.get(v)}’`),
   em: (v) => `누르면 ‘${NAMES.em.get(v)}’`, ex: (v) => `사라지기 ‘${NAMES.ex.get(v)}’`, sp: (v) => (v === 'fast' ? '빠르게' : '느리게') };
@@ -401,13 +414,14 @@ export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null
     }else if(o.op==='style'){
       const patch=stylePatch(o.style,item,ctx.request.deck.aspect,ctx.request.fonts||[]);
       if(!patch||ctx.locked(o.item)){dropped.push('적용할 수 없는 배치');return;}
-      const clean=cleanItem({...item,...patch},{keepSpaces:true});if(!clean||JSON.stringify(clean)===JSON.stringify(item))return;
+      // 도형 안의 글이 기억하던 크기(most)는 새로 고른 크기로 바뀐다
+      const clean=cleanItem({...item,...patch,...(patch.size&&item.most?{most:undefined}:{})},{keepSpaces:true});if(!clean||JSON.stringify(clean)===JSON.stringify(item))return;
       slide.items[at.item]=clean;
       const names={x:'가로 위치',y:'세로 위치',w:'너비',h:'높이',size:'글자 크기',color:'색',align:'정렬',bold:'굵게',rot:'회전',op:'불투명도',font:'글꼴'};
       say(at.slide,n,'배치·디자인',Object.entries(patch).map(([k,v])=>`${names[k]}: ${item[k]??'기본'} → ${v}`),o.why);
     }else if (o.op === 'text') {
       if (item.t !== 'text' || item.lock) { dropped.push('글상자가 아니거나 잠긴 조각'); return; }
-      const text = Array.from(o.text).slice(0, textLimit(item)).join('');
+      const text = Array.from(item.list ? keepList(item.text, o.text) : o.text).slice(0, textLimit(item)).join('');
       if (text === item.text) return;
       const runs = carryRuns(item, text), was = item.text;
       item.text = text;
