@@ -32,6 +32,8 @@ export function bindEditorWorkspace(shell) {
   const openTools=()=>{shell.classList.remove('folded');shell.querySelector('.fe-tool-group.on')?.setAttribute('aria-expanded','true');if(compact.matches){setDrawer('pages',false);setDrawer('properties',false);}};
   on(pageToggle,'click',()=>{const open=!shell.classList.contains('pages-open');closeTools();setDrawer('properties',false);setDrawer('pages',open);if(open){if(pages.classList.contains('cv-tray-collapsed'))pages.querySelector('.cv-tray-toggle')?.click();revealSelected(pages);pages.querySelector('.cv-slide.on')?.focus({preventScroll:true});}});
   on(propToggle,'click',()=>{const open=!shell.classList.contains('properties-open');closeTools();setDrawer('pages',false);setDrawer('properties',open);if(open)properties.querySelector('.cv-properties-close')?.focus({preventScroll:true});});
+  // 글쇠(Ctrl+K)나 오른쪽 누르기 메뉴로 연 칸은 막대 안에 있다. 좁은 화면에서는 막대가 든 서랍을 펴야 보인다.
+  on(shell,'fe-reveal',()=>{if(!compact.matches||shell.classList.contains('properties-open'))return;closeTools();setDrawer('pages',false);setDrawer('properties',true);});
   on(properties.querySelector('.cv-properties-close'),'click',()=>{setDrawer('properties',false);propToggle.focus({preventScroll:true});});
   on(pages,'click',event=>{if(compact.matches&&event.target.closest('.cv-slide:not(.add)'))setDrawer('pages',false);});
   on(shell.querySelector('.cv-canvas'),'pointerdown',()=>{setDrawer('pages',false);setDrawer('properties',false);});

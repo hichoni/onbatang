@@ -14,6 +14,7 @@ import {cleanStory,copyStoryBindings} from '../src/story.js';
 import { cleanEffect, effectable } from '../src/effect-assets.js';
 import { SCHEMA_VERSION, DOCUMENT_LIMITS, DocumentError, fail, isId, newId, legacyId, cleanSize, metadata, cleanAssets, validatePageInput, validateReferences, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanRoom, LOGO_ALT } from '../src/document.js';
 import { relink } from '../src/links.js';
+import { moveGo } from '../src/go.js';
 import { cleanActivity } from '../src/activity.js';
 import {cleanCrop} from '../src/crop.js';
 import {cleanRuns} from '../src/runs.js';
@@ -176,7 +177,7 @@ export function unusedVideos(files, designId, used, more = []) {
 }
 
 // Visual fields remain compatible with model.js; nested extension data is explicitly validated.
-const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'deco', 'qr', 'qc', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos', 'who'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
+const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'go', 'foot', 'list', 'most', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'deco', 'qr', 'qc', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos', 'who'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
 const cleanSlide = (d, index, documentId) => {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('INVALID_PAGE', `slides.${index}`, d);
   const pageId = d.id ?? legacyId('p', `${documentId}:page:${index}`);
@@ -269,7 +270,7 @@ export function copyRecord(raw) {
   // 사본은 원래 묶음(fileDeck)에 끼지 않는다: 같은 파트 번호로 원본 묶음에 섞여 들어가지 않게.
   return migrateRecord({ ...r, ...(r.story?{story:copyStoryBindings(r.story,pageIds)}:{}),fileDeck: undefined, id, revision: 0, name: `${r.name} 복사`, origin: { documentId: r.id, revision: r.revision },
     slides: r.slides.map(p => ({ ...p, id: pageIds.get(p.id), ...(p.activity?{activity:{...p.activity,id:newId('a')}}:{}), origin: { documentId: r.id, pageId: p.id, revision: r.revision },
-      items: p.items.map(e => ({ ...e, id: newId(), origin: { documentId: r.id, pageId: p.id, elementId: e.id, revision: r.revision } })) })) });
+      items: moveGo(p.items, pageIds).map(e => ({ ...e, id: newId(), origin: { documentId: r.id, pageId: p.id, elementId: e.id, revision: r.revision } })) })) });
 }
 
 // ---------- 올린 파일 목록 ----------

@@ -8,6 +8,7 @@ import { storageName } from './store.js';
 import { migrateRecord, ratioOf, DEFAULT_RATIO, MAX_NAME } from './designs.js';
 import { newId } from '../src/document.js';
 import { relink } from '../src/links.js';
+import { goesToPage, moveGo } from '../src/go.js';
 import { formatWallCode } from '../src/wall.js';
 
 export const MAX_KITS = 6;
@@ -79,10 +80,12 @@ export function templateSlides(slides) {
   // 복제한 조각은 원본의 이름표(origin.elementId)를 지니고, 장을 넘길 때 그것으로 짝을 찾아 이어 움직인다. 짝이 이 틀 안에 있을 때만 남긴다.
   const seen = new Map(), see = (id) => { if (typeof id === 'string' && id) seen.set(id, (seen.get(id) || 0) + 1); };
   for (const page of pages) for (const it of itemsOf(page)) { see(it.id); see(it.origin?.elementId); }
+  // 이 틀 안의 장으로 가는 링크는 그 장의 옛 이름표를 적어 두었다가 꺼내 쓸 때 새 이름표로 잇는다. 틀 밖의 장으로 가던 링크는 뺀다.
+  const own = new Map(pages.filter((page) => page.id).map((page) => [page.id, page.id])), aims = new Set(pages.flatMap((page) => itemsOf(page).map((it) => (goesToPage(it.go) ? it.go.slice(1) : ''))));
   return showSome(pages.map((page) => {
     const { id, origin, source, assetRefs, voice, dur, video, activity, items, ...rest } = page;
     const code = activity?.kind === 'wall' ? formatWallCode(activity.code) : '';      // 한바탕 장에 크게 적힌 코드는 지난 판의 것이라 비운다
-    return clone({ ...rest, items: itemsOf(page).map((it) => {
+    return clone({ ...rest, ...(aims.has(id) ? { origin: { pageId: id } } : {}), items: moveGo(itemsOf(page), own, { only: true }).map((it) => {
       const { origin: from, source: file, assetRefs: refs, ...item } = it;
       return {
         ...item,
@@ -98,7 +101,7 @@ export function templateSlides(slides) {
  * 같은 틀을 한 자료에 두 번 넣어도 이름표가 겹치지 않는다(장 복제하기, designs.js 의 copySlide 와 같은 규칙).
  */
 export function freshSlides(slides) {
-  const fresh = new Map(), far = new Map();
+  const fresh = new Map(), far = new Map(), moved = new Map();
   const pages = list(slides).map((page) => {
     const ids = new Map();
     const items = itemsOf(page).map((it) => {
@@ -106,11 +109,14 @@ export function freshSlides(slides) {
       if (it.id) { if (!ids.has(it.id)) ids.set(it.id, id); if (!fresh.has(it.id)) fresh.set(it.id, id); }
       return { ...clone(it), id };
     });
-    return { ...clone({ ...page, items: [] }), id: newId('p'), items: relink(items, ids) };
+    const id = newId('p');
+    for (const old of [page.origin?.pageId, page.id]) if (old && !moved.has(old)) moved.set(old, id);
+    return { ...clone({ ...page, items: [] }), id, items: relink(items, ids) };
   });
   const root = (id) => { if (fresh.has(id)) return fresh.get(id); if (!far.has(id)) far.set(id, newId()); return far.get(id); };
   for (const page of pages) {
     delete page.origin;
+    page.items = moveGo(page.items, moved, { only: true });
     if (page.activity) page.activity.id = newId('a');
     for (const it of page.items) { if (it.origin?.elementId) it.origin = { elementId: root(it.origin.elementId) }; else delete it.origin; }
   }

@@ -1,7 +1,8 @@
 // 모양 한 번에 바꾸기의 셈: 자료에 쓰인 색과 글꼴을 모으고, 학교 색과 글꼴로 모든 장을 바꾼다. 화면을 모르는 순수 함수만 둔다.
 // 자리 · 크기 · 잠금은 건드리지 않는다. 잠근 조각도 색과 글꼴은 바꾼다(잠금은 자리를 지키는 것이다).
 // 색은 OKLCH(밝기 L, 진하기 C, 색상 h)로 다룬다. 사람 눈에 비슷한 밝기가 비슷한 수가 되어, 밝고 어두운 차례를 지키며 색상만 옮길 수 있다.
-import { settings, backgroundOf, cleanColor, firstSize, fontList, DEFAULT_FONT, COLORS } from '../src/model.js';
+import { settings, backgroundOf, cleanColor, firstSize, fontList, shaped, DEFAULT_FONT, COLORS } from '../src/model.js';
+import { openShape, wordsPad } from '../src/shapes.js';
 import { artColorable } from '../src/art.js';
 import { chartColors } from '../src/chart.js';
 import { cleanRuns } from '../src/runs.js';
@@ -62,6 +63,8 @@ const ROUNDS = new Set(['circle', 'tri', 'star', 'heart', 'diamond', 'hexagon', 
 const HOLES = new Set(['ring', 'dash', 'dots', 'rays', 'curve', 'elbow', 'cycle', 'underline', 'check', 'trail', 'brush', 'curl', 'quote', 'spark']);
 const opOf = (it) => (Number.isFinite(it.op) ? clamp(it.op, 0, 100) / 100 : 1);
 const colorOf = (it) => cleanColor(it.color, it.t === 'shape' ? '#1c7ed6' : INK);
+/** 도형의 면 색(속이 비었으면 ''). 글을 담은 도형은 채움색이 bgc 이고 color 는 글자색이다. 도형이 아니면 ''. */
+const faceOf = (it) => (it?.t === 'shape' ? (it.hollow ? '' : colorOf(it)) : shaped(it) ? it.bgc || '' : '');
 const bgOf = (slide) => cleanColor(backgroundOf(slide?.bg)?.bg, WHITE);
 const drawnColors = (c) => {
   const pack = chartColors(c), n = c.kind === 'pie' || c.kind === 'donut' ? c.labels?.length : c.series?.length;
@@ -86,10 +89,10 @@ function paintAt(base, items, upto, x, y, aspect, least = 0) {
   for (let i = 0; i < upto; i++) {
     const it = items[i];
     if (!it) continue;
-    if (it.t === 'shape') {
-      if (it.hollow || HOLES.has(it.shape) || Math.min(it.w, it.h / aspect) < least || opOf(it) < 0.02) continue;
+    if (it.t === 'shape' || shaped(it)) {
+      if (!faceOf(it) || HOLES.has(it.shape) || Math.min(it.w, it.h / aspect) < least || opOf(it) < 0.02) continue;
       if (!within(it, x, y, aspect, !BOXES.has(it.shape))) continue;
-      if (BOXES.has(it.shape) || ROUNDS.has(it.shape)) lay(colorOf(it), opOf(it)); else color = null;
+      if (BOXES.has(it.shape) || ROUNDS.has(it.shape)) lay(faceOf(it), opOf(it)); else color = null;
     } else if (it.t === 'image') { if (it.deco !== 'cut' && within(it, x, y, aspect, it.mask === 'circle')) color = null; }
     else if (it.t === 'yt' || it.t === 'web') { if (within(it, x, y, aspect)) color = null; }
     else if (it.t === 'table') { if (within(it, x, y, aspect)) { const fill = cellUnder(it, x, y, aspect); if (fill) lay(fill, opOf(it)); } }
@@ -99,14 +102,15 @@ function paintAt(base, items, upto, x, y, aspect, least = 0) {
 }
 const baseOf = (slide) => (slide?.live || slide?.video || slide?.web ? null : bgOf(slide));
 const wide = (text) => { let n = 0; for (const ch of text) n += /\s/.test(ch) ? 0.3 : ch.charCodeAt(0) < 0x2e80 ? 0.56 : 0.95; return n; };
-/** 글이 실제로 차지하는 네모의 어림(글상자는 글보다 훨씬 넓을 때가 많다). */
+/** 글이 실제로 차지하는 네모의 어림(글상자는 글보다 훨씬 넓을 때가 많다). 글을 담은 도형은 글이 놓이는 안쪽 칸에서 어림한다. */
 function inkBox(it, aspect) {
-  const size = it.size || 7, w = it.w || 80;
+  const pad = shaped(it) ? wordsPad(it, aspect) : null, size = it.size || 7, w = pad ? it.w - pad.l - pad.r : it.w || 80;
+  const midX = pad ? it.x + (pad.l - pad.r) / 2 : it.x, midY = pad ? it.y + (pad.t - pad.b) / 2 * aspect : it.y, room = pad ? it.h - (pad.t + pad.b) * aspect : it.h;
   let lines = 0, most = 0;
   for (const part of String(it.text || '').split('\n')) { const n = wide(part) * size, k = it.nowrap ? 1 : Math.max(1, Math.ceil(n / w - 0.05)); lines += k; most = Math.max(most, k > 1 ? w : n); }
   const width = it.nowrap ? most : Math.min(w, most), h = lines * size * (it.lh || 1.3) * aspect;
-  const x = it.align === 'l' ? it.x - w / 2 + width / 2 : it.align === 'r' ? it.x + w / 2 - width / 2 : it.x;
-  const y = it.h > h && it.valign && it.valign !== 'middle' ? it.y + (it.valign === 'top' ? -1 : 1) * (it.h - h) / 2 : it.y;
+  const x = it.align === 'l' ? midX - w / 2 + width / 2 : it.align === 'r' ? midX + w / 2 - width / 2 : midX;
+  const y = room > h && it.valign && it.valign !== 'middle' ? midY + (it.valign === 'top' ? -1 : 1) * (room - h) / 2 : midY;
   return { x, y, w: width, h, lines };
 }
 /** 글 밑의 색을 살필 자리들. */
@@ -128,6 +132,11 @@ function visit(slide, aspect, add) {
   for (const it of items) if ((it?.t === 'image' && it.deco !== 'cut') || it?.t === 'yt' || it?.t === 'web') left = Math.min(left, 1 - clamp(shown(it), 0, 1));
   if (!slide?.live && !slide?.video && !slide?.web) add(bgOf(slide), 'bg', Math.max(0.02, left));
   else if (slide.bg !== undefined) add(bgOf(slide), 'bg', 0.02);
+  const addShape = (it, op) => {
+    const area = shown(it) * op, face = faceOf(it);
+    if (face) add(face, 'fill', area * (BOXES.has(it.shape) ? 1 : 0.65));
+    if (it.line > 0) add(it.lc || face || colorOf(it), 'line', Math.min(area, 2 * (it.w * it.line * aspect + it.h * it.line) / 10000 * op));
+  };
   for (const it of items) {
     if (!it) continue;
     const op = opOf(it), chars = (n, size) => n * size * size * aspect * 0.3 / 10000 * op;
@@ -135,13 +144,11 @@ function visit(slide, aspect, add) {
       const n = String(it.text || '').replace(/\s/g, '').length, runs = (it.runs || []).filter((r) => r.c), inRuns = runs.reduce((k, r) => k + r.e - r.s, 0);
       add(colorOf(it), 'text', chars(Math.max(0, n - inRuns), it.size || 7));
       for (const r of runs) add(r.c, 'text', chars(r.e - r.s, it.size || 7));
-      if (it.bgc) { const b = inkBox(it, aspect); add(it.bgc, 'fill', b.w * b.h / 10000 * op); }
+      if (shaped(it)) addShape(it, op);
+      else if (it.bgc) { const b = inkBox(it, aspect); add(it.bgc, 'fill', b.w * b.h / 10000 * op); }
       if (it.stroke) add(it.stroke, 'line', chars(n, it.size || 7) * 0.4);
-    } else if (it.t === 'shape') {
-      const area = shown(it) * op;
-      if (!it.hollow) add(colorOf(it), 'fill', area * (BOXES.has(it.shape) ? 1 : 0.65));
-      if (it.line > 0) add(it.lc || colorOf(it), 'line', Math.min(area, 2 * (it.w * it.line * aspect + it.h * it.line) / 10000 * op));
-    } else if (it.t === 'art') { if (artColorable(it.art)) add(colorOf(it), 'line', shown(it) * 0.25 * op); }
+    } else if (it.t === 'shape') addShape(it, op);
+    else if (it.t === 'art') { if (artColorable(it.art)) add(colorOf(it), 'line', shown(it) * 0.25 * op); }
     else if (it.t === 'math') add(colorOf(it), 'text', shown(it) * 0.15 * op);
     else if (it.t === 'link') add(colorOf(it), 'line', 0.002 + Math.hypot(it.w || 0, (it.h || 0) / aspect) * (it.line || 0.5) * aspect / 10000 * op);
     else if (it.t === 'chart') {
@@ -235,18 +242,23 @@ function touching(slides, aspect) {
   for (const slide of slides) {
     const items = itemsOf(slide), base = baseOf(slide);
     items.forEach((it, i) => {
-      const solid = it?.t === 'shape' && !it.hollow;
+      const face = faceOf(it), solid = !!face;
       if (!it || !(solid || it.t === 'text' || it.t === 'link' || (it.t === 'shape' && it.lc) || (it.t === 'art' && artColorable(it.art)))) return;
       const color = it.t === 'shape' && it.hollow ? it.lc : colorOf(it), size = Math.sqrt(it.t === 'text' ? 0.05 : shown(it) + 0.0004);
       const under = it.t === 'text' && it.bgc ? it.bgc : paintAt(base, items, i, it.x, it.y, aspect);
-      join(color, under, size, it.t === 'text');
+      if (shaped(it)) {
+        // 글을 담은 도형: 면(속이 비었으면 테두리)은 밑의 색과, 글은 그 면과 맞닿는다
+        const ground = paintAt(base, items, i, it.x, it.y, aspect);
+        join(face || it.lc, ground, Math.sqrt(shown(it) + 0.0004));
+        join(color, face && !openShape(it.shape) ? face : ground, size, true);
+      } else join(color, under, size, it.t === 'text');
       if (it.t === 'text') for (const r of it.runs || []) if (r.c) join(r.c, color, 0.05);
       if (!solid) return;
       for (let k = Math.max(0, i - 6); k < i; k++) {
         const o = items[k];
-        if (o?.t !== 'shape' || o.hollow) continue;
+        if (!faceOf(o)) continue;
         const gx = Math.abs(o.x - it.x) - (o.w + it.w) / 2, gy = (Math.abs(o.y - it.y) - (o.h + it.h) / 2) / aspect;
-        if (gx < 2 && gy < 2) join(color, colorOf(o), Math.sqrt(Math.min(shown(o), shown(it))) * 0.5);
+        if (gx < 2 && gy < 2) join(face, faceOf(o), Math.sqrt(Math.min(shown(o), shown(it))) * 0.5);
       }
     });
   }
@@ -416,31 +428,34 @@ export function seriesColors({ main, accent } = {}, n = 1, { on = WHITE } = {}) 
 }
 
 // ---------- 글꼴 ----------
-/** 그 장의 글상자 가운데 제목인 것들. 본문(글자 수로 본 가운데 크기)보다 뚜렷이 크고 짧은 글이다. */
+/**
+ * 그 장의 글상자 가운데 제목인 것들. 본문(글자 수로 본 가운데 크기)보다 뚜렷이 크고 짧은 글이다.
+ * 쪽 번호와 모든 장의 짧은 글(foot)은 보지 않는다. 도형 안의 글은 본문의 크기를 셀 때만 보고, 장에 다른 글이 없을 때만 제목으로 친다.
+ */
 function titlesOf(slide) {
-  const texts = itemsOf(slide).filter((it) => it?.t === 'text' && String(it.text || '').trim()), out = new Set();
+  const said = itemsOf(slide).filter((it) => it?.t === 'text' && !it.foot && String(it.text || '').trim()), plain = said.filter((it) => !shaped(it)), texts = plain.length ? plain : said, out = new Set();
   if (!texts.length) return out;
-  const length = (it) => String(it.text).replace(/\s/g, '').length, sizes = texts.slice().sort((a, b) => firstSize(a) - firstSize(b)), half = texts.reduce((n, it) => n + length(it), 0) / 2;
+  const length = (it) => String(it.text).replace(/\s/g, '').length, sizes = said.slice().sort((a, b) => firstSize(a) - firstSize(b)), half = said.reduce((n, it) => n + length(it), 0) / 2;
   let passed = 0, body = firstSize(sizes[0]);
   for (const it of sizes) { passed += length(it); body = firstSize(it); if (passed >= half) break; }
   // "312" 같은 큰 숫자는 제목보다 더 크게 놓이기도 하므로, 가장 큰 글은 낱말이 든 글에서 찾는다
-  const most = firstSize(sizes.filter((it) => /[\uac00-\ud7a3A-Za-z]{2}/.test(it.text)).at(-1) || sizes.at(-1)), small = firstSize(sizes[0]);
+  const mine = sizes.filter((it) => texts.includes(it)), most = firstSize(mine.filter((it) => /[\uac00-\ud7a3A-Za-z]{2}/.test(it.text)).at(-1) || mine.at(-1)), small = firstSize(sizes[0]);
   for (const it of texts) {
     const n = length(it), size = firstSize(it), top = size >= most * 0.92;
     const bigger = size >= body * 1.3 && size >= most * 0.5 && n <= 60;
     // 글이 제목과 짧은 덧글뿐이면 가운데 크기가 제목의 크기다. 글상자가 하나뿐이면 크기와 길이만 본다.
-    const alone = top && n <= 40 && (small <= most * 0.8 || (texts.length <= 3 && size >= 5));
+    const alone = top && n <= 40 && (small <= most * 0.8 || (said.length <= 3 && size >= 5));
     if (bigger || alone) out.add(it);
   }
   return out;
 }
-/** 가장 많이 쓴 글꼴 { title, body } (글꼴의 id. 글이 없거나 가져온 글꼴이면 ''). */
+/** 가장 많이 쓴 글꼴 { title, body } (글꼴의 id. 글이 없거나 가져온 글꼴이면 ''). 쪽 번호와 모든 장의 짧은 글은 세지 않는다. */
 export function deckFonts(slides) {
   const title = new Map(), body = new Map(), add = (map, font, n) => map.set(font, (map.get(font) || 0) + n);
   for (const slide of listOf(slides)) {
     const titles = titlesOf(slide);
     for (const it of itemsOf(slide)) {
-      if (it?.t === 'text') { const n = String(it.text || '').replace(/\s/g, '').length; if (n) add(titles.has(it) ? title : body, it.typeface ? '' : it.font || DEFAULT_FONT, titles.has(it) ? 1 : n); }
+      if (it?.t === 'text') { const n = it.foot ? 0 : String(it.text || '').replace(/\s/g, '').length; if (n) add(titles.has(it) ? title : body, it.typeface ? '' : it.font || DEFAULT_FONT, titles.has(it) ? 1 : n); }
       else if (it?.t === 'table') { const n = it.cells.reduce((k, c) => k + (c?.text?.length || 0), 0); if (n) add(body, it.font || DEFAULT_FONT, n); }
     }
   }
@@ -466,6 +481,7 @@ function recolor(it, to) {
   if (it.t === 'text') {
     set('color', colorOf(it));
     if (it.bgc) set('bgc', it.bgc);
+    if (it.lc) set('lc', it.lc);
     if (it.stroke) set('stroke', it.stroke);
     if (it.runs?.some((r) => r.c && to(r.c) !== r.c) || (it.runs && patch.color)) patch.runs = it.runs.map((r) => (r.c ? { ...r, c: to(r.c) } : r));
   } else if (it.t === 'shape') { set('color', colorOf(it)); if (it.lc) set('lc', it.lc); }
@@ -565,7 +581,12 @@ function dress(slide, bg, { to, kit, pick, aspect, settled }) {
     if (!it) { items.push(it); return; }
     const pairs = (spots, least) => spots.map(([x, y]) => [look(before, baseWas, i, x, y, least), look(items, base, i, x, y, least)]);
     if (it.t === 'text' && String(it.text || '').trim()) {
-      const need = needOf(it.size, it.bold), spots = old.bgc ? [[old.bgc, it.bgc]] : pairs(spotsOf(it, aspect), it.size * 0.55);
+      // 글을 담은 도형은 도형의 색을 먼저 정하고, 글은 그 색 위에서 읽히는지 본다
+      if (kit && shaped(it)) {
+        const spot = pairs([[it.x, it.y]], 0)[0], ringed = it.line > 0 && it.lc && spot[1] && apart(it.lc, spot[1]) > 0.1;
+        if (!it.bgc) { if (it.lc && old.lc) it = stand(old, it, spot, 1.35, 'lc'); } else if (!ringed) it = stand(old, it, spot, Math.min(it.w, it.h / aspect) < 1.2 ? 1.7 : 1.12, 'bgc');
+      }
+      const need = needOf(it.size, it.bold), spots = old.bgc && !(shaped(it) && openShape(it.shape)) ? [[old.bgc, it.bgc]] : pairs(spotsOf(it, aspect), it.size * 0.55);
       const edge = old.stroke ? [old.stroke, it.stroke] : null, color = read(colorOf(old), colorOf(it), spots, need, edge);
       const runs = it.runs?.map((r, k) => { if (!r.c) return r; const c = read(old.runs[k].c, r.c, spots, needOf(it.size, r.b ?? it.bold), edge, color); return c === r.c ? r : { ...r, c }; });
       if (color !== colorOf(it) || runs?.some((r, k) => r !== it.runs[k])) it = { ...it, color, ...(runs ? { runs } : {}) };
@@ -597,7 +618,7 @@ function dress(slide, bg, { to, kit, pick, aspect, settled }) {
   });
   /** 도형과 아이콘이 바탕에 묻히면 같은 색조에서 밝기를 벌린다. 글이 아니므로 다시 고른 수에는 넣지 않는다. */
   function stand(old, it, [a, b], least, key = 'color') {
-    const was = key === 'lc' ? old.lc : colorOf(old), now = key === 'lc' ? it.lc : colorOf(it);
+    const was = key === 'color' ? colorOf(old) : old[key], now = key === 'color' ? colorOf(it) : it[key];
     if (!a || !b || contrast(was, a) < least * 1.05 && apart(was, a) < 0.1) return it;
     const ok = (hex) => apart(hex, b) >= Math.min(0.09, apart(was, a) * 0.6) && (contrast(hex, b) >= Math.min(least, contrast(was, a) * 0.8) || (least < 1.3 && apart(hex, b) >= 0.11));
     if (ok(now)) return it;

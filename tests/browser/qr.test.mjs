@@ -188,6 +188,8 @@ test('좁은 화면: 창이 넘치지 않고, 옅은 색과 긴 주소와 7일 �
   await dialog.locator('[data-qr-text]').fill('https://example.com/c/0123456789ab?' + 'id=abcdef&'.repeat(28));
   await dialog.locator('[data-qr-own]').evaluate(n => { n.value = '#ffb020'; n.dispatchEvent(new Event('input', {bubbles: true})); });
   assert.deepEqual((await warns.allTextContents()).map(s => s.slice(0, 7)), ['색이 옅어 읽', '주소가 길어 ', '7일 링크는 ']);
+  assert.match(await warns.last().textContent(), /오래 쓸 안내문에는 끄기 전까지 열리는 주소를 넣어 주세요/);
+  assert.match(await dialog.locator('.fe-qr-side > .fe-note').last().textContent(), /^인쇄할 때 한 변이/);
   const fits = () => dialog.evaluate(d => { const main = d.querySelector('.fe-qr-main'), b = d.getBoundingClientRect(), go = d.querySelector('[data-qr-apply]').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && go.bottom <= innerHeight && main.scrollWidth <= main.clientWidth && document.documentElement.scrollWidth <= innerWidth; });
   assert.equal(await fits(), true);
   await dialog.locator('[data-qr-text]').fill('5학년 2반 준비물: 색연필, 가위');

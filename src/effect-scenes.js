@@ -6,6 +6,7 @@ import {cleanCinemaTracks} from './cinema-layout.js';
 // Content is taken from the current piece each time. Only offline lessons
 // carry a bounded copy, because their slide is otherwise a single picture.
 export function sceneContent(id, item, sceneText) {
+  if (item?.t === 'text' && item.shape) item = { ...item, t: 'shape' };      // 글을 담은 도형은 도형으로 본다
   if (Object.hasOwn(cinemaTuning,id) && item?.t === 'text') {
     const text=boundedText(sceneText) || boundedText(item.text);
     return text && (id!=='rollingnumber'||numberIn(text)) ? {t:'text',text} : null;

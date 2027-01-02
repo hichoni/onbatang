@@ -103,6 +103,7 @@ function bus() {
 function fakeDoc(state = null) {
   const doc = {
     state,
+    words: true,
     read: () => clone(doc.state),
     ready: () => true,
     apply(ops) { doc.state = applyOps(doc.state, ops).state; },
@@ -367,4 +368,16 @@ test('그림을 여는 사이에 시작한 사람이 끝내면, 받은 것을 �
   assert.deepEqual(log, ['open', 'opened', 'host']);
   assert.equal(doc.state.slides.find((d) => d.id === 'p1').items.some((it) => it.id === 'late'), true);
   assert.equal(guest.live(), false);
+});
+test('도형에 글을 쓰거나 지우면 칸을 모두 보낸다(모양을 모르는 예전 판에서도 도형이 남는다)', () => {
+  const star = { id: 'a', t: 'shape', shape: 'star', x: 50, y: 50, w: 30, h: 12, color: '#1c7ed6', line: 0.8, lc: '#ff0000' }, worded = { ...star, t: 'text', text: '약속', bgc: '#1c7ed6', color: '#ffffff', size: 4 };
+  const of = (item) => ({ ratio: '16:9', size: null, slides: [{ id: 'p1', bg: '#fff', items: [item] }] }), { id, ...rest } = star;
+  const [op] = diffState(of(worded), of(star)); assert.deepEqual(op.set, rest); assert.deepEqual([...op.unset].sort(), ['bgc', 'size', 'text']);
+  const old = { id: 'a', t: 'text', text: '약속', x: 50, y: 50, w: 30, bgc: '#1c7ed6', color: '#ffffff', size: 4 };      // 예전 판이 정리해 둔 모습
+  assert.deepEqual(applyOps(of(old), [op]).state.slides[0].items[0], star);
+  assert.deepEqual(diffState(of(star), of({ ...star, x: 40 }))[0].set, { x: 40 });
+});
+test('배포 전에 열어 둔 창이 이 파일만 새로 받으면, 도형 글을 모른다고 알린다', () => {
+  const caps = (words) => { const sent = [], session = createCoSession({ role: 'guest', wire: { send: (m) => sent.push(m), on: () => () => {}, close() {} }, me: { id: 'guest0000001', name: '친구' }, doc: { ...fakeDoc(), words }, ...fast }); session.close(); return sent.find((m) => m.k === 'hello').caps; };
+  const fresh = ['shapetext', 'list', 'foot', 'go']; assert.ok(fresh.every((c) => caps(true).includes(c))); assert.deepEqual(caps(undefined), caps(true).filter((c) => !fresh.includes(c)));
 });

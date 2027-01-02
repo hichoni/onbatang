@@ -364,3 +364,39 @@ export function shapeSvg(id, { fit = 'fill' } = {}) {
   if (!a || a.css) return '';
   return `<svg viewBox="0 0 ${a.box[0]} ${a.box[1]}" preserveAspectRatio="${fit === 'meet' ? 'xMidYMid meet' : 'none'}" aria-hidden="true" focusable="false">${a.svg}</svg>`;
 }
+
+// ---------- 도형 안의 글 ----------
+// 글을 담을 수 있는 도형과, 그 안에서 글이 놓일 자리: 도형 상자의 왼쪽 · 위 · 오른쪽 · 아래에서 들인 만큼(%).
+// 네모 · 둥근 네모 · 캡슐은 모서리의 둥근 정도에 따라 달라지므로 아래에서 셈한다. 선처럼 가는 것과 그림에 가까운 요소는 글을 담지 않는다.
+const TEXT_ROOM = {
+  rect: null, round: null, pill: null,
+  circle: [14.6, 14.6, 14.6, 14.6], tri: [26, 50, 26, 5], star: [30, 36, 30, 29], heart: [17, 19, 17, 36], diamond: [25, 25, 25, 25],
+  hexagon: [14, 18, 14, 18], ring: [30, 30, 30, 30], quarter: [6, 36, 36, 6], arrow: [5, 33, 20, 33],
+  bubble: [6, 6, 6, 32], bubble2: [16, 15, 16, 28], ribbon: [9, 6, 9, 6], badge: [20, 20, 20, 20], note: [8, 8, 8, 18], highlight: [7, 4, 7, 4],
+  flag: [28, 13, 17, 49], cloud: [17, 31, 17, 12], hill: [24, 40, 20, 6], blob: [17, 17, 17, 19], thought: [17, 24, 17, 35],
+};
+/** 글을 담을 수 있는 도형인가(이름으로). */
+export const holdsText = (id) => typeof id === 'string' && Object.hasOwn(TEXT_ROOM, id);
+/** 구멍이 뚫려 글이 도형의 색이 아니라 장의 바탕 위에 놓이는 도형인가. */
+export const openShape = (id) => id === 'ring';
+/**
+ * 글을 담은 도형(글상자가 도형을 입은 것)에서 글과 도형 상자 사이의 여백 { l, t, r, b }. 모두 카드 너비를 100 으로 본 값.
+ * aspect: 카드의 가로 ÷ 세로. 뒤집은 도형은 여백도 함께 뒤집힌다(글은 바로 선다).
+ */
+export function wordsPad(item, aspect = 1) {
+  const w = item.w, h = item.h / aspect, short = Math.min(w, h), room = TEXT_ROOM[item.shape];
+  let l, t, r, b;
+  if (room) [l, t, r, b] = [room[0] * w / 100, room[1] * h / 100, room[2] * w / 100, room[3] * h / 100];
+  else {
+    // 둥근 모서리만큼 들인다. 길쭉하면 긴 쪽으로 더 들이고 짧은 쪽은 거의 다 쓴다(캡슐 안의 한 줄)
+    const round = item.shape === 'pill' ? short / 2 : item.r != null ? short / 2 * item.r / 100 : item.shape === 'round' ? Math.min(4, short / 2) : 0;
+    const long = Math.min(1, Math.max(w, h) / Math.max(0.001, short) - 1), along = round * (0.293 + 0.307 * long), across = round * (0.293 - 0.193 * long);
+    l = r = Math.max(Math.min(w * 0.05, h * 0.12), w >= h ? along : across);
+    t = b = Math.max(Math.min(h * 0.05, w * 0.12), w >= h ? across : along);
+  }
+  const edge = item.line ? Math.min(item.line, short / 2) : 0;
+  [l, t, r, b] = [l + edge, t + edge, r + edge, b + edge];
+  const kx = Math.min(1, 0.9 * w / (l + r || 1)), ky = Math.min(1, 0.9 * h / (t + b || 1));
+  const at = (v) => Math.round(v * 1000) / 1000;
+  return { l: at((item.fx ? r : l) * kx), t: at((item.fy ? b : t) * ky), r: at((item.fx ? l : r) * kx), b: at((item.fy ? t : b) * ky) };
+}

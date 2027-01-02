@@ -2,7 +2,7 @@
 // 위쪽(색 고르기, 자리 정하기)은 화면을 모르는 순수 함수이고, 아래쪽(그림 읽기)만 브라우저의 캔버스를 쓴다.
 import { newId, pageLimits, DOCUMENT_LIMITS } from '../src/document.js';
 import { boxOfItem } from '../src/links.js';
-import { LOGO_ALT } from '../src/model.js';
+import { LOGO_ALT, shaped } from '../src/model.js';
 import { cameraAllowed, cleanCamera, projectCamera } from '../src/slide-flow.js';
 
 /** 이 설명이 달린 그림을 우리가 놓은 로고로 본다. 다시 넣거나 뺄 때 이것으로 찾는다. */
@@ -131,10 +131,11 @@ const full = (it) => it.w >= 90 && it.h >= 90;
 const covered = (slide) => !!slide?.web || !!slide?.activity || (slide?.items || []).some((it) => (it?.t === 'web' || it?.t === 'yt') && full(it));
 
 // 글이 실제로 놓인 네모(장 너비의 % 단위). 글상자는 넓어도 글은 가운데에만 있을 때가 많아 글자 수로 어림한다.
+// 글을 담은 도형은 도형이 보이므로 그 네모 전체를 본다(장을 가득 채운 것은 바탕이나 마찬가지라 글이 놓인 곳만).
 const wide = (line) => Array.from(line).reduce((n, c) => n + (/\s/.test(c) ? 0.32 : /[\u0021-\u007e]/.test(c) ? 0.58 : 0.95), 0);
 function inkBox(it, a) {
   const box = boxOfItem(it, a);
-  if (it.t !== 'text') return box;
+  if (it.t !== 'text' || (shaped(it) && !full(it))) return box;
   const em = it.size * (it.bold ? 1.05 : 1), lines = String(it.text || '').split('\n').map((l) => wide(l) * em), inner = Math.max(it.w, 0.1), lh = it.lh || 1.3;
   // 줄은 낱말 사이에서 바뀌고, 상자보다 긴 낱말만 가운데에서 끊긴다
   const rows = String(it.text || '').split('\n').reduce((n, l) => {

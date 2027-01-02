@@ -32,11 +32,11 @@ export const MAX_FILM_SECONDS = 600;
 // 읽기 시간: 장이 화면 글을 다 읽을 만큼 머무는지. 한글 · 한자 · 가나는 1초에 4.5자, 나머지 글자는 15자로 세고 1.5초를 더한다(빈칸은 세지 않는다).
 export const READ = Object.freeze({ cjk: 4.5, other: 15, pad: 1.5 });
 const CJK = /[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/u;
-/** 장의 글(글상자, 표, 연결선 위 글)을 다 읽는 데 드는 시간(초). 글이 없으면 0. */
+/** 장의 글(글상자, 표, 연결선 위 글)을 다 읽는 데 드는 시간(초). 쪽 번호와 모든 장에 놓은 짧은 글(foot)은 세지 않는다. 글이 없으면 0. */
 export function readSeconds(design) {
   let cjk = 0, other = 0;
   for (const it of Array.isArray(design?.items) ? design.items : []) {
-    const text = it?.t === 'text' ? it.text : it?.t === 'link' ? it.label : it?.t === 'table' ? tableTexts(it).join('') : '';
+    const text = it?.t === 'text' ? (it.foot ? '' : it.text) : it?.t === 'link' ? it.label : it?.t === 'table' ? tableTexts(it).join('') : '';
     for (const ch of String(text || '').replace(/\s+/gu, '')) { if (CJK.test(ch)) cjk++; else other++; }
   }
   return cjk + other ? cjk / READ.cjk + other / READ.other + READ.pad : 0;

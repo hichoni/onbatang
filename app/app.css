@@ -1980,6 +1980,7 @@ body.cv-file-drag iframe:not(.fe-web-frame[srcdoc]) { pointer-events: none !impo
  .cv-page-workspace .cv-properties .fe-sep.lone{visibility:hidden}
  .cv-page-workspace .cv-properties .fe-bar>.fe-hint{flex:1 1 0;display:block;min-width:0;margin:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:34px;color:var(--muted)}
  .cv-page-workspace .cv-properties .fe-off{visibility:hidden}
+ .cv-page-workspace .cv-properties .fe-slim .fe-lbl{display:none}
  .cv-page-workspace .cv-properties .fe-more{flex:0 0 76px;display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:4px;border-color:var(--cv-line);background:#fffdf8}
  .cv-page-workspace .cv-properties .fe-more[hidden]{display:none}
  .cv-page-workspace .more-open>.fe-more{margin-left:auto}
@@ -2201,6 +2202,11 @@ body.cv-hx-open .toast{z-index:905}      /* 고치는 화면(900) 위에 보이�
 .cv-style-logo-do, .cv-style-corners { display: flex; flex-wrap: wrap; gap: 6px; }
 .cv-style-size { display: grid; grid-template-columns: auto minmax(0, 220px); align-items: center; gap: 10px; font-size: .9rem; }
 .cv-style-checks { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+.cv-style-marks { display: grid; gap: 8px; justify-items: start; }
+.cv-style-marks .cv-find-input { width: 100%; }
+/* 여섯 자리는 장에서 놓이는 모습대로 위 한 줄, 아래 한 줄 */
+.cv-mark-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+.cv-mark-places .chip { padding-inline: 4px; min-width: 0; }
 .cv-style-save { display: flex; flex-wrap: wrap; gap: 8px; }
 .cv-style-save input { flex: 1 1 160px; }
 .cv-style-big { display: grid; place-items: center; }

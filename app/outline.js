@@ -155,12 +155,12 @@ export function outlineFromAnswer(answer) {
 /**
  * AI-G 에게 개요를 부탁할 때 참고로 보낼 지금 그림의 글(선생님이 고른 경우에만 보낸다). 화면을 모르는 자료.
  * 장마다 "N장" 아래에 글 조각(위에서 아래 차례) · 표(줄마다 한 줄) · 선 위의 글 · 발표자 노트(">")를 적는다. 지금 장은 표시한다.
- * 숨긴 장도 적는다(선생님 자료이므로). 사진 · 영상은 보내지 않는다. 길면 지금 장에서 먼 장부터 줄이고, 그래도 길면 자른다.
+ * 숨긴 장도 적는다(선생님 자료이므로). 사진 · 영상, 쪽 번호와 모든 장의 짧은 글(foot)은 보내지 않는다. 길면 지금 장에서 먼 장부터 줄이고, 그래도 길면 자른다.
  */
 export const DRAWING_TEXT_MAX = 6000;
 export function drawingText(slides, { title = '', at = 0, max = DRAWING_TEXT_MAX } = {}) {
   const pages = (Array.isArray(slides) ? slides : []).map((slide, i) => {
-    const items = (slide?.items || []).filter((it) => (it?.t === 'text' && String(it.text || '').trim()) || (it?.t === 'link' && String(it.label || '').trim()) || (it?.t === 'table' && tableTexts(it).length));
+    const items = (slide?.items || []).filter((it) => (it?.t === 'text' && !it.foot && String(it.text || '').trim()) || (it?.t === 'link' && String(it.label || '').trim()) || (it?.t === 'table' && tableTexts(it).length));
     const lines = items.slice().sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0) || (Number(a.x) || 0) - (Number(b.x) || 0))
       .flatMap((it) => (it.t === 'table' ? it.rows.map((_, r) => it.cells.slice(r * it.cols.length, (r + 1) * it.cols.length).map((c) => c.text || '').join(' | ')).filter((row) => /[^ |]/.test(row)).map((row, r) => (r ? row : `(표) ${row}`)) : [it.t === 'link' ? it.label : it.text]))
       .map((text) => `  - ${String(text).replace(/\s+/g, ' ').trim()}`);

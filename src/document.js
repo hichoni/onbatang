@@ -19,7 +19,7 @@ export const slideNotes = slide => { const notes = cleanNotes(slide?.notes); ret
 /** 발표할 때 건너뛰는(숨긴) 장이면 { hidden: true }, 아니면 {} (그 장은 지우지 않고 편집·저장·PPTX 에는 남는다). */
 export const slideHidden = slide => (slide?.hidden === true ? { hidden: true } : {});
 /**
- * 장에 든 학생의 글(이름, 번호와 함께 넣은 상 이름처럼 명단에서 온 글): 명단으로 채운 글상자와 칸(who), 자리표의 이름 칸(seat)에 지금 적힌 것.
+ * 장에 든 학생의 글(이름이나 생일처럼 명단에서 온 글. 상과 모둠과 맡은 일, 꿈과 칭찬만 든 글은 빼고): 명단으로 채운 글상자와 칸(who), 자리표의 이름 칸(seat)에 지금 적힌 것.
  * 표시는 장이 아니라 조각과 칸에 있어서 지우기, 실행 취소, 복사와 붙여넣기를 그대로 따라간다. 명단 자체는 어디에도 적지 않는다.
  */
 export function nameTexts(slide) {

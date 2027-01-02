@@ -29,6 +29,8 @@ export const ICONS = {
   alignL: '<path d="M4.5 6h15M4.5 12h9M4.5 18h12"/>',
   alignC: '<path d="M4.5 6h15M7.5 12h9M6 18h12"/>',
   alignR: '<path d="M4.5 6h15M10.5 12h9M7.5 18h12"/>',
+  number: '<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M12 12.2l1.7-1.2v5.5"/><path d="M8 7.5h8"/>',
+  list: '<path d="M10 6.5h10M10 12h10M10 17.5h10"/><g fill="currentColor" stroke="none"><circle cx="5.5" cy="6.5" r="1.6"/><circle cx="5.5" cy="12" r="1.6"/><circle cx="5.5" cy="17.5" r="1.6"/></g>',
   pencil: '<path d="M4.5 19.5l1-4.4L16.6 4a2 2 0 0 1 2.9 2.9L8.4 18z"/><path d="M14.6 6l3 3"/>',
   eraser: '<path d="M8.5 19.5L3.9 14.9a1.6 1.6 0 0 1 0-2.3L13 3.5a1.6 1.6 0 0 1 2.3 0l4.2 4.2a1.6 1.6 0 0 1 0 2.3L10 19.5z"/><path d="M8.4 8.1l6.5 6.5M8.5 19.5H20"/>',
   cut: '<circle cx="6.5" cy="6.5" r="2.6"/><circle cx="6.5" cy="17.5" r="2.6"/><path d="M8.6 8.1L20 18M8.6 15.9L20 6"/>',

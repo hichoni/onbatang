@@ -47,13 +47,16 @@ export const delayOf = (item) => (Number.isFinite(item?.dl) && item.dl > 0 ? Mat
 // 길이는 글자 수로만 정한다(잰 값과 상관없이 화면 · 영상 · 시간표가 같은 길이를 쓴다).
 const STEP = 'steps(1, end)';
 const TYPE_MAX = 60;
-const typeChars = (item) => Array.from(item?.t === 'text' ? String(item.text || '') : '').filter((ch) => !/\s/.test(ch)).length;
+// 글을 담은 도형(도형을 입은 글상자)은 움직일 때 도형으로 본다: 글자 차례로 드러내면 도형이 글자 모양대로 잘려 나온다.
+const boxed = (item) => item?.t === 'text' && !!item.shape;
+const asPiece = (item) => (boxed(item) ? { ...item, t: 'shape' } : item);
+const typeChars = (item) => Array.from(item?.t === 'text' && !boxed(item) ? String(item.text || '') : '').filter((ch) => !/\s/.test(ch)).length;
 const typeMs = (item) => { const n = Math.min(TYPE_MAX, typeChars(item)); return n ? Math.min(2700, Math.max(300, n * 55)) : 800; };
 const glyphEm = (ch) => (/\s/.test(ch) ? 0.28 : /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 0.92
   : /[.,:;'"!|ilI·()[\]]/.test(ch) ? 0.3 : /[A-Z0-9mwMW#@%&]/.test(ch) ? 0.62 : /[\x20-\x7e]/.test(ch) ? 0.5 : 1.1);
 // 글자 칸의 자리 { x(그 글자의 오른쪽 끝) · top · bottom(그 줄의 위아래) } (요소 칸의 %) 를 어림한다.
 function guessStops(item) {
-  const raw = item?.t === 'text' ? String(item.text || '') : '';
+  const raw = item?.t === 'text' && !boxed(item) ? String(item.text || '') : '';
   const lines = raw.split('\n');
   const size = Number(item?.size) || 5;
   const w = Number(item?.w) || 50;
@@ -389,8 +392,9 @@ const round = (v) => Math.round(v * 1000) / 1000;
  */
 export function motionTransform(item, { x = 0, y = 0, k = 1, r = 0, kx = 1, ky = 1 } = {}) {
   // kx · ky(가로 · 세로만 늘이기)는 요소의 제 방향을 따른다(돌린 요소는 돌린 쪽으로 늘어난다. 영상도 같다).
-  const sx = (item?.fx ? -1 : 1) * k * kx;
-  const sy = (item?.fy ? -1 : 1) * k * ky;
+  // 글을 담은 도형은 요소가 아니라 뒤에 깔린 도형만 뒤집는다(render.js)
+  const sx = (item?.fx && item.t !== 'text' ? -1 : 1) * k * kx;
+  const sy = (item?.fy && item.t !== 'text' ? -1 : 1) * k * ky;
   return `translate(calc(-50% + ${round(x)}cqw), calc(-50% + ${round(y)}cqw)) rotate(${round((Number(item?.rot) || 0) + r)}deg) scale(${round(sx)}, ${round(sy)})`;
 }
 
@@ -412,7 +416,7 @@ export function clipInsets(clip, flipped, side = 'r', flippedY = false) {
   out[SIDES[s]] = round(clip * 1.5 - 25);
   return out;
 }
-const clipOf = (clip, item, side) => `inset(${clipInsets(clip, !!item?.fx, side, !!item?.fy).map((v) => `${v}%`).join(' ')})`;
+const clipOf = (clip, item, side) => `inset(${clipInsets(clip, !!item?.fx && item.t !== 'text', side, !!item?.fy && item.t !== 'text').map((v) => `${v}%`).join(' ')})`;
 // 흐림: 카드 너비의 b% 만큼(화면은 cqw, 영상은 그 너비의 px 로 바꿔 그린다).
 const blurOf = (b) => `blur(${round(Math.max(0, b))}cqw)`;
 
@@ -474,6 +478,7 @@ function keyframesOf(def, item, { scale = 1, mirror = false } = {}) {
 /** 요소의 구실: 카드의 넓은 부분을 덮는 도형·사진은 바탕('back'), 글은 'text', 나머지는 'pic'. */
 export function roleOf(item) {
   if (!item) return 'pic';
+  item = asPiece(item);
   if (item.t === 'text') return 'text';
   if ((item.t === 'shape' || item.t === 'image' || item.t === 'art' || item.t === 'yt' || item.t === 'web' || item.t === 'chart') && (item.w / 100) * (item.h / 100) >= 0.4) return BACK;
   return 'pic';
@@ -506,12 +511,12 @@ const ORDERS = {
 export function planMotion(design) {
   const items = Array.isArray(design?.items) ? design.items : [];
   const combo = COMBO_DEFS[design?.pa] || null;
-  const rows = items.map((it, i) => ({ i, it, role: roleOf(it) })).filter((r) => r.it);
+  const rows = items.map((it, i) => ({ i, it: asPiece(it), role: roleOf(it) })).filter((r) => r.it);
   // 그 장에서 가장 큰 글(제목): 조합 효과가 따로 움직이게 할 때 쓴다. 글자 크기가 같으면 위의 것.
-  const texts = rows.filter((r) => r.it.t === 'text');
+  const texts = rows.filter((r) => r.it.t === 'text' && !r.it.foot);
   const lead = texts.length ? texts.reduce((m, r) => ((Number(r.it.size) || 0) > (Number(m.it.size) || 0) ? r : m)).i : -1;
-  // 연결선은 조합 효과에서 늘 닦아내듯(그려지듯) 나온다.
-  const enterOf = (r) => (r.it.an === STILL ? null : ENTER_DEFS[r.it.an] ? r.it.an : combo ? (r.it.t === 'link' ? 'wipe' : combo.pick(r.role, r.it, { lead: r.i === lead })) : null);
+  // 연결선은 조합 효과에서 늘 닦아내듯(그려지듯) 나온다. 쪽 번호와 모든 장의 짧은 글은 조합 효과에서 움직이지 않는다(장마다 다시 튀어나오지 않게).
+  const enterOf = (r) => (r.it.an === STILL ? null : ENTER_DEFS[r.it.an] ? r.it.an : combo && !r.it.foot ? (r.it.t === 'link' ? 'wipe' : combo.pick(r.role, r.it, { lead: r.i === lead })) : null);
   const moving = rows.map((r) => ({ ...r, enter: enterOf(r) }));
   const order = ORDERS[combo?.order] || readingOrder;
   // 누를 때: 읽는 차례대로. "누를 때 나타나는" 요소는 나타나는 차례가 먼저, 강조 효과가 있으면 그다음, 사라지는 효과가 있으면 맨 뒤에 한다.
@@ -547,7 +552,7 @@ export function planMotion(design) {
   const ms = auto.reduce((m, a) => Math.max(m, timeOf(a)), 0);
   // 계속 움직이기: 나타나는 효과가 있으면 그것이 끝난 때(after)부터, 없으면 장이 열리자마자 시작한다. 누를 때 나오는 것은 나타난 뒤에(after 는 null).
   const linked = new Set(rows.filter((r) => r.it.t === 'link').flatMap((r) => [r.it.from, r.it.to]));
-  const given = new Map((combo?.idle ? rows.filter((r) => !r.it.lp && r.role !== BACK && AUTO_IDLE_TYPES.includes(r.it.t) && !(r.it.id && linked.has(r.it.id))) : [])
+  const given = new Map((combo?.idle ? rows.filter((r) => !r.it.lp && !r.it.foot && r.role !== BACK && AUTO_IDLE_TYPES.includes(r.it.t) && !(r.it.id && linked.has(r.it.id))) : [])
     .sort(readingOrder).slice(0, AUTO_IDLE_MAX).map((r, n) => [r.i, combo.idle[n % combo.idle.length]]));
   // 바탕 사진은 조합 효과가 천천히 다가가게 할 수 있다(영화처럼).
   if (combo?.backIdle) for (const r of rows) if (!r.it.lp && r.role === BACK && r.it.t === 'image') given.set(r.i, combo.backIdle);
@@ -630,6 +635,10 @@ const contentOf = (it) => {
   const v = it?.t === 'text' ? it.text : it?.t === 'image' ? it.url : it?.t === 'emoji' ? it.ch : it?.t === 'shape' ? `${it.shape}|${it.color}` : it?.t === 'art' ? it.art : it?.t === 'yt' ? it.yt : '';
   return typeof v === 'string' && v ? `${it.t}|${v}` : '';
 };
+// 도형과 글을 담은 도형은 같은 종류로 본다: 장을 복제한 뒤 도형에 글을 써도 그 도형이 이어진다(뒤집은 것은 빼고).
+const kindOf = (it) => (it?.t === 'shape' && !it.fx && !it.fy || boxed(it) && !it.fx && !it.fy ? 'shape' : it?.t);
+const wordsForm = (it) => { const { color, hollow, ...rest } = it; return { ...rest, t: 'text', text: '', size: 5, color: '#000000', bgc: hollow ? '' : color, lc: it.lc || color }; };
+const evenPair = (a, b) => [a?.t === 'shape' && boxed(b) ? wordsForm(a) : a, b?.t === 'shape' && boxed(a) ? wordsForm(b) : b];
 // 요소의 이름표와, 복제했을 때 적어 둔 원본의 이름표(designs.js 의 copySlide 가 origin.elementId 로 남긴다).
 const linksOf = (it) => [it?.id, it?.origin?.elementId].filter((v) => typeof v === 'string' && v);
 
@@ -648,14 +657,14 @@ export function matchItems(before, after) {
   b.forEach((nb,j)=>{
     const key=cleanMorphKey(nb?.morphKey);
     if(!key||key==='off')return;
-    const candidates=a.map((na,i)=>na?.t===nb.t&&na.morphKey===key?i:-1).filter(i=>i>=0);
+    const candidates=a.map((na,i)=>kindOf(na)===kindOf(nb)&&na.morphKey===key?i:-1).filter(i=>i>=0);
     if(candidates.length===1 && b.filter(it=>it?.morphKey===key).length===1){const i=candidates[0];pairs.push([i,j]);usedA.add(i);usedB.add(j);}
   });
   b.forEach((nb, j) => {
     if(usedB.has(j)||cleanMorphKey(nb?.morphKey))return;
     const keys = linksOf(nb);
     if (!keys.length) return;
-    const i = a.findIndex((na, k) => !usedA.has(k) && !cleanMorphKey(na?.morphKey) && na?.t === nb?.t && linksOf(na).some((v) => keys.includes(v)));
+    const i = a.findIndex((na, k) => !usedA.has(k) && !cleanMorphKey(na?.morphKey) && kindOf(na) === kindOf(nb) && linksOf(na).some((v) => keys.includes(v)));
     if (i >= 0) { pairs.push([i, j]); usedA.add(i); usedB.add(j); }
   });
   const count = (list, used) => {
@@ -672,11 +681,11 @@ export function matchItems(before, after) {
   return pairs.sort((p, q) => p[1] - q[1]);
 }
 // 짝이 된 두 요소의 내용이나 꾸밈이 다른지(글 · 그림 · 색 …). 다르면 옮겨 가는 동안 앞 것은 사라지고 새것이 나타난다(겹쳐 보이지 않게).
-const LOOK_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'color', 'bgc', 'mask', 'crop', 'font', 'typeface', 'bold', 'italic', 'under', 'align', 'stroke', 'shadow', 'line', 'lc', 'hollow', 'head', 'dash', 'op', 'cells', 'cols', 'rows', 'hr', 'hc', 'hbg', 'valign'];
-export const looksChanged = (a, b) => LOOK_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
+const LOOK_KEYS = ['text', 'list', 'url', 'ch', 'art', 'yt', 'shape', 'color', 'bgc', 'mask', 'crop', 'font', 'typeface', 'bold', 'italic', 'under', 'align', 'stroke', 'shadow', 'line', 'lc', 'hollow', 'head', 'dash', 'op', 'cells', 'cols', 'rows', 'hr', 'hc', 'hbg', 'valign'];
+export const looksChanged = (a, b) => { [a, b] = evenPair(a, b); return LOOK_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k])); };
 // 내용(무엇을 그렸는지)만 견준다: 이것이 다르면 영상에서 앞 것과 새것 두 갈래로 그려 녹듯이 바꾼다. 꾸밈(색 · 크기 · 둥글기 …)은 이어 간다.
-const CONTENT_KEYS = ['text', 'url', 'ch', 'art', 'yt', 'shape', 'mask', 'crop', 'cells', 'cols', 'rows', 'hr', 'hc'];
-export const contentChanged = (a, b) => CONTENT_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
+const CONTENT_KEYS = ['text', 'list', 'url', 'ch', 'art', 'yt', 'shape', 'mask', 'crop', 'cells', 'cols', 'rows', 'hr', 'hc'];
+export const contentChanged = (a, b) => { [a, b] = evenPair(a, b); return CONTENT_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k])); };
 const NUM_KEYS = ['x', 'y', 'w', 'h', 'size', 'op', 'r', 'lh'];
 const COLOR_KEYS = ['color', 'lc', 'bgc', 'stroke'];
 const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) : null);
@@ -687,6 +696,7 @@ const mixColor = (a, b, t) => { const [p, q] = [hex(a), hex(b)]; if (!p || !q) r
  * 한쪽에만 테두리가 있으면 굵기 0 에서 자라난다. content: 'a' 면 내용(글 · 그림)은 a 의 것, 아니면 b 의 것(내용이 다를 때 두 갈래로 그린다).
  */
 export function tweenItem(a, b, t, { content = 'b' } = {}) {
+  [a, b] = evenPair(a, b);
   const q = Math.min(1, Math.max(0, t));
   const out = { ...(q < 0.5 ? a : b) };
   const own = content === 'a' ? a : b;
@@ -919,7 +929,7 @@ export function primedAnimate(node, keyframes, opts) {
 
 export function playEnter(node, item, id, { delay = 0, scale = 1, mirror = false } = {}) {
   // 타자 치듯: 글자가 실제로 놓인 자리를 재어 그 자리까지 연다.
-  const k = enterKeyframes(item, id, { scale, mirror, stops: id === 'type' && !calm(node) ? measureType(node) : null });
+  const k = enterKeyframes(item, id, { scale, mirror, stops: id === 'type' && !boxed(item) && !calm(node) ? measureType(node) : null });
   if (!k || !node || typeof node.animate !== 'function' || calm(node)) return null;
   return primedAnimate(node, k.keyframes, { duration: k.ms, delay, easing: k.easing, fill: 'backwards' });
 }
@@ -1110,7 +1120,18 @@ const MORPH_PROPS = [
 ];
 const MORPH_VARS = ['--fe-edge', '--fe-edge-color'];
 const centerOf = (node) => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-const morphTransform = (dx, dy, item) => `translate(${round(dx)}px, ${round(dy)}px) translate(-50%, -50%) rotate(${round(Number(item?.rot) || 0)}deg) scale(${item?.fx ? -1 : 1}, ${item?.fy ? -1 : 1})`;
+const morphTransform = (dx, dy, item) => `translate(${round(dx)}px, ${round(dy)}px) translate(-50%, -50%) rotate(${round(Number(item?.rot) || 0)}deg) scale(${item?.fx && item.t !== 'text' ? -1 : 1}, ${item?.fy && item.t !== 'text' ? -1 : 1})`;
+// 글을 담은 도형의 색 · 둥글기 · 테두리는 뒤에 깔린 도형(.fi-back)에 있다: 그것을 따로 이어 간다. 이을 것이 없으면 null.
+const SKIN_PROPS = MORPH_PROPS.filter((k) => /^(border|color|backgroundColor|padding)/.test(k));
+const skinOf = (node) => node.querySelector?.(':scope > .fi-back');
+function skinFrames(from, to) {
+  const inner = skinOf(to);
+  if (!inner || !(skinOf(from) || from.classList.contains('fi-shape'))) return null;
+  const a = getComputedStyle(skinOf(from) || from), b = getComputedStyle(inner), start = {}, end = {};
+  for (const k of SKIN_PROPS) if (a[k] !== b[k]) { start[k] = a[k]; end[k] = b[k]; }
+  for (const k of MORPH_VARS) { const [va, vb] = [a.getPropertyValue(k).trim(), b.getPropertyValue(k).trim()]; if (va !== vb && va && vb) { start[k] = va; end[k] = vb; } }
+  return Object.keys(start).length ? [start, end] : null;
+}
 /** 앞 장의 요소(oldNode)에서 이 장의 요소(newNode)로 이어 가는 키프레임 [처음, 끝](newNode 에 건다). */
 export function morphFrames(oldNode, newNode, oldItem, newItem) {
   const [ox, oy] = centerOf(oldNode), [nx, ny] = centerOf(newNode);
@@ -1172,6 +1193,10 @@ function playMorph(old, next, from, to, travel, enters = false) {
   const drop = lift([back, ...pairs.flatMap(([i, j]) => [was[i], now[j]])]);
   pairs.forEach(([i, j], k) => {
     now[j].dataset.moved = '1';
+    for (const [one, two] of [[was[i], now[j]], [now[j], was[i]]]) {
+      const skin = skinFrames(one, two);
+      if (skin) anims.push(two === now[j] ? primedAnimate(skinOf(two), skin, opts) : skinOf(two).animate(skin.reverse(), opts));
+    }
     if (looksChanged(from.items[i], to.items[j])) {
       // 글이나 그림이 달라졌으면: 앞 것도 새 자리로 함께 옮겨 가며 사라지고, 새것은 앞 자리에서 나타나며 온다(서로 겹쳐 녹듯이).
       const back = morphFrames(now[j], was[i], to.items[j], from.items[i]).reverse();

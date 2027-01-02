@@ -7,12 +7,13 @@
 import { el } from './dom.js';
 import {projectCamera, cameraAllowed} from './slide-flow.js';
 import { sceneContent } from './effect-scenes.js';
-import { designView, itemView, paintCard } from './render.js';
+import { designView, itemView, paintCard, wordsOf } from './render.js';
 import { tableNodeHeight } from './table-fit.js';
 import { sceneView, scenesReady } from './scene.js';
-import { cleanDesign, settings, fontList, fontFamilyOf } from './model.js';
+import { cleanDesign, settings, fontList, fontFamilyOf, shaped } from './model.js';
 import { fontFaceWeight } from './fonts.js';
 import { loadArt } from './art.js';
+import { buried } from './go-live.js';
 
 const toDataUrl = (blob) => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -142,28 +143,31 @@ export async function designToCanvas(design, { width = 1080, aspect = settings()
   card.style.width = `${W}px`;
   card.style.height = `${H}px`;
   await scenesReady(card);
-  const targets = withEffects && d.items.some(item => item.effect)
+  const targets = withEffects && d.items.some(item => item.effect || item.go)
     ? [...card.children].filter(node => node.classList.contains('fi')) : null;
   const [fonts] = await Promise.all([fontRules(d), inlineImages(card)]);
   const canvas = await paintNode(card, W, H, fonts.css);
-  const effects = targets ? measureEffects(card,targets,d.items,W,H) : [];
-  return { canvas, width: W, height: H, missingFonts: fonts.missing, ...(effects.length ? { effects } : {}) };
+  const { effects, links } = targets ? measureTargets(card,targets,d.items,W,H) : { effects:[], links:[] };
+  return { canvas, width: W, height: H, missingFonts: fonts.missing, ...(effects.length ? { effects } : {}), ...(links.length ? { links } : {}) };
 }
 
 // Measure intrinsic text/art sizes at the same export dimensions as the PNG.
 // Rotation is saved separately so even narrow rotated pieces have an exact hit area.
-function measureEffects(card,nodes,items,width,height) {
+// links: where each item that goes somewhere when pressed (go.js) sits on the picture.
+function measureTargets(card,nodes,items,width,height) {
   const box = el('div', { 'aria-hidden':'true' });
   box.style.cssText = 'position:fixed;left:-20000px;top:0;visibility:hidden;pointer-events:none';
   box.append(card);
   document.body.append(box);
   try {
-    return items.flatMap((item,i) => {
-      if (!item.effect || !nodes[i]?.offsetWidth || !nodes[i].offsetHeight) return [];
+    const spot = (item,i) => !nodes[i]?.offsetWidth || !nodes[i].offsetHeight ? null : { x:item.x, y:item.y, w:nodes[i].offsetWidth / width * 100,
+      h:nodes[i].offsetHeight / height * 100, rot:item.rot, label:(item.alt || item.text || '').slice(0,60) };
+    return { effects: items.flatMap((item,i) => {
+      const at = item.effect && spot(item,i);
+      if (!at) return [];
       const content=sceneContent(item.effect.id,item,item.effect.sceneText);
-      return [{ effect:item.effect, ...(content?{content}:{}), x:item.x, y:item.y, w:nodes[i].offsetWidth / width * 100,
-        h:nodes[i].offsetHeight / height * 100, rot:item.rot, label:(item.alt || item.text || '').slice(0,60) }];
-    });
+      return [{ effect:item.effect, ...(content?{content}:{}), ...at }];
+    }), links: items.flatMap((item,i) => { const at = item.go && !item.effect && !buried(nodes[i]) && spot(item,i); return at ? [{ ...at, rot:item.rot || 0, go:item.go }] : []; }) };
   } finally { box.remove(); }
 }
 
@@ -209,7 +213,7 @@ export async function designToBlob(design, { width = 1080, aspect, type = 'image
     try { made.canvas.toBlob(resolve, mime, quality); } catch (ex) { reject(ex); }
   });
   if (!blob) throw new Error('그림 파일로 만들지 못했어요');
-  return { blob, type: mime, ext: mime === 'image/jpeg' ? 'jpg' : 'png', width: made.width, height: made.height, missingFonts: made.missingFonts, ...(made.effects ? { effects:made.effects } : {}) };
+  return { blob, type: mime, ext: mime === 'image/jpeg' ? 'jpg' : 'png', width: made.width, height: made.height, missingFonts: made.missingFonts, ...(made.effects ? { effects:made.effects } : {}), ...(made.links ? { links:made.links } : {}) };
 }
 
 // Offline morphs contain raster pieces, never serialized HTML, fonts or remote
@@ -235,8 +239,12 @@ export async function designToHtmlFlow(design, {width = 1080, aspect = settings(
       signal?.throwIfAborted();
       const item = d.items[i], target = projected.items[i];
       const w = Math.max(1,node.offsetWidth), h = Math.max(1,item.t === 'table' ? tableNodeHeight(node) : node.offsetHeight);
-      // Symmetric padding retains punctuation overhang, outlines and shadows.
-      const pad = Math.ceil(Math.max(8, (item.size || 0) * W / 100, (item.line || 0) * W / 100 * 2));
+      // Symmetric padding retains punctuation overhang, outlines and shadows,
+      // and the words that run past the shape holding them. Only the shape itself
+      // is mirrored, and the picture already shows that: the player must not flip it.
+      const held = shaped(item), words = held ? wordsOf(node) : null;
+      const spill = words ? Math.max(0, -words.offsetTop, words.offsetTop + words.offsetHeight - h) : 0;
+      const pad = Math.ceil(Math.max(8, (item.size || 0) * W / 100, (item.line || 0) * W / 100 * 2) + spill);
       const sw = Math.ceil(w + 2*pad), sh = Math.ceil(h + 2*pad);
       const root = el('div'), layer = card.cloneNode(false), piece = node.cloneNode(true);
       root.style.cssText = `position:relative;width:${sw}px;height:${sh}px;overflow:hidden`;
@@ -252,7 +260,7 @@ export async function designToHtmlFlow(design, {width = 1080, aspect = settings(
       const bitmap = await paintNode(wrapper,rw,rh,fonts.css);
       const image = bitmap.toDataURL('image/png');
       const row = {id:item.id,t:item.t,x:target.x,y:target.y,w:sw/W*100*z,h:sh/H*100*z,
-        rot:item.rot||0,fx:!!item.fx,fy:!!item.fy,op:item.op??100,image,bgc:await digest(image)};
+        rot:item.rot||0,fx:!!item.fx&&!held,fy:!!item.fy&&!held,op:item.op??100,image,bgc:await digest(image)};
       for(const key of ['text','ch','art','shape','color','morphKey'])if(item[key]!==undefined)row[key]=item[key];
       if(item.url)row.url=await digest(item.url);
       if(item.origin?.elementId)row.origin={elementId:item.origin.elementId};

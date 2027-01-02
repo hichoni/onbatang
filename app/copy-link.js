@@ -246,6 +246,7 @@ const GUEST_MESSAGES = {
   onbatang_guest_too_large: `7일 링크는 전체 ${GUEST_MAX_BYTES / 1e6}MB까지 보낼 수 있어요(HTML 한 장은 100MB까지, 다른 한 장은 ${GUEST_PART_MAX_BYTES / 1e6}MB까지). 큰 자료는 "온바탕 파일"로 보내 주세요.`,
   onbatang_copy_invalid: `자료를 확인해 주세요(파트는 ${GUEST_MAX_PARTS}개, 한 파트는 1~${MAX_SLIDES}장, 이름은 60자까지).`,
   onbatang_copy_not_found: '이 링크는 지워졌거나 7일이 지났어요. 새 링크를 만들어 주세요.',
+  new_names: '그사이에 학생 이름이 새로 들어왔어요. 알림을 확인하고 한 번 더 눌러 주세요.',      // 서버가 아니라 창(app.js openGuestLink)이 멈춘 것
 };
 /** 7일 링크를 만들거나 고칠 때의 알림 글. */
 export function guestMessage(error) {
