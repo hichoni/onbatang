@@ -1,0 +1,93 @@
+/* 명단으로 여러 장 창(roster-panel.js). 짜임은 모양 한 번에 바꾸기 창과 같다: 왼쪽에서 고르고 오른쪽에서 크게 본다. */
+.modal-panel:has(.cv-roster-box) { width: min(100%, 1120px); max-height: calc(100dvh - 24px); overflow: hidden; display: flex; padding: 0; }
+.cv-roster-box { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; flex: 1; min-width: 0; min-height: 0; }
+.cv-roster-box:focus { outline: none; }
+.cv-roster-box .cv-down-note { margin: 0; }
+.cv-roster-box > header { display: grid; gap: 6px; padding: 20px 64px 14px 24px; }
+.cv-roster-box h2 { margin: 0; font-size: 1.2rem; }
+.cv-roster-modes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cv-roster-modes:empty { display: none; }
+.cv-roster-mode { display: grid; gap: 1px; min-height: 48px; padding: 7px 16px; border: 1.5px solid var(--cv-line); border-radius: 12px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cv-roster-mode b { font-size: .94rem; }
+.cv-roster-mode small { font-size: .8rem; color: var(--muted); }
+.cv-roster-mode:hover { background: #f5f2e9; }
+.cv-roster-mode.on { border-color: var(--primary); background: var(--soft); }
+.cv-roster-cols { display: grid; grid-template-columns: minmax(350px, 5fr) minmax(0, 7fr); min-height: 0; border-block: 1px solid var(--cv-line); }
+.cv-roster-left { display: grid; align-content: start; gap: 22px; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 20px 22px 24px; }
+.cv-roster-right { display: grid; align-content: start; gap: 12px; min-height: 0; overflow: auto; padding: 18px 24px; background: #f5f2e9; }
+.cv-roster-part { display: grid; gap: 10px; min-width: 0; }
+.cv-roster-part[hidden] { display: none; }
+.cv-roster-part h3 { margin: 0; font-size: .95rem; }
+.cv-roster-list, .cv-roster-more { display: grid; gap: 8px; min-width: 0; }
+.cv-roster-more:empty { display: none; }
+.cv-roster-input { width: 100%; min-height: 150px; padding: 10px 12px; border: 1.5px solid var(--cv-line); border-radius: var(--cv-r-s); background: #fff; color: inherit; font: inherit; font-size: .95rem; line-height: 1.5; resize: vertical; tab-size: 8; }
+.cv-roster-do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 읽은 이름을 모두 보여 준다. 반쯤 잘린 줄이 아래에 더 있다는 표시가 된다 */
+.cv-roster-scroll { position: relative; max-height: 222px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--cv-line); border-radius: 10px; }
+.cv-roster-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.cv-roster-table :is(th, td) { padding: 6px 10px; text-align: left; white-space: nowrap; }
+.cv-roster-table th { position: sticky; top: 0; background: var(--soft); font-weight: 700; }
+.cv-roster-table tr + tr td { border-top: 1px solid var(--cv-line); }
+.cv-roster-table :is(th, td):last-child { width: 1%; padding: 0 4px; }
+.cv-roster-drop { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.cv-roster-drop:hover { background: var(--soft); color: var(--warn); }
+.cv-roster-total { margin: 0; font-size: .9rem; }
+/* 빼고 읽은 글: 누르면 학생이 된다 */
+.cv-roster-skipped { display: grid; gap: 7px; min-width: 0; padding: 10px 12px; border: 1px dashed var(--cv-line); border-radius: 10px; }
+.cv-roster-skips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.cv-roster-skip { max-width: 100%; min-height: 32px; padding: 3px 11px; overflow: hidden; border: 1.5px solid var(--cv-line); border-radius: 999px; background: #fff; color: inherit; font: inherit; font-size: .86rem; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.cv-roster-skip::before { content: '+ '; color: var(--primary); font-weight: 700; }
+.cv-roster-skip:hover { background: var(--soft); }
+.cv-roster-skip.name { border-color: var(--warn); font-weight: 700; }
+@media (pointer: coarse) { .cv-roster-skip { min-height: 40px; } .cv-roster-drop { width: 40px; height: 40px; } }
+.cv-roster-check { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; font-size: .9rem; cursor: pointer; }
+.cv-roster-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.cv-roster-links { display: grid; gap: 6px; min-width: 0; }
+.cv-roster-link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px); align-items: center; gap: 8px; padding: 4px 6px 4px 4px; border: 1.5px solid transparent; border-radius: 12px; }
+.cv-roster-link.on { border-color: var(--primary); background: var(--soft); }
+.cv-roster-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 9px; min-width: 0; min-height: 44px; padding: 4px 6px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cv-roster-dot { grid-row: span 2; width: 14px; height: 14px; border-radius: 50%; }
+.cv-roster-link.off .cv-roster-dot { opacity: .3; }
+.cv-roster-pick :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-roster-pick b { font-size: .92rem; }
+.cv-roster-pick small { font-size: .82rem; color: var(--muted); }
+.cv-roster-box select { min-width: 0; width: 100%; min-height: 40px; padding: 6px 8px; border: 1.5px solid var(--cv-line); border-radius: var(--cv-r-s); background: #fff; color: inherit; font: inherit; font-size: .88rem; }
+.cv-roster-field { display: grid; grid-template-columns: auto minmax(0, 220px); align-items: center; gap: 10px; font-size: .9rem; }
+.cv-roster-part p { margin: 0; }
+.cv-roster-part label input[type=number] { width: 72px; min-height: 36px; padding: 4px 8px; border: 1.5px solid var(--cv-line); border-radius: 8px; background: #fff; font: inherit; }
+:is(.cv-roster-mode, .cv-roster-pick, .cv-roster-skip, .cv-roster-drop, .cv-roster-scroll, .cv-roster-input, .cv-roster-box select):focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+/* 크게 보기: 장이 놓인 만큼만 차지해서 테두리의 자리가 장과 맞는다 */
+.cv-roster-stage { position: relative; justify-self: center; width: min(100%, calc(56dvh * var(--roster-ratio, 1.778))); }
+.cv-roster-stage .fe-card { width: 100%; border-radius: 6px; box-shadow: 0 6px 22px rgba(36, 50, 45, .16); }
+.cv-roster-stage.pick .fe-card { cursor: pointer; }
+.cv-roster-marks { position: absolute; inset: 0; pointer-events: none; }
+.cv-roster-mark { position: absolute; border: 2px solid currentColor; border-radius: 6px; background: color-mix(in srgb, currentColor 6%, transparent); }
+.cv-roster-mark.on { border-width: 3px; }
+.cv-roster-mark.empty { border-style: dashed; }
+.cv-roster-step { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.cv-roster-step[hidden] { display: none; }
+.cv-roster-count { min-width: 9em; margin: 0; text-align: center; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.cv-roster-say { margin: 0; text-align: center; font-size: .9rem; color: var(--muted); }
+.cv-roster-say.warn { color: var(--warn); font-weight: 600; }
+.cv-roster-foot { display: flex; align-items: center; gap: 8px; padding: 12px 24px; }
+.cv-roster-foot .cv-down-note { flex: 1; }
+.cv-roster-foot .cv-down-note.warn { color: var(--warn); font-weight: 600; }
+.cv-roster-foot .btn { white-space: nowrap; }
+@media (max-width: 760px) {
+  .modal-panel:has(.cv-roster-box) { max-height: calc(100dvh - 16px); }
+  .cv-roster-box > header { padding: 16px 60px 10px 16px; }
+  .cv-roster-cols { display: flex; flex-direction: column; overflow: auto; }
+  .cv-roster-right { order: -1; position: sticky; top: 0; z-index: 1; flex: none; overflow: visible; gap: 8px; padding: 12px 16px; }
+  .cv-roster-box.ready > header .cv-down-note { display: none; }      /* 크게 보기와 고르는 칸에 자리를 준다 */
+  .cv-roster-box:not(.ready) .cv-roster-right { display: none; }      /* 명단을 붙이기 전에는 붙이는 칸이 먼저다 */
+  .cv-roster-stage { width: min(100%, calc(30dvh * var(--roster-ratio, 1.778))); }
+  .cv-roster-left { overflow: visible; padding: 16px; }
+  .cv-roster-modes { gap: 6px; }
+  .cv-roster-mode { flex: 1 1 40%; padding: 6px 10px; }
+  .cv-roster-mode small { display: none; }
+  .cv-roster-box :is(select, .cv-roster-input, input[type=number]) { font-size: 16px; }      /* 이보다 작으면 아이폰이 화면을 키운다 */
+  .cv-roster-foot { flex-wrap: wrap; padding: 10px 16px; }
+  .cv-roster-foot .cv-down-note { flex-basis: 100%; }
+  .cv-roster-foot .btn-ghost { display: none; }        /* 닫기는 창 위에도 있다 */
+  .cv-roster-foot .btn-primary { flex: 1; }
+}

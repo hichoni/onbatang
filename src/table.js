@@ -58,6 +58,9 @@ function cleanCell(raw, base) {
   if (ALIGNS.includes(c.align) && c.align !== base.align) out.align = c.align;
   if (VALIGNS.includes(c.valign) && c.valign !== base.valign) out.valign = c.valign;
   if (Number.isFinite(c.z)) { const z = round(within(c.z, Z)); if (z !== 1) out.z = z; }
+  // 명단의 이름을 넣는 칸(app/roster.js): 이름을 넣기 전의 글자 배수를 적어 둔다. 다음에 다시 넣을 때 그 칸을 그 크기로 쓴다.
+  if (Number.isFinite(c.seat)) out.seat = round(within(c.seat, Z));
+  if (text && c.who === true) out.who = true;      // 명단에서 넣은 글이 든 칸(document.js nameTexts). 글을 지우면 풀린다
   for (const k of EDGES) if (Number.isFinite(c[k])) { const v = round(within(c[k], [0, 10]), 100); if (v !== 1) out[k] = v; }
   if (text && Array.isArray(c.runs) && c.runs.length) {
     const runs = cleanRuns(text, c.runs, { bold: out.bold ?? base.head, italic: out.italic, under: out.under, color: out.color || base.color });
@@ -146,7 +149,7 @@ export function tableSummary(t) {
 const fits = (R, C) => R >= 1 && C >= 1 && R <= TABLE_LIMITS.rows && C <= TABLE_LIMITS.cols && R * C <= TABLE_LIMITS.cells;
 const copy = (t) => ({ ...t, cols: t.cols.slice(), rows: t.rows.slice(), cells: t.cells.map((c) => ({ ...c })) });
 // 새 줄 · 칸이 물려받는 꾸밈(글 · 합치기 · 부분 서식은 빼고)
-const lookOf = ({ text, runs, cs, rs, ...look } = {}) => look;
+const lookOf = ({ text, runs, cs, rs, who, ...look } = {}) => look;
 
 // ---------- 선의 격자 ----------
 // 줄과 칸을 넣고 지울 때는 선을 칸이 아니라 자리로 다룬다: 모든 선을 격자로 읽어 옮긴 뒤 다시 칸에 적는다.
@@ -203,6 +206,7 @@ function addTracks(t, at, n, from) {
   const through = (c) => at > 0 && at < t.rows.length && owners[(at - 1) * C + c] === owners[at * C + c];        // 합친 칸을 가로지른다: 그 칸이 길어진다
   for (let k = 0; k < n; k++) for (let c = 0; c < C; c++) {
     const src = owners[from * C + c], look = through(c) ? {} : lookOf(t.cells[src]);
+    if (c !== src % C) delete look.seat;      // 합친 자리 아래에 생긴 칸은 첫 칸만 자리다
     // 제목 칸에 준 굵게는 제목이 아닌 새 칸에 따라오지 않는다
     if (look.bold && isHeadCell(t, Math.floor(src / C), src % C) && !isHeadCell(t, at + k, c)) delete look.bold;
     made.push(look);
@@ -241,7 +245,13 @@ const tallBy = (t, next) => next && { ...next, h: t.h * sum(next.rows) / sum(t.r
 /** 줄을 at 앞에 n 개 넣는다. from: 높이와 꾸밈을 따를 줄. 표의 높이도 그만큼 는다(나머지 줄은 그대로). */
 export const insertRows = (t, at, n = 1, from = Math.min(t.rows.length - 1, at)) => (fits(t.rows.length + n, t.cols.length) ? tallBy(t, addTracks(t, at, n, from)) : null);
 /** 칸(세로 줄)을 at 앞에 n 개 넣는다. 표의 너비는 그대로 두고 나눠 가진다. */
-export const insertCols = (t, at, n = 1, from = Math.min(t.cols.length - 1, at)) => (fits(t.rows.length, t.cols.length + n) ? flip(addTracks(flip(t), at, n, from)) : null);
+export function insertCols(t, at, n = 1, from = Math.min(t.cols.length - 1, at)) {
+  if (!fits(t.rows.length, t.cols.length + n)) return null;
+  const next = flip(addTracks(flip(t), at, n, from)), C = next.cols.length;
+  // 이름 칸이 한 줄에 하나뿐인 표(명렬표)에서 옆에 더한 칸은 비고 칸이다. 자리표처럼 나란한 것만 자리를 잇는다.
+  t.rows.forEach((_, r) => { if (t.cells.slice(r * t.cols.length, (r + 1) * t.cols.length).filter((c) => c.seat).length < 2) for (let k = 0; k < n; k++) delete next.cells[r * C + at + k].seat; });
+  return next;
+}
 /** 줄 r1 ~ r2 를 지운다. 모두 지우게 되면 null. */
 export const deleteRows = (t, r1, r2 = r1) => tallBy(t, dropTracks(t, r1, r2));
 export const deleteCols = (t, c1, c2 = c1) => { const made = dropTracks(flip(t), c1, c2); return made && flip(made); };
@@ -253,7 +263,7 @@ export function mergeCells(t, range) {
   if (list.length < 2) return null;
   const parts = list.map((at) => t.cells[at]).filter((c) => c.text), text = parts.map((c) => c.text).join('\n');
   if (text.length > TABLE_LIMITS.text) return null;
-  const next = copy(t), first = { ...lookOf(t.cells[list[0]]), ...(text ? { text } : {}) };
+  const next = copy(t), first = { ...lookOf(t.cells[list[0]]), ...(text ? { text } : {}), ...(parts.some((c) => c.who || c.seat) ? { who: true } : {}) };
   let at = 0;
   const runs = parts.flatMap((c) => { const made = (c.runs || []).map((r) => ({ ...r, s: r.s + at, e: r.e + at })); at += c.text.length + 1; return made; });
   if (runs.length) first.runs = runs;
@@ -306,7 +316,7 @@ export function styleTable(t, range, patch) {
   for (const [k, v] of Object.entries(patch)) {
     if (!range && k === 'size') next.size = v;
     else if (!range && ['color', 'align', 'valign'].includes(k)) { next[k] = v; next = patchCells(next, wholeTable(next), { [k]: undefined }); }
-    else if (k === 'size') next = patchCells(next, range, { z: v / t.size });
+    else if (k === 'size') next = patchCells(next, range, (c) => ({ z: v / t.size, ...(c.seat ? { seat: v / t.size } : {}) }));      // 손으로 바꾼 크기는 이름을 다시 넣어도 지킨다
     else next = patchCells(next, range || wholeTable(next), { [k]: k === 'bgc' && !v ? undefined : v });
     // 칸 전체의 굵기 · 색을 바꾸면 그 서식의 부분 서식은 지운다
     const run = { bold: 'b', italic: 'i', under: 'u', color: 'c' }[k];
@@ -406,14 +416,9 @@ export function gridOf(rows) {
 }
 // 목록의 머리표만 든 칸: 글머리와 글 사이를 탭으로 띄운 목록은 표가 아니다(숫자만 있는 칸은 번호가 붙은 명단일 수 있어 표로 본다)
 const BULLET = /^\s*(?:[•◦▪■□○●◎·∙*\-–—▶▷►▸◆◇◈※☞✓✔★☆→❖\u2460-\u2473]|\(?(?:\d{1,3}|[\uac00-\ud7a3]|[a-zA-Z])[.)])?\s*$/;
-/**
- * 탭으로 나뉜 글(엑셀 · 구글 시트) → gridOf 의 값. 따옴표로 묶은 여러 줄 칸도 읽는다.
- * 줄마다 칸 수가 같고 둘 이상이어야 표로 본다. 들여 쓴 글과 글머리 목록은 표가 아니다(null).
- */
-export function gridFromText(value) {
-  const text = String(value ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
-  if (!text.includes('\t')) return null;
-  const rows = [[]];
+/** 칸이 mark(탭이나 쉼표)로 나뉜 글 → 줄마다의 칸 글 [[글]]. 따옴표로 묶은 칸은 그 안의 줄바꿈과 mark 까지 한 칸으로 읽는다. 줄바꿈은 \n 이어야 한다. */
+export function splitRows(text, mark = '\t') {
+  const rows = [[]], whole = new RegExp(`^"(?:[^"]|"")*"(?:${mark}|\\n|$)`);
   let cell = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -421,12 +426,22 @@ export function gridFromText(value) {
       if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
       else if (ch === '"') quoted = false;
       else cell += ch;
-    } else if (ch === '"' && cell === '' && /^"(?:[^"]|"")*"(?:\t|\n|$)/.test(text.slice(i, i + 4000))) quoted = true;
-    else if (ch === '\t') { rows.at(-1).push({ text: cell }); cell = ''; }
-    else if (ch === '\n') { rows.at(-1).push({ text: cell }); cell = ''; rows.push([]); }
+    } else if (ch === '"' && cell === '' && whole.test(text.slice(i, i + 4000))) quoted = true;
+    else if (ch === mark) { rows.at(-1).push(cell); cell = ''; }
+    else if (ch === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
     else cell += ch;
   }
-  rows.at(-1).push({ text: cell });
+  rows.at(-1).push(cell);
+  return rows;
+}
+/**
+ * 탭으로 나뉜 글(엑셀 · 구글 시트) → gridOf 의 값. 따옴표로 묶은 여러 줄 칸도 읽는다.
+ * 줄마다 칸 수가 같고 둘 이상이어야 표로 본다. 들여 쓴 글과 글머리 목록은 표가 아니다(null).
+ */
+export function gridFromText(value) {
+  const text = String(value ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  if (!text.includes('\t')) return null;
+  const rows = splitRows(text).map((row) => row.map((cell) => ({ text: cell })));
   if (rows[0].length < 2 || rows.some((row) => row.length !== rows[0].length) || rows.every((row) => BULLET.test(row[0].text))) return null;
   return gridOf(rows);
 }
@@ -482,7 +497,7 @@ export function gridFromHtml(html) {
     const bold = td.nodeName === 'TH' || /bold|[6-9]00/.test(td.style.fontWeight) || [...td.childNodes].some((n) => /^(B|STRONG)$/.test(n.nodeName));
     const align = { left: 'l', center: 'c', right: 'r' }[td.style.textAlign || td.getAttribute('align') || td.querySelector('p,div')?.style.textAlign || td.querySelector('p,div')?.getAttribute('align')];
     const bgc = cssColor(td.style.backgroundColor || td.getAttribute('bgcolor'));
-    return { text: nodeText(td, table.hasAttribute('data-onbatang')), cs: td.colSpan, rs: td.rowSpan, ...(bold ? { bold: true } : {}), ...(align ? { align } : {}), ...(bgc && bgc !== '#ffffff' ? { bgc } : {}) };
+    return { text: nodeText(td, table.hasAttribute('data-onbatang')), ...(td.hasAttribute('data-names') ? { who: true } : {}), cs: td.colSpan, rs: td.rowSpan, ...(bold ? { bold: true } : {}), ...(align ? { align } : {}), ...(bgc && bgc !== '#ffffff' ? { bgc } : {}) };
   }));
   let grid = gridOf(trimRows(rows));
   if (!grid) return grid;
@@ -497,6 +512,11 @@ export function gridFromHtml(html) {
  * 붙여 넣은 것이 표인지 가린다: { grid(gridOf 의 값. 표가 아니면 null), text(글로 넣을 때의 글) }.
  * 웹 페이지나 문서에서 복사한 글(HTML 이 있는데 표가 없거나, 표 밖에도 글이 있다)은 글이다. HTML 없이 글만 온 때만 탭을 보고 짐작한다.
  */
+/** 글을 HTML 로: 메일이나 문서에 붙여도 줄바꿈과 이어진 빈칸이 남게 */
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/^ | {2,}/gm, (v) => '&nbsp;'.repeat(v.length)).replace(/\n/g, '<br>');
+export const namedHtml = (text) => `<p data-names="1">${esc(text)}</p>`;
+/** 온바탕에서 복사한 학생의 글인가(editor.js stampClipboard, 칸은 rangeText). 글자로만 붙일 때도 이 표시를 보고 who 를 잇는다. */
+export const NAMED_HTML = /<(?:p|td)\b[^>]* data-names="1"/;
 export function pastedTable({ text = '', html = '' } = {}) {
   let value = String(text || '').replace(/\r\n?/g, '\n');
   const found = gridFromHtml(html);
@@ -506,15 +526,14 @@ export function pastedTable({ text = '', html = '' } = {}) {
     const one = value.replace(/\n+$/, '');
     const flat = (s) => String(s || '').replace(/\s+/g, '');
     if (/^"(?:[^"]|"")*"$/.test(one) && flat(one) !== flat(found.cells[0].text)) value = one.slice(1, -1).replace(/""/g, '"');
-    return { grid: null, text: value };
+    return { grid: null, text: value, ...(found.cells[0].who ? { who: true } : {}) };
   }
   const guess = found || /<\w+[\s>]/.test(html || '') ? null : gridFromText(value);
-  return { grid: guess && !guess.over ? guess : null, text: value };
+  return { grid: guess && !guess.over ? guess : null, text: value, ...(NAMED_HTML.test(html || '') ? { who: true } : {}) };
 }
 /** 고른 칸들을 다른 프로그램에 붙일 수 있는 글로: { text(탭), html } */
 export function rangeText(t, range) {
   const C = t.cols.length, owners = tableOwners(t), rows = [], alone = rangeCells(t, range).length === 1, quote = (s) => (!alone && /[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/^ | {2,}/gm, (v) => '&nbsp;'.repeat(v.length)).replace(/\n/g, '<br>');
   let html = '<table data-onbatang="1">';
   for (let r = range.r1; r <= range.r2; r++) {
     const row = [];
@@ -524,7 +543,7 @@ export function rangeText(t, range) {
       row.push(quote(owners[at] === at ? cell.text || '' : ''));
       if (owners[at] !== at) continue;
       const style = [cell.bgc ? `background-color:${cell.bgc}` : '', `text-align:${{ l: 'left', c: 'center', r: 'right' }[cell.align || t.align || 'c']}`, (cell.bold ?? isHeadCell(t, r, c)) ? 'font-weight:bold' : ''].filter(Boolean).join(';');
-      html += `<td${cell.cs > 1 ? ` colspan="${cell.cs}"` : ''}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ''} style="${style}">${esc(cell.text || '')}</td>`;
+      html += `<td${cell.text && (cell.who || cell.seat) ? ' data-names="1"' : ''}${cell.cs > 1 ? ` colspan="${cell.cs}"` : ''}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ''} style="${style}">${esc(cell.text || '')}</td>`;
     }
     rows.push(row.join('\t'));
     html += '</tr>';
@@ -545,7 +564,7 @@ export function fillCells(t, r, c, grid) {
   for (let k = 0; k < grid.R; k++) for (let n = 0; n < grid.C; n++) {
     const src = grid.cells[k * grid.C + n], at = (r + k) * C + c + n;
     // 글과 합치기만 가져온다: 꾸밈은 붙이는 표의 것을 따른다
-    next.cells[at] = { ...lookOf(next.cells[at]), ...(src.text ? { text: cellText(src.text) } : {}), ...(src.cs > 1 ? { cs: src.cs } : {}), ...(src.rs > 1 ? { rs: src.rs } : {}) };
+    next.cells[at] = { ...lookOf(next.cells[at]), ...(src.text ? { text: cellText(src.text), ...(src.who ? { who: true } : {}) } : {}), ...(src.cs > 1 ? { cs: src.cs } : {}), ...(src.rs > 1 ? { rs: src.rs } : {}) };
   }
   return tableProblem(next) ? null : next;
 }

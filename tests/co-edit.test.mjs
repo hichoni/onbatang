@@ -270,6 +270,21 @@ test('a mixed-version session does not download the drawing again and again, and
   assert.deepEqual(applyOps({ ...deck(), originalSize: { width: 1 } }, []).state.originalSize, { width: 1 });
 });
 
+test('시작한 사람이 이름 표시나 QR 주소를 모르는 옛 판이면 지문을 견주지 않는다: 견주면 들어온 사람의 것이 지워진다', async () => {
+  const run = async (old) => {
+    const b = bus(), end = b.join(), asked = [];
+    const line = { send: (m) => { if (JSON.stringify(m).includes('"sync"')) asked.push(1); end.send(m); }, on: (fn) => end.on((m) => { const s = JSON.stringify(m).replace(/"hash":"[^"]*"/, '"hash":"other"'); fn(JSON.parse(old ? s.replace(/,"who","qr","seat"\]/g, ']') : s)); }), close: () => end.close() };
+    const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: 'a' }, doc: fakeDoc(deck()), ...fast });
+    const guest = createCoSession({ role: 'guest', wire: createWire(line, { me: 'guest0000001' }), me: { id: 'guest0000001', name: 'b' }, doc: fakeDoc(), ...fast });
+    await until(() => guest.live() && host.peers().length === 2);
+    host.ping(); await new Promise((done) => setTimeout(done, 80)); host.ping(); await new Promise((done) => setTimeout(done, 80));
+    host.close(); guest.close();
+    return asked.length;
+  };
+  assert.equal(await run(true), 0);
+  assert.ok(await run(false) > 0, '같은 판이면 지문이 다를 때 다시 받는다');
+});
+
 test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다: 그 칸을 모르는 사람이 보낸 지우기는 넘긴다', async () => {
   const b = bus(), start = deck();
   start.slides[0].items.push({ id: 'chart0000001', t: 'chart', x: 50, y: 50, w: 60, h: 40, kind: 'bar', labels: ['가'], series: [{ name: '수', values: [1] }], big: true, colors: ['#d83a1e'] });
@@ -293,6 +308,25 @@ test('옛 판이 함께 있어도 차트의 글자 크게가 꺼지지 않는다
   host.close();
 });
 
+test('이름 표시를 모르는 옛 판이 표를 고쳐도 표시가 남는다: 글이 같은 칸과 자리표의 자리', async () => {
+  const b = bus(), start = deck(), cells = [{ text: '김나래', who: true }, { text: '강하늘', who: true }, { text: '문가온', seat: 1 }, { text: '비고' }];
+  start.slides[0].items.push({ id: 'table0000001', t: 'table', x: 50, y: 50, w: 60, h: 40, size: 3, cols: [1, 1], rows: [1, 1], cells });
+  const book = fakeDoc(start), table = () => book.read().slides[0].items.find((it) => it.id === 'table0000001');
+  const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001' }), me: { id: 'host00000001', name: '선생님' }, doc: book, ...fast });
+  const raw = createWire(b.join(), { me: 'guest0000001' }), marks = () => table().cells.map((c) => [c.text || '', !!c.who, !!c.seat]);
+  const send = (caps, n, set) => { raw.send({ k: 'hello', name: '친구', caps }); raw.send({ k: 'op', n, name: '친구', ops: [{ o: 'item', s: start.slides[0].id, i: 'table0000001', set }] }); };
+  send(['table'], 1, { x: 41, cells: [{ text: '김나래' }, { text: '새 글' }, { text: '박지우' }, { text: '비고' }] });
+  await until(() => table().x === 41);
+  assert.deepEqual(marks(), [['김나래', true, false], ['새 글', false, false], ['박지우', false, true], ['비고', false, false]]);
+  send(['table'], 2, { x: 42, cols: [1, 1, 1], cells: [{}, { text: '김나래' }, { text: '새 글' }, {}, { text: '박지우' }, { text: '비고' }] });
+  await until(() => table().x === 42);
+  assert.deepEqual(marks().filter(([, who, seat]) => who || seat), [['김나래', true, false], ['박지우', false, true]], '칸이 늘어도 글로 찾는다');
+  send(['table', 'who', 'seat'], 3, { x: 43, cols: [1, 1], cells: [{ text: '김나래' }, {}, {}, {}] });
+  await until(() => table().x === 43);
+  assert.equal(table().cells.some((c) => c.who || c.seat), false, '아는 판이 지운 것은 지운 것이다');
+  host.close();
+});
+
 test('a change to more than 2,000 pieces at once reaches everyone whole', async (t) => {
   const b = bus(), big = { ratio: '16:9', slides: Array.from({ length: 60 }, (_, s) => ({ id: `s${s}`, bg: '#fff', items: Array.from({ length: 38 }, (_, i) => text(`i${s}x${i}`)) })) };
   const hostDoc = fakeDoc(big), doc = fakeDoc();
@@ -308,4 +342,16 @@ test('a change to more than 2,000 pieces at once reaches everyone whole', async 
   host.changed();
   await until(() => count(doc, '#654321') === 60 * 38, 20000);
   assert.equal(stateHash(doc.state), stateHash(hostDoc.state));
+});
+test('시작한 사람이 사진처럼 큰 것을 넣고 바로 닫아도, 마지막으로 고친 것과 끝났다는 알림이 모두 간다', async (t) => {
+  const b = bus(), hostDoc = fakeDoc(deck()), doc = fakeDoc(), ended = [];
+  const host = createCoSession({ role: 'host', wire: createWire(b.join(), { me: 'host00000001', max: 300, rate: 50 }), me: { id: 'host00000001', name: '선생님' }, doc: hostDoc, ...fast, beat: 5000 });
+  const guest = createCoSession({ role: 'guest', wire: createWire(b.join(), { me: 'guest00000001', max: 300, rate: 400 }), me: { id: 'guest00000001', name: '친구' }, doc, ...fast, beat: 5000, on: { end: (reason) => ended.push(reason) } });
+  t.after(() => { host.close(); guest.close(); });
+  await until(() => guest.live());
+  hostDoc.state.slides[0].items.push(text('big', { text: '가'.repeat(12000) })); host.changed();
+  host.close();
+  await until(() => ended.length > 0, 8000);
+  assert.deepEqual(ended, ['host']);
+  assert.equal(doc.state.slides.find((d) => d.id === 'p1').items.some((it) => it.id === 'big'), true);
 });

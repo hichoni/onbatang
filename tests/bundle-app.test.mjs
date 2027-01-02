@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {unzipSync} from 'fflate';
 import {bundleApp,pinModuleUrl,keepOwnFile,ENTRY,CHUNK_PREFIX,PAGE} from '../tools/bundle-app.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -23,7 +23,9 @@ test('a module keeps its own address: import.meta.url and computed relative impo
 });
 
 test('the public 온바탕 page loads one bundle instead of ninety modules found one level at a time', async () => {
-  const files = unzipSync(execFileSync('git', ['archive', '--format=zip', 'HEAD', 'app', 'src'], {cwd: root, maxBuffer: 64 * 1024 * 1024}));
+  // 커밋하기 전의 파일로 묶는다: 커밋한 것만 보면 배포할 때에야 묶이지 않는 것을 안다
+  const files = Object.fromEntries(execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', 'app', 'src'], {cwd: root, maxBuffer: 64 * 1024 * 1024}).toString().split('\0').filter((f) => /\.(?:m?js|html)$/.test(f))
+    .flatMap((f) => { try { return [[f, readFileSync(root + f)]]; } catch { return []; } }));
   const r = await bundleApp(files, {version: '9.9.9'});
   assert.ok(r.modules > 90, 'bundles the whole graph: ' + r.modules);
   const names = Object.keys(r.outputs);
@@ -31,7 +33,7 @@ test('the public 온바탕 page loads one bundle instead of ninety modules found
   assert.match(r.page, /<script type="module" src="\.\/index\.bundle\.js\?v=9\.9\.9"><\/script>/);
   assert.doesNotMatch(r.page, /<script type="module">/, 'the inline start script moved into the bundle');
   assert.match(r.page, /<link rel="stylesheet" href="\.\.\/src\/editor\.css\?v=/, 'styles stay');
-  const listed = [...r.page.matchAll(/<link rel="modulepreload" href="\.\/([^"?]+)/g)].map((m) => 'app/' + m[1]);
+  const listed = [...r.page.matchAll(/<link rel="modulepreload" href="\.\/([^"?]+)/g)].map((m) => posix.normalize('app/' + m[1]));      // app/ 밖(src/vendor)의 파일도 있다
   assert.deepEqual(listed, r.preload); assert.equal(listed[0], ENTRY);
   assert.ok(r.externals.includes('app/html-lesson-bundle.js') && r.externals.includes('app/pdf/vendor/pdf.min.mjs'), 'shipped builds stay their own files');
   const all = Object.values(r.outputs).join('\n');

@@ -136,3 +136,33 @@ test('an ordinary page turned into a banner really becomes one, comes back with 
   assert.ok(tiles > 20, String(tiles));
   assert.deepEqual(errors, []);
 });
+
+test('school documents can be narrowed to one group, and the choice is kept while the home page redraws', options, async t => {
+  const {page, errors} = await setup(t, {width: 1366, height: 860});
+  assert.equal(await page.locator('.cv-start-groups').count(), 0, '다른 칸에는 묶음 고르기가 없다');
+  await tab(page, 'paper');
+  const tiles = page.locator('#onba-template-list .cv-start'), all = await tiles.count(), groups = page.locator('.cv-start-group');
+  const names = await groups.allTextContents();
+  assert.equal(names[0], '모두');
+  for (const name of ['통신문과 안내문', '학습지', '서식']) assert.ok(names.includes(name), name);
+  // 빈 종이 두 장은 "모두"에만 있다
+  let sum = 2;
+  for (const name of names.slice(1)) {
+    await groups.filter({hasText: new RegExp(`^${name}$`)}).click();
+    assert.equal(await page.locator('.cv-start-group.on').innerText(), name);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), name, '다시 그려도 누른 단추에 초점이 남는다');
+    assert.equal(await page.locator('#onba-template-list [data-blank-paper]').count(), 0);
+    assert.equal(await page.locator('#onba-template-list').evaluate(n => n.scrollLeft), 0);
+    sum += await tiles.count();
+  }
+  assert.equal(sum, all, '모든 틀이 어느 한 묶음에 들어 있다');
+  await shot(page, 'home-paper-group');
+  await tab(page, 'poster');
+  assert.equal(await page.locator('.cv-start-groups').count(), 0);
+  await tab(page, 'paper');
+  assert.equal(await page.locator('.cv-start-group.on').innerText(), names.at(-1), '다른 칸에 다녀와도 고른 묶음이 그대로다');
+  await page.setViewportSize({width: 390, height: 780});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '좁은 화면에서 옆으로 넘치지 않는다');
+  await shot(page, 'home-paper-group-phone');
+  assert.deepEqual(errors, []);
+});

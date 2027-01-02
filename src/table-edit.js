@@ -5,6 +5,7 @@
 // 도구 막대를 누르면 글쓰기(live)는 끝나지만 고른 칸(pick)은 남아서, 색 · 정렬이 그 칸에 들어간다.
 import { el } from './dom.js';
 import { icon } from './icons.js';
+import { nameLeft } from './document.js';
 import { autoSized, cleanItem } from './model.js';
 import { placeItem } from './render.js';
 import { tableInPage, tableLow } from './table-fit.js';
@@ -81,7 +82,7 @@ export function createTableEditor(host) {
     if (!td) return false;
     pick = { id: keyOf(now), a: spot(own), b: spot(own) };
     resume = false;
-    live = { td, r: own.r, c: own.c, text: own.cell.text || '', typed: false, heights: rowHeights(now), x: now.x, y: now.y, h: now.h };
+    live = { td, r: own.r, c: own.c, text: own.cell.text || '', who: own.cell.who === true, names: [], plain: [], bare: false, typed: false, heights: rowHeights(now), x: now.x, y: now.y, h: now.h };
     try { td.contentEditable = 'plaintext-only'; } catch { /* 아래에서 다시 */ }
     if (td.contentEditable !== 'plaintext-only') td.contentEditable = 'true';
     td.classList.add('fe-cell-on');
@@ -127,7 +128,10 @@ export function createTableEditor(host) {
   function write(text) {
     const t = table();
     if (!live.typed) { live.typed = true; host.remember(); }
-    const base = { ...setCellText(t, live.r, live.c, text), x: live.x, y: live.y, h: live.h };
+    // 학생의 글이 든 칸은 지웠다가 되살려도(Ctrl+Z) 표시가 남고, 붙인 이름을 되돌리면 표시도 사라진다
+    live.bare ||= !text.trim();
+    const who = (live.who && (!live.bare || nameLeft(text, live.text))) || (!live.plain.includes(text.trim()) && live.names.some((name) => nameLeft(text, name)));
+    const base = { ...patchCells(setCellText(t, live.r, live.c, text), { r1: live.r, c1: live.c, r2: live.r, c2: live.c }, { who: (who && !!text) || undefined }), x: live.x, y: live.y, h: live.h };
     const next = tidy(fit(withHeights(base, live.heights)));
     const over = next.y + next.h / 2 > 100.5 && t.y + t.h / 2 <= 100.5 && !next.rot;
     host.put(next);
@@ -338,8 +342,9 @@ export function createTableEditor(host) {
     const q = range();
     if (!q || (!text && !html)) return false;
     if (host.isPieces(text)) { host.notify('복사한 조각은 칸 안에 넣을 수 없어요. Esc 를 누르고 장에 붙여 주세요.', 4500); return true; }
-    const { grid, text: plain } = pastedTable({ text, html });
+    const { grid, text: plain, who } = pastedTable({ text, html });
     if (grid?.over) { host.notify(FULL, 5000); return true; }
+    if (!host.mayInsert(grid ? [{ t: 'table', cells: grid.cells }] : [{ t: 'text', text: plain, who }])) return true;
     if (grid && grid.R * grid.C > 1) {
       const at = live ? spot(live) : { r: q.r1, c: q.c1 };
       if (run((t) => fillCells(t, at.r, at.c, grid), { note: '붙일 자리에 합친 칸이 걸려 있거나 표가 너무 커져요. 합친 칸을 나누거나 새 표로 붙여 주세요.', stay: true })) {
@@ -353,14 +358,16 @@ export function createTableEditor(host) {
     if (!value) return true;
     if (live) {
       if (value.length > room(table()) - read(live.td).length + chosenLength()) host.notify(`${TEXT_FULL} 복사한 글은 그대로 있어요.`, 5000);
-      else document.execCommand('insertText', false, value);
+      else { if (who) { const now = cellAt(table(), live.r, live.c)?.cell; if (now?.who !== true) live.plain.push((now?.text || '').trim()); live.names.push(value); } document.execCommand('insertText', false, value); }
       return true;
     }
     const t = table(), own = cellAt(t, q.r1, q.c1);
     if (value.length > TABLE_LIMITS.text || tableLength(t) - (own.cell.text?.length || 0) + value.length > TABLE_LIMITS.total) host.notify(`${TEXT_FULL} 복사한 글은 그대로 있어요.`, 5000);
-    else run((x) => setCellText(x, q.r1, q.c1, value));
+    else run((x) => { const next = setCellText(x, q.r1, q.c1, value); return who ? patchCells(next, { r1: own.r, c1: own.c, r2: own.r, c2: own.c }, { who }) : next; });
     return true;
   }
+  /** 커서가 든 칸에 학생의 글이 있는가(글자를 골라 복사할 때 본다) */
+  const naming = () => { const c = live && table() && cellAt(table(), live.r, live.c)?.cell; return !!c && !!(c.who || c.seat); };
   async function pasteFromMenu() {
     try {
       const got = { text: '', html: '' };
@@ -562,6 +569,7 @@ export function createTableEditor(host) {
   }
 
   return {
+    naming,
     box, quick, draw, open, openAt, close, clear, reset, pointerdown, key, paste, run, style, sizeBy, fit, dragEdge, menuGroups, pickAt, popBody, look, stopSpread, inCells,
     live: () => !!live, spreading: () => !!spread?.moved, who,
     /** 첫 칸에 커서(글 고치기 단추 · Enter). */

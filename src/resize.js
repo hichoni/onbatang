@@ -109,7 +109,7 @@ export function resizeItemFromHandle(item, box) {
 // size { w, h }: 화면에서 잰 그 조각의 너비 · 높이(글상자의 높이와 이모지는 그려 봐야 안다).
 const show = (v, digits = 10) => Math.round(v * digits) / digits + 0;          // + 0: -0 을 0 으로
 /** 비율을 지키는 종류(한쪽을 바꾸면 다른 쪽도 따라간다). */
-export const keepsRatio = item => item?.t === 'emoji' || item?.t === 'math';
+export const keepsRatio = item => item?.t === 'emoji' || item?.t === 'math' || !!item?.qr;
 /** 숫자 칸에 보일 값과 고칠 수 있는지: { x, y, w, h, rot, autoHeight }. autoHeight: 글에 맞춰 높이가 정해지는 글상자. */
 export function frameOf(item, size) {
   return {

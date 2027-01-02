@@ -4,13 +4,13 @@
 // 저장소는 모른다: 사진을 어디에 올릴지는 uploadImage 로, 무엇이 바뀌었는지는 onChange 로 프로젝트가 정한다.
 import { el, toast } from './dom.js';
 import {WATER_PHASE,WATER_TIME,waterParts} from './water-phase.js';
-import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice } from './document.js';
+import { newId, cleanNotes, NOTES_LIMIT, cleanTopic, cleanVoice, cardPaper, nameLeft } from './document.js';
 import {
   COLORS, SHAPES, SHAPE_GROUPS, MASKS, OPACITY, TEXT_PRESETS, settings, configure, reshapeItems, backgroundOf, fontList, fontFamilyOf, layoutList, newText, DEFAULT_FONT,
   cleanBg, cleanItems, cleanDesign, emptyDesign, cleanItem, cleanImg, moveLayer, newPresetText, newEmoji, newShape, newArt, newYouTube, newWebBox, newChart, newTable, newMath, refitMath, newPhoto, moveItem, rotateItem,
   designMotion, reorder, duplicateItem, pasteItem, itemLabel, sizeOf, resizeTo, sizeRange, alignItem, coverItem, layoutItems, carryTitle, fillPhotos, underLayout, LOGO_ALT, EDGE, canEdge, canRound, cornerOf, THICK, isLine, thickOf, thicken,
-  designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, clampShift, scaleItems, placeRange, regroup, newGroupId,
-  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, longTextLimit, roomyText, splitText, restyle, sharedLook, paperWidth, pointsOf, sizeOfPoints, smallText,
+  designVideo, cleanVideo, trimVideo, videoSeconds, videoTime, VIDEO_FITS, MIN_VIDEO, rebaseItems, alignBoxes, distributeBoxes, freeSpot, clampShift, scaleItems, placeRange, regroup, newGroupId,
+  styleOf, applyStyle, LINE_SPACINGS, ALT_LIMIT, cleanAlt, longTextLimit, roomyText, splitText, restyle, sharedLook, paperWidth, pointsOf, sizeOfPoints, smallText,
 } from './model.js';
 import { ENTERS, COMBOS, TRANSITIONS, EMPHASES, IDLES, EXITS, SPEEDS, DELAYS, STILL, planMotion, playEnter, playEmphasis, playExit, playIdle, playDesign, playTransition, morphs, enterTime, emphasisTime, exitTime } from './motion.js';
 import { searchStickers } from './stickers.js';
@@ -21,7 +21,7 @@ import { styleRuns, runsAll, dropRunKey, shiftRuns } from './runs.js';
 import { CHART_KINDS } from './chart.js';
 import { createTableEditor, TABLE_STYLE_KEYS } from './table-edit.js';
 import { fitRooms } from './text-fit.js';
-import { TABLE_LIMITS, sampleTable, pastedTable } from './table.js';
+import { TABLE_LIMITS, sampleTable, pastedTable, namedHtml, NAMED_HTML } from './table.js';
 import { openChartDialog, chartKindIcon } from './chart-dialog.js';
 import { openTemplatePicker } from './template-picker.js';
 import { openMathDialog } from './math-dialog.js';
@@ -69,6 +69,8 @@ const VIDEO_LIMITS = { maxSeconds: 60, maxFileSeconds: 300, maxBytes: 200 * 1024
 const ALIGN_NAME = { l: '왼쪽', c: '가운데', r: '오른쪽' };
 const ALIGN_ICON = { l: 'alignL', c: 'alignC', r: 'alignR' };
 const ITEM_ICON = { text: 'text', emoji: 'shapes', shape: 'shapes', art: 'shapes', image: 'image', yt: 'video', chart: 'chart', math: 'math', table: 'table' };
+// QR 코드 그림(넣는 단추와 도구 막대). 세 모서리의 네모가 있어 작아도 QR 로 보인다.
+const QR_ART = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2.5v2.5H14zM18.5 18.5h2v2h-2zM14 19.5h2M19.5 14h1" stroke-width="1.8"/></svg>';
 const VALIGN_NAME = { top: '위', middle: '가운데', bottom: '아래' };
 const VALIGN_ICON = { top: 'pageT', middle: 'pageM', bottom: 'pageB' };
 const NEXT_VALIGN = { top: 'middle', middle: 'bottom', bottom: 'top' };
@@ -95,6 +97,7 @@ const BLOB_CACHE = 12;         // 이번에 올린 사진의 파일 내용을 �
  *   - documentImport: { label, description?, open() } 내 자료에 문서 가져오기 단추를 보이는 선택 연결. 파일 해석·저장·이동은 호스트가 맡는다.
  *   - outline: { open() } 틀 칸 맨 위에 "개요로 여러 장 만들기" 단추를 보이는 선택 연결(여러 장을 다루는 프로젝트만 준다. 장을 만드는 일은 프로젝트가 한다).
  *   - deckStyle: { open() } · myTemplates: { open() } 틀 칸에 "모양 한 번에 바꾸기"와 "내 틀" 단추를 보이는 선택 연결(창과 저장은 프로젝트가 맡는다)
+ *   - roster: { open() } 틀 칸에 "명단으로 여러 장" 단추를 보이는 선택 연결(창과 장 만들기는 프로젝트가 맡는다)
  *   - fonts(): 지금 고를 수 있는 글꼴 목록을 돌려주는 함수(주지 않으면 configure 에 준 전부).
  *   - onAspect(aspect): 카드의 모양(가로 ÷ 세로)이 실행 취소·다시 실행으로 바뀌었을 때(setAspect 로 모양을 바꾸는 프로젝트만 쓴다).
  *   - notify(message, ms): 알림을 보여 주는 함수(주지 않으면 화면 아래의 작은 알림).
@@ -118,11 +121,11 @@ const BLOB_CACHE = 12;         // 이번에 올린 사진의 파일 내용을 �
  */
 export function createEditor({
   design = null, onChange = () => {}, uploadImage = null, loadImageBlob = null, fonts = fontList, notify = toast, onAspect = () => {},
-  uploads = null, usedElsewhere = null, onRemoveUpload = null, onMotionAll = null, motionSets = null, slideFlow = null, onPhotoStudy = null, canPaste = () => true, tableNote = () => '',
+  uploads = null, usedElsewhere = null, onRemoveUpload = null, onMotionAll = null, motionSets = null, slideFlow = null, onPhotoStudy = null, canPaste = () => true, mayInsert = () => true, tableNote = () => '',
   documentImport = null, colorPalettes = null,
   inspector = false, onToolOpen = null, onToolClose = null, onShowCanvas = onToolClose, onInsert = null,
   saveVideo = null, createCamera = null, videoLimits = null, videoNote = '', videoHint = '',
-  onSelect = null, lockedBy = null, slideMenu = null, outline = null, deckStyle = null, myTemplates = null,
+  onSelect = null, lockedBy = null, slideMenu = null, outline = null, deckStyle = null, myTemplates = null, roster = null,
   // 되돌리기를 프로젝트가 맡을 때(여러 장에 걸친 기록): onRemember() 는 기록이 하나 쌓일 때마다, hostHistory 는 { undo, redo, canUndo, canRedo }.
   // 주지 않으면 지금처럼 이 장의 기록만으로 되돌린다.
   onRemember = null, onUnremember = null, hostHistory = null,
@@ -197,6 +200,7 @@ export function createEditor({
   const uploadTabsId = newId('u');
   const uploadHelpOpen = {photo: false, ppt: false, youtube: false};
   let editing = -1;           // 카드 위에서 바로 글을 고치는 중인 글상자의 번호
+  let editWho = null;         // 그 글상자에 학생의 글이 들었는지 가리는 것: { text(고치기 전의 글), who(그 글이 학생의 글), names(고치며 붙인 이름), plain(이름을 붙이기 바로 전의 글), bare(모두 지운 적이 있다) }
   // 글을 고치면서 고른 글자 구간 { i: 글상자 번호, s, e, text }. 도구 막대의 굵게 · 기울임 · 밑줄 · 글자 색은 이 구간에만 입힌다.
   // 도구 막대를 누르면 글 고치기가 먼저 끝나므로 구간을 따로 기억해 둔다. 카드의 다른 곳을 누르거나 다른 조각을 고르면 잊는다.
   let textRange = null;
@@ -364,7 +368,7 @@ export function createEditor({
     forget: () => { past.pop(); future = lost; onUnremember?.(); markHistory(); },
     find: (id) => { const i = items().findIndex((it) => it.id === id); if (i >= 0) select(i); return i >= 0 && sel === i; },
     stopLinking: () => stopLinking(),
-    copied: () => { clipboard = null; clipTicket++; clipStamp = null; },
+    copied: () => { clipboard = null; clipTicket++; clipStamp = null; }, mayInsert: (list) => mayInsert(list),
     // 클립보드의 글이 방금 복사한 조각(글이 없는 것)을 가리키는 표시인지
     isPieces: (text) => !!clipboard?.length && clipStamp !== null && text === clipStamp && !clipboard.some((it) => it.t === 'text' && it.text),
     menu: (x, y) => openMenu(x, y, { keep: true }),
@@ -1124,11 +1128,12 @@ export function createEditor({
     const tiny = it.t === 'shape' && w < least && h < least;
     selBox.style.transform = `translate(-50%, -50%) rotate(${it.rot}deg)`;
     selBox.classList.toggle('locked', it.lock);
-    hWide.hidden = it.t === 'emoji' || it.t === 'math' || tiny;      // 수식은 비율 그대로 키우고 줄인다(모서리)
-    hTall.hidden = it.t === 'emoji' || it.t === 'math' || (it.t === 'text' && !Number.isFinite(it.h)) || tiny;
+    hWide.hidden = it.t === 'emoji' || it.t === 'math' || !!it.qr || tiny;      // 수식과 QR 코드는 비율 그대로 키우고 줄인다(모서리)
+    hTall.hidden = it.t === 'emoji' || it.t === 'math' || !!it.qr || (it.t === 'text' && !Number.isFinite(it.h)) || tiny;
     hLeft.hidden = hWide.hidden;
     hTop.hidden = hTall.hidden;
     const hint = it.t === 'emoji' ? '이모지 크기 바꾸기 · 모양 비율 유지 · Ctrl: 가운데 기준'
+      : it.qr ? 'QR 코드 크기 바꾸기(늘 정사각형) · Ctrl: 가운데 기준'
       : it.t === 'text' && !Number.isFinite(it.h) ? '글상자 너비 바꾸기 · Shift: 글자도 함께 확대 · Ctrl: 가운데 기준' : resizeHint;
     selBox.querySelectorAll('[data-h="scale"]').forEach(h => { h.title = hint; });
   }
@@ -1674,7 +1679,11 @@ export function createEditor({
     const text = list.map((it) => (it.t === 'text' ? it.text : '')).filter(Boolean).join('\n') || `온바탕 조각 ${list.length}개`;
     const ticket = ++clipTicket;
     clipStamp = null;
-    try { navigator.clipboard?.writeText?.(text)?.then(() => { if (ticket === clipTicket) clipStamp = text; }, () => {}); } catch { /* 클립보드를 쓸 수 없는 창 */ }
+    try {
+      // 학생의 글(who)이면 다른 창에 붙여도 알아보게 표시를 함께 적는다(pasteOutside)
+      const named = list.some((it) => it.t === 'text' && it.who) && typeof ClipboardItem === 'function' && navigator.clipboard?.write, html = namedHtml(text);
+      (named ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]) : navigator.clipboard?.writeText?.(text))?.then(() => { if (ticket === clipTicket) clipStamp = text; }, () => {});
+    } catch { /* 클립보드를 쓸 수 없는 창 */ }
   }
   // 오른쪽 누르기 메뉴의 붙여넣기: 컴퓨터 클립보드를 읽어(브라우저가 한 번 물어볼 수 있다) 같은 규칙으로 넣는다. 읽지 못하면 복사해 둔 조각.
   async function pasteFromMenu(at = null) {
@@ -1701,8 +1710,9 @@ export function createEditor({
     if (mine) { clipPaste(at); return true; }
     if (images.length && (!value.trim() || /<img[\s>]/i.test(html))) { addPhotoFiles(images.slice(0, 1)); return true; }
     // 엑셀 · 한글 · 구글 시트의 표는 표 조각으로. 글과 표가 섞인 문서를 통째로 복사한 것은 글로 넣는다.
-    const { grid, text: plain } = pastedTable({ text: value, html });
+    const { grid, text: plain, who } = pastedTable({ text: value, html });
     if (grid?.over) { notify(`표가 너무 커요. 줄 ${TABLE_LIMITS.rows}개, 칸 ${TABLE_LIMITS.cols}개, 모두 ${TABLE_LIMITS.cells}칸까지 나눠서 복사해 주세요.`, 6000); return true; }
+    if (!mayInsert(grid && grid.R * grid.C > 1 ? [{ t: 'table', cells: grid.cells }] : [{ t: 'text', text: plain, who }])) return true;
     if (grid && grid.R * grid.C > 1) { addGrid(grid, at); return true; }
     const one = plain.trim();
     if (!one) {
@@ -1711,7 +1721,7 @@ export function createEditor({
     }
     if (!/\s/.test(one) && parseYouTube(one)) { addYouTube(one); return true; }
     if (/^https?:\/\/\S+$/i.test(one)) { addWebBox(one); return true; }
-    pasteText(plain.replace(/^\n+|\s+$/g, ''), at);
+    pasteText(plain.replace(/^\n+|\s+$/g, ''), at, who);
     return true;
   }
   // 복사해 온 표를 표 조각으로 놓는다. 장보다 길면 글자를 줄여 보고, 그래도 길면 알린다.
@@ -1740,10 +1750,10 @@ export function createEditor({
   const OVER_NOTE = '글을 모두 넣었지만 길어서 장 밖으로 넘쳐요. 여러 장에 나눠 담으면 보기 좋아요.';
   // 글을 글상자로 놓는다. 보통 한도(120자)를 넘어도 한 상자에 다 넣고(roomyText), 장보다 길면 글자를 줄이거나(fitText) 나란히 여러 상자로 나눈다(fitColumns).
   // 버리는 글은 없다: 한 상자에도 나란히도 담을 수 없으면 하나도 넣지 않고 알린다(복사한 글은 클립보드에 그대로 있다).
-  function pasteText(text, at) {
+  function pasteText(text, at, who) {
     const room = settings().maxItems - items().length;
     if (room < 1) { notify(`카드 한 장에는 조각을 ${settings().maxItems}개까지 놓을 수 있어요. 복사한 글은 그대로 남아 있어요.`); return; }
-    const base = { color: backgroundOf(card.bg).ink, ...(text.length > 40 ? { size: 5, align: 'l' } : {}) };
+    const base = { color: backgroundOf(card.bg).ink, ...(who ? { who } : {}), ...(text.length > 40 ? { size: 5, align: 'l' } : {}) };
     const one = text.length <= longTextLimit() ? fitText(newText(text, roomyText(base, text))) : null;
     const columns = !one || one.over ? fitColumns(text, base, Math.min(room, 5)) : null;
     if (columns) {
@@ -1814,6 +1824,7 @@ export function createEditor({
       notify('이 그림에 없는 원본 자료가 연결되어 있어요. 원래 그림을 복사해서 사용해 주세요.', 5000);
       return;
     }
+    if (!mayInsert(clipboard)) return;
     const cx = clipboard.reduce((n, k) => n + k.x, 0) / clipboard.length;
     const cy = clipboard.reduce((n, k) => n + k.y, 0) / clipboard.length;
     let list = items();
@@ -1957,8 +1968,11 @@ export function createEditor({
           row('duplicate', '복제', 'Ctrl+D', copy),
         ],
         styleRows(it),
-        // 사진: 그 자리에서 자르기 · 같은 자리와 크기로 다른 사진으로 바꾸기 · 바탕으로 깔기
-        it.t === 'image' ? [
+        // 사진: 그 자리에서 자르기 · 같은 자리와 크기로 다른 사진으로 바꾸기 · 바탕으로 깔기. QR 코드는 잘리거나 바뀌면 읽히지 않아 주소만 고친다.
+        it.qr ? [
+          row('link', 'QR 고치기', 'Enter', editQr),
+          row('pencil', it.alt ? '그림 설명 고치기' : '그림 설명 적기', '', () => { if (pop !== 'alt') toggle('alt'); }),
+        ] : it.t === 'image' ? [
           row('crop', '자르기', '', openCrop),
           row('swap', '사진 바꾸기', '', replacePhoto, { disabled: busy }),
           row('paste', '클립보드 그림으로 바꾸기', '', replaceFromClipboard, { disabled: busy || !navigator.clipboard?.read }),
@@ -1973,7 +1987,7 @@ export function createEditor({
           row('toBack', '맨 뒤로', '', () => order('bottom', { keepOpen: false }), { disabled: sel === 0 }),
         ],
         // 글상자는 뒤집지 않는다(도구 막대와 같은 기준)
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' ? [] : [
+        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.qr ? [] : [
           row('flipH', '좌우 뒤집기', '', () => change({ fx: !cur().fx }, { keepPop: false })),
           row('flipV', '상하 뒤집기', '', () => change({ fy: !cur().fy }, { keepPop: false })),
         ],
@@ -2071,7 +2085,7 @@ export function createEditor({
     stopDrag();
     // 올려 둔 사진은 템플릿을 바꿔도 남긴다(underLayout). 그 밖에 꾸민 것이 있으면 한 번 더 눌러야 바꾼다.
     // 앞의 틀에 딸려 온 그림(deco)은 그 틀과 함께 빠진다.
-    const logos = items().filter((it) => it.t === 'image' && it.alt === LOGO_ALT);
+    const logos = items().filter((it) => it.t === 'image' && (it.alt === LOGO_ALT || it.qr));      // QR 코드도 로고처럼 그 자리에 둔다(사진 자리에 들어가 잘리지 않게)
     const photos = items().filter((it) => it.t === 'image' && !it.deco && !logos.includes(it));
     const had = items().length > photos.length + logos.length;
     if (had && armed !== id && !sure) {
@@ -2139,6 +2153,8 @@ export function createEditor({
       icon('template'), el('span', {}, el('b', { text: '내 틀' }), el('small', { text: '내가 꾸민 장을 틀로 저장하고 다시 써요' }))) : null,
     typeof deckStyle?.open === 'function' ? el('button', { class: 'fe-outline-start', type: 'button', dataset: { deckStyle: '' }, onClick: () => deckStyle.open() },
       icon('palette'), el('span', {}, el('b', { text: '모양 한 번에 바꾸기' }), el('small', { text: '모든 장의 색과 글꼴을 바꾸고 로고를 넣어요' }))) : null,
+    typeof roster?.open === 'function' ? el('button', { class: 'fe-outline-start', type: 'button', dataset: { roster: '' }, onClick: () => roster.open() },
+      icon('people'), el('span', {}, el('b', { text: '명단으로 여러 장' }), el('small', { text: '상장과 이름표를 학생마다 한 장씩 만들어요' }))) : null,
   ].filter(Boolean);
   let closePicker = null;
   function openPicker() {
@@ -2147,7 +2163,7 @@ export function createEditor({
     const decorated = () => items().some((it) => it.t !== 'image');
     closePicker = openTemplatePicker({
       order: layoutList(),
-      groups: layoutGroups(), query: layoutQuery,
+      groups: layoutGroups(), query: layoutQuery, elsewhere,
       view: (l, mine) => {
         const carried = mine ? carryTitle(items(), layoutItems(l.id)) : { items: layoutItems(l.id) };
         return designView({ bg: l.bg || card.bg, items: carried.title ? fitRooms(carried.items, settings().aspect, (it) => it.text === carried.title) : carried.items });
@@ -2180,7 +2196,7 @@ export function createEditor({
     const list = items().slice();
     let changed = 0;
     for (const i of idx) {
-      const next = cleanItem(smallText(applyStyle(list[i], styleClip)), { keepSpaces: true });
+      const next = cleanItem(smallText({ ...applyStyle(list[i], styleClip), ...(list[i].qr ? { mask: 'none' } : {}) }), { keepSpaces: true });      // QR 코드는 모양을 입히면 읽히지 않는다
       if (next && JSON.stringify(next) !== JSON.stringify(list[i])) { list[i] = next; changed++; }
     }
     if (!changed) { notify('이 요소에는 담아 둔 스타일에서 옮길 것이 없어요.'); return; }
@@ -2391,6 +2407,7 @@ export function createEditor({
     const node = nodes[sel];
     if (!it || it.t !== 'text' || it.lock || !node || editing === sel) return;
     editing = sel;
+    editWho = { text: it.text, who: it.who === true, names: [], plain: [], bare: false };
     typed = false;
     editTall = tallOf(sel);
     // Render-only punctuation spans must never trap the caret or an IME range.
@@ -2449,7 +2466,10 @@ export function createEditor({
     if (text.length > limit && e.isComposing) return;            // 한글을 짜 맞추는 중: 끝나면(compositionend) 넘친 만큼 덜어 내고 저장한다
     if (text.length > limit) notify(`글상자 하나에는 ${limit.toLocaleString()}자까지 쓸 수 있어요. 더 쓴 글은 남지 않으니 새 글상자에 써 주세요.`, 5000);
     const list = items().slice(), roomy = roomyText(it, text);
-    list[editing] = cleanItem({ ...roomy, text, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
+    // 학생의 글은 모두 지웠다가 되살려도(Ctrl+Z) 표시가 남고, 붙인 이름을 되돌리면 표시도 사라진다
+    editWho.bare ||= !text.trim();
+    const who = (editWho.who && (!editWho.bare || nameLeft(text, editWho.text))) || (!editWho.plain.includes(text.trim()) && editWho.names.some((name) => nameLeft(text, name)));
+    list[editing] = cleanItem({ ...roomy, text, who, ...(it.runs?.length ? { runs: shiftRuns(it.text, text, it.runs, it) } : {}) }, { keepSpaces: true });
     card.items = list;
     fitBig((o) => o === list[editing]);
     holdTop(editing, editTall, it.long || list[editing].long);
@@ -2482,8 +2502,20 @@ export function createEditor({
     const room = longTextLimit() - typedLength();
     // 넘치는 글을 잘라 넣지 않는다: 고치던 글도 복사한 글도 그대로 두고 알린다.
     if (text.length > room) { notify(`글상자 하나에는 ${longTextLimit().toLocaleString()}자까지 들어가요. 복사한 글은 그대로 있으니 빈 곳을 누르고 붙여 넣으면 새 글상자로 들어가요.`, 6000); return; }
+    const who = NAMED_HTML.test(e.clipboardData?.getData('text/html') || '');
+    if (!mayInsert([{ t: 'text', text, who }])) return;
+    if (who) { const now = items()[editing]; if (now?.who !== true) editWho.plain.push((now?.text || '').trim()); editWho.names.push(text); }
     document.execCommand('insertText', false, text);
     fitPasted();
+  });
+  // 학생의 글이 든 글상자나 칸에서 글자만 골라 복사해도 그 표시를 함께 적는다
+  for (const kind of ['copy', 'cut']) cardEl.addEventListener(kind, (e) => {
+    const picked = window.getSelection(), text = picked?.isCollapsed === false ? picked.toString().replace(/\u00a0/g, ' ') : '';
+    if (!text.trim() || !e.clipboardData || !(editing >= 0 ? items()[editing]?.who : tables.naming())) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+    e.clipboardData.setData('text/html', namedHtml(text));
+    if (kind === 'cut') document.execCommand('delete');
   });
   // 고치던 글상자에 긴 글을 붙여 넣어 장보다 길어졌으면, 빈 곳에 붙일 때처럼 글자를 줄이고 글의 처음이 보이는 자리에 놓는다.
   function fitPasted() {
@@ -2865,12 +2897,12 @@ export function createEditor({
       const zoom = rect.width / (drag.stageWidth || rect.width);
       const pull = snapPull(e, {
         x: from.x, y: from.y, w: drag.width * zoom, h: drag.height * zoom, rot: from.rot, handle: drag.corner,
-        proportional: e.shiftKey || from.t === 'emoji', centered: e.ctrlKey, fixedHeight: from.t === 'text' && !Number.isFinite(from.h),
+        proportional: e.shiftKey || from.t === 'emoji' || !!from.qr, centered: e.ctrlKey, fixedHeight: from.t === 'text' && !Number.isFinite(from.h),
       }, rect);
       const box = {
         width: drag.width * zoom, height: drag.height * zoom, stageWidth: rect.width, stageHeight: rect.height,
         handle: drag.corner, dx: pull.dx, dy: pull.dy,
-        proportional: e.shiftKey, centered: e.ctrlKey,
+        proportional: e.shiftKey || !!from.qr, centered: e.ctrlKey,
       };
       next = resizeItemFromHandle(from, box);
       // Text can wrap differently at its new width. Anchor against the actual
@@ -3096,10 +3128,11 @@ export function createEditor({
     }
   }
   // 카드에 놓인 사진은 늘 목록에도 있다(배경을 지워 새로 생긴 사진, 실행 취소로 되살아난 사진을 목록에 넣는다).
+  // QR 코드는 올린 파일이 아니라 넣지 않는다(목록의 자리를 차지하지 않게).
   function keepUploads() {
     if (!libraryOn() || !card) return library;
     for (const it of items()) {
-      if (it.t === 'image' && !library.some(sameUrl(it.url))) library.push(it.path ? { url: it.url, path: it.path } : { url: it.url });
+      if (it.t === 'image' && !it.qr && !library.some(sameUrl(it.url))) library.push(it.path ? { url: it.url, path: it.path } : { url: it.url });
     }
     return library;
   }
@@ -3516,7 +3549,7 @@ export function createEditor({
     if (inspector) {
       const it = cur();
       const names = { text: '글', image: '사진', shape: '도형', emoji: '그래픽', art: '그림', link: '연결선', math: '수식', chart: '차트', table: '표', web: '웹사이트', yt: '유튜브' };
-      inspectorTitle.textContent = cropJob ? '사진 자르기' : many.length ? `${many.length}개 조각` : it ? names[it.t] || '선택한 조각' : '현재 장';
+      inspectorTitle.textContent = cropJob ? '사진 자르기' : many.length ? `${many.length}개 조각` : it ? (it.qr ? 'QR 코드' : names[it.t] || '선택한 조각') : '현재 장';
       inspectorNote.textContent = it?.lock ? '잠긴 조각 · 잠금을 풀어 고쳐요' : many.length ? '함께 꾸미고 정렬하고 묶어요' : it ? '선택한 조각에 적용해요' : `${items().length}개 조각 · 장의 바탕을 꾸며요`;
       historyTools.replaceChildren(
         tb(icon('undo'), undo, { title: '실행 취소 (Ctrl+Z)', name: '실행 취소', disabled: !!cropJob || !canUndo(), cls: 'icon undo' }),
@@ -3805,6 +3838,11 @@ export function createEditor({
       own.push(
         pick('play', it.start ? `${ytTime(it.start)}부터` : '재생 설정', 'ytstart', { title: '시작 · 끝 시각, 화면 가득, 자막, 되풀이를 정해요' }),
         tb(lab('screen', '유튜브에서 보기'), () => window.open(ytWatch(it.yt, it.start || 0), '_blank', 'noopener'), { title: '새 탭에서 이 영상을 열어요', name: '유튜브에서 보기', cls: 'yt-open' }));
+    } else if (it.qr) {
+      // QR 코드: 자르기 · 배경 제거 · 모양은 없다(가려지거나 잘리면 읽히지 않는다). 주소와 색은 창에서 고친다.
+      own.push(
+        tb([el('span', { class: 'fe-ic', html: QR_ART }), el('span', { class: 'fe-lbl', text: 'QR 고치기' })], editQr, { title: '담은 주소와 색을 고쳐요 (QR 코드를 두 번 눌러도 돼요)', name: 'QR 고치기', cls: 'qr-edit' }),
+        pick('pencil', it.alt ? '설명 ✓' : '설명', 'alt', { title: '그림 설명: 화면을 읽어 주는 프로그램과 PPTX 에 쓰여요' }));
     } else {
       own.push(
         tb(lab('crop', '자르기'), openCrop, {title:'사진 위에서 바로 잘라요 · 사진을 두 번 눌러도 열려요',name:'이미지 자르기',cls:'crop'}),
@@ -3823,7 +3861,7 @@ export function createEditor({
       el('span', { class: 'fe-sep' }),
       group('배치',
         it.t === 'text' || it.t === 'link' ? null : pick('resize', '크기', 'size', { title: '조각의 크기 (가로세로 비율은 그대로)' }),      // 텍스트는 − 숫자 + 로 바꾼다
-        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.t === 'link' ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
+        it.t === 'text' || it.t === 'yt' || it.t === 'web' || it.t === 'chart' || it.t === 'table' || it.t === 'math' || it.t === 'link' || it.qr ? null : pick('flipH', '뒤집기', 'flip', { title: '좌우·상하 뒤집기, 바로 세우기' }),
         pick('layers', '위치', 'pos', { title: '숫자로 적는 자리와 크기, 겹치는 순서, 페이지 정렬' })),
       el('span', { class: 'fe-sep' }),
       group('작업',
@@ -4073,7 +4111,7 @@ export function createEditor({
         el('p', { class: 'fe-note', text: '카드에서 모서리의 동그란 손잡이를 끌어도 크기가 바뀌어요(가로세로 비율은 그대로).' })];
     } else if (pop === 'op') {
       body = [slider('투명도', it.op, { ...OPACITY, step: 5 }, (c, v) => ({ ...c, op: v }), '%'),
-        el('p', { class: 'fe-note', text: '100% 는 또렷하고, 낮출수록 뒤가 비쳐 보여요.' })];
+        el('p', { class: 'fe-note', text: it.qr ? 'QR 코드는 흐리면 휴대폰이 못 읽어요. 100% 로 두는 것이 좋아요.' : '100% 는 또렷하고, 낮출수록 뒤가 비쳐 보여요.' })];
     } else if (pop === 'webaddr' && it.t === 'web') {
       const input = el('input', { class: 'fe-search fe-web-input', type: 'url', inputmode: 'url', value: it.url, 'aria-label': '웹사이트 주소', autocomplete: 'off', spellcheck: 'false' });
       const apply = () => { const url = embedOf(input.value); if (!url || isYouTubePage(url)) { notify('https:// 로 시작하는 웹사이트 주소를 넣어 주세요.', 4000); return; } change({ url }); const b = blockedSite(url); if (b) notify(`${b}은(는) 다른 화면 안에 넣는 것을 막아 두어서 발표에서는 "새 창"으로 열어요.`, 5000); };
@@ -4192,6 +4230,7 @@ export function createEditor({
   async function openCrop() {
     if(cropJob)return;
     const it=cur();if(it?.t!=='image'||it.lock)return;
+    if(it.qr){editQr();return;}      // 두 번 누르기와 Enter 도 여기로 온다
     endEdit();stopDrag();stopPress();stopPreview();closeMenu();cut=null;
     const job=cropJob={item:structuredClone(it),state:'loading',aspect:settings().aspect};pop='crop';syncSel();renderBar();
     try {
@@ -4566,8 +4605,9 @@ export function createEditor({
     const fits = (l) => Math.abs(l.ratio.split(':').reduce((w, h) => w / h) - aspect) <= 0.01;
     const long = (aspect >= 3 || aspect <= 0.34) && layoutList().some((l) => l.poster && fits(l));
     for (const l of layoutList()) {
-      // 종이 문서 틀은 같은 모양의 종이에서만 보여 준다(발표 화면에 놓으면 글자가 너무 작다).
-      if (l.paper && paperWidth() !== Number(l.ratio.split(':')[0])) continue;
+      // 종이 문서 틀은 같은 모양의 종이에서만 보여 준다(발표 화면에 놓으면 글자가 너무 작다). 이름표 같은 카드 틀도 그 모양의 카드에서만.
+      const mm = Number(l.ratio?.split(':')[0]);
+      if (l.paper && (mm === 210 || mm === 297 ? paperWidth() !== mm : !fits(l))) continue;
       // 포스터와 현수막 틀은 그 모양의 장에서만 보여 준다. 아주 길쭉한 장에 맞는 현수막 틀이 있으면 그 틀만 보여 준다
       if (l.poster ? !fits(l) : long) continue;
       const name = typeof l.group === 'string' ? l.group : '';
@@ -4575,10 +4615,19 @@ export function createEditor({
       if (!g) groups.push(g = { name, list: [] });
       g.list.push(l);
     }
+    // 종이 문서와 카드에서는 그 종이에 맞춘 틀부터 보여 준다(발표용 틀 수백 개 뒤에 묻히지 않게)
+    groups.sort((p, q) => Number(q.list.some((l) => l.paper)) - Number(p.list.some((l) => l.paper)));
     // 지금 장과 바탕이 같은 묶음을 맨 앞에. 흰 바탕과 단순한 짜임(plain)의 바탕은 새 장에도 흔해서 실마리로 쓰지 않는다.
     const mine = card.bg === '#ffffff' ? -1 : groups.findIndex((g) => g.list.some((l) => l.bg && !l.plain && cleanBg(l.bg) === card.bg));
     if (mine > 0) groups.unshift(...groups.splice(mine, 1));
     return groups;
+  }
+
+  // 찾는 틀이 종이 모양이 달라 여기에 나오지 않는 것이면(A4 에서 찾은 사물함 이름표) 어디에서 시작하는지 알려 준다. 그런 틀이 없으면 빈 글.
+  function elsewhere(query) {
+    const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean), shown = new Set(words.length ? layoutGroups().flatMap((g) => g.list) : []);
+    const other = words.length && layoutList().find((l) => l.kind && (l.paper || l.poster) && !shown.has(l) && words.every((word) => [l.name, l.group, ...(l.tags || [])].join(' ').toLocaleLowerCase().includes(word)));
+    return other ? `“${other.name}” 틀은 장의 모양이 달라 여기에는 넣을 수 없어요. 첫 화면의 “${other.kind}”에서 골라 새로 만들어 주세요.` : '';
   }
 
   // ---------- 움직임(발표할 때): 고르는 칸의 본보기 · 꾸미기 판에서 미리 보기 ----------
@@ -5001,7 +5050,7 @@ export function createEditor({
           }
           group.node.hidden = found === 0; count += found;
         }
-        result.textContent = count ? (inspector ? `${count}개 틀` : `${count}개 틀 · 모든 글과 도형을 직접 고칠 수 있어요.`) : '맞는 틀이 없어요. 다른 낱말이나 전체 분류로 찾아보세요.';
+        result.textContent = count ? (inspector ? `${count}개 틀` : `${count}개 틀 · 모든 글과 도형을 직접 고칠 수 있어요.`) : elsewhere(layoutQuery) || '맞는 틀이 없어요. 다른 낱말이나 전체 분류로 찾아보세요.';
       };
       const search = el('input', { class: 'fe-template-search', type: 'search', value: layoutQuery, placeholder: '연수, 식순, 체육대회…', 'aria-label': '틀 찾기', onInput: e => { layoutQuery = e.target.value; filter(); } });
       const category = el('select', { class: 'fe-template-category', 'aria-label': '틀 분류', onChange: e => { layoutGroup = e.target.value; filter(); } },
@@ -5055,6 +5104,11 @@ export function createEditor({
         el('div', { class: 'fe-chart-adds', role: 'group', 'aria-label': '차트 넣기' }, ...CHART_KINDS.map(([kind, name]) => el('button', {
           class: 'fe-chart-kind', type: 'button', dataset: { addChart: kind }, title: `${name} 차트 넣기: 표를 적거나 엑셀에서 붙여 넣어요`, onClick: () => addChart(kind),
         }, el('span', { class: 'fe-chart-kind-art', html: chartKindIcon(kind) }), el('span', { text: name })))),
+        // QR 코드: 창에 주소를 붙이면 바로 만들어진다. 넣은 뒤에도 주소를 고칠 수 있다.
+        el('div', { class: 'fe-head', text: 'QR 코드' }),
+        el('button', { class: 'fe-link-start fe-qr-start', type: 'button', dataset: { addQr: '' }, onClick: addQr },
+          el('span', { class: 'fe-qr-start-art', html: QR_ART }),
+          el('span', { class: 'fe-link-start-text' }, el('b', { text: 'QR 코드' }), el('small', { text: '주소를 붙이면 바로 만들어져요.' }))),
         el('div', { class: 'fe-head', text: '그림' }),
         artPicker((p) => add(p.emoji ? newEmoji(p.emoji) : newArt(p.art, artColorable(p.art) ? { color: backgroundOf(card.bg).ink } : {}))),
         ...shapePicker((shape) => add(newShape(shape, visibleColor(shape)))),
@@ -5296,6 +5350,81 @@ export function createEditor({
       onApply: (content) => { if (sel !== at || cur()?.t !== 'math') select(at); const next = refitMath(cur(), content); if (next) change(next, { keepPop: false }); },
       onClose: () => focusStage(),
     });
+  }
+  // ---------- QR 코드 ----------
+  // 그림은 여느 사진처럼 저장소에 맡기고, 담은 주소(qr)와 색(qc)을 함께 적어 두어 다시 고친다. 창은 처음 쓸 때 받는다.
+  let qrOpen = false;
+  const qrAlt = (text) => cleanAlt(`QR 코드: ${text}`);
+  async function openQr(it, onApply) {
+    if (qrOpen || !card) return;
+    if (busy) { notify('앞의 그림을 넣는 중이에요. 다 들어간 뒤에 다시 눌러 주세요.', 4000); return; }
+    qrOpen = true;
+    endEdit();
+    try {
+      const { openQrDialog } = await import('./qr-dialog.js');
+      openQrDialog({ text: it?.qr, color: it?.qc, onApply, onClose: () => { qrOpen = false; focusStage(); } });
+    } catch (ex) {
+      console.error(ex);
+      qrOpen = false;
+      notify('QR 코드 창을 열지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', 4000);
+    }
+  }
+  // 창에서 만든 그림을 저장하고 place(사진에 적을 값)로 놓는다. 그 사이에 장을 옮겼으면 놓지 않는다.
+  async function saveQr({ text, color, file }, place) {
+    const target = card;
+    let img = null;
+    busy = true;
+    try { img = cleanImg(await store(file)); } catch (ex) { console.error(ex); }
+    busy = false;
+    if (card !== target) { if (card) { renderPanel(); notify('넣는 사이에 장을 옮겨서 QR 코드를 넣지 못했어요. 다시 만들어 주세요.', 4000); } return; }
+    if (img) place({ url: img.url, path: img.path, qr: text, qc: color });
+    else notify('QR 코드를 저장하지 못했어요. 다시 해 봐요.', 4000);
+  }
+  // 이미 놓인 글과 그림이 차지한 자리(장의 %). 글은 글자가 있는 곳만 세고, 장을 넓게 덮는 바탕 그림과 테두리는 세지 않는다.
+  function takenBoxes() {
+    const page = cardEl.getBoundingClientRect(), out = [];
+    items().forEach((it, i) => {
+      const node = nodes[i];
+      if (!node || (it.t !== 'text' && it.t !== 'table' && !it.qr && node.offsetWidth * node.offsetHeight > cardEl.offsetWidth * cardEl.offsetHeight * 0.35)) return;
+      const range = it.t === 'text' ? document.createRange() : null;
+      range?.selectNodeContents(node);
+      for (const r of range ? range.getClientRects() : [node.getBoundingClientRect()]) {
+        if (r.width && r.height) out.push({ x0: (r.left - page.left) / page.width * 100, x1: (r.right - page.left) / page.width * 100, y0: (r.top - page.top) / page.height * 100, y1: (r.bottom - page.top) / page.height * 100 });
+      }
+    });
+    return out;
+  }
+  // 처음 놓는 자리와 크기. 종이 문서는 3cm, 카드는 2cm(주소가 길면 더 크게), 발표 화면은 짧은 쪽의 24%. 오른쪽 아래에서 가까운 빈 곳에 놓는다.
+  // 빈 곳이 없으면 오른쪽 아래에 놓고, 그 자리에 QR 코드가 이미 있으면 왼쪽으로 나란히 놓는다.
+  function qrSpot(least = 2) {
+    const a = settings().aspect, unit = a >= 1 ? [1 / a, 1] : [1, a];      // 장의 짧은 쪽 1% 를 너비와 높이의 % 로
+    const paper = paperWidth(), mm = paper || cardPaper(a)?.w || 0, short = mm && Math.min(mm, mm / a);
+    const side = Math.max(mm ? Math.min(50, Math.max(paper ? 30 : 20, least * 10) / short * 100) : 24, 5 * Math.max(a, 1 / a)), [w, h] = unit.map((u) => u * side), [gx, gy] = unit.map((u) => u * 5);      // 아주 긴 장에서도 사진의 가장 작은 크기(5%)보다 크게
+    const free = freeSpot(takenBoxes().map((b) => ({ x0: b.x0 - gx * 0.3, x1: b.x1 + gx * 0.3, y0: b.y0 - gy * 0.3, y1: b.y1 + gy * 0.3 })), { w, h, gx, gy });      // 글과 QR 에서 조금 띄운다
+    if (free) return { ...free, w, h };
+    const y = 100 - gy - h / 2;
+    let x = 100 - gx - w / 2;
+    while (x - w - gx > w / 2 && items().some((k) => k.qr && Math.abs(k.x - x) < w && Math.abs(k.y - y) < h)) x -= w + gx;
+    return { x, y, w, h };
+  }
+  function addQr() {
+    if (!card) return;
+    if (photosHere() >= settings().maxPhotos) { notify(`QR 코드도 사진으로 들어가요. 사진은 카드 한 장에 ${settings().maxPhotos}장까지예요.`, 4000); return; }
+    if (items().length >= settings().maxItems) { notify(`카드 한 장에는 조각을 ${settings().maxItems}개까지 놓을 수 있어요.`); return; }
+    openQr(null, (made) => saveQr(made, (img) => add(cleanItem({ t: 'image', ...img, ...qrSpot(made.least), alt: qrAlt(img.qr) }))));
+  }
+  // 고칠 때는 자리와 크기를 그대로 두고 그림만 바꾼다. 그림 설명은 내가 따로 적은 것이면 그대로 둔다.
+  function editQr() {
+    const it = cur();
+    if (!it?.qr || it.lock) return;
+    const key = it.id || sel;
+    openQr(it, (made) => saveQr(made, (img) => {
+      const i = typeof key === 'string' ? items().findIndex((k) => k.id === key) : key, now = items()[i];
+      if (!now?.qr || now.lock) return;
+      if (sel !== i) select(i);
+      change({ ...img, ...(!now.alt || now.alt === qrAlt(now.qr) ? { alt: qrAlt(img.qr) } : {}) }, { keepPop: false });
+      focusStage();
+    }));
   }
   // 표: 줄 수 · 칸 수를 네모판에서 고른다(화살표 글쇠로도).
   function tablePicker() {

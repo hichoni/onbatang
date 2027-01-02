@@ -11,7 +11,7 @@
 // item · slide 는 요청마다 새로 붙이는 짧은 이름표(p1, p1.3)다. 저장된 이름표가 없는 그림에서도 쓸 수 있다.
 import { cleanDesign, cleanItem, itemLabel, textLimit, settings } from '../src/model.js';
 import { ENTERS, IDLES, EMPHASES, EXITS, TRANSITIONS, COMBOS, SPEEDS, STILL, DELAY_MAX } from '../src/motion.js';
-import { cleanNotes, cleanTopic, newId, LOGO_ALT } from '../src/document.js';
+import { cleanNotes, cleanTopic, nameTexts, newId, LOGO_ALT } from '../src/document.js';
 import { cleanRuns } from '../src/runs.js';
 import {stylePatch} from '../src/ai-style.js';
 import {validateNativeItem} from '../src/ai-compose.js';
@@ -276,7 +276,7 @@ export function checkEdits(answer, ctx, { limits = EDIT_LIMITS, slides = [] } = 
     if (NO_ITEMS.has(kindOf(at.slide)) || (o.op !== 'move' && NO_WORDS.has(kindOf(at.slide)))) { drop('활동 장의 조각'); continue; }
     if(o.op==='photo'){
       const original=slides[at.slide]?.items[at.item],photo=ctx.photo?.(o.asset);
-      if(ctx.locked(o.item)||kindOf(at.slide)||original?.t!=='image'||!photo?.url){drop('교체할 수 없는 사진');continue;}
+      if(ctx.locked(o.item)||kindOf(at.slide)||original?.t!=='image'||original.qr||!photo?.url){drop('교체할 수 없는 사진');continue;}
       ops.push({op:'photo',item:o.item,url:photo.url,alt:photo.alt,...(why?{why}:{})});
     }else if(o.op==='remove'){
       if(ctx.locked(o.item)||kindOf(at.slide)){drop('지울 수 없는 요소');continue;}
@@ -363,7 +363,9 @@ export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null
     if(o.op==='add'){
       const slide=open(at.slide);
       if(slide.items.length-(removed.get(at.slide)?.size||0)>=settings().maxItems){dropped.push('한 장에 넣을 수 있는 요소 수를 넘었어요');return;}
-      const item=cleanItem(o.element,{keepSpaces:true});if(!item){dropped.push('추가할 수 없는 요소');return;}
+      // 학생 이름이 든 글을 빼고 새로 쓴 것이면 그 표시를 잇는다
+      const text=String(o.element?.text||'').trim(),who=o.element?.t==='text'&&text.length>1&&nameTexts(list[at.slide]).some(v=>v.length>1&&(text.includes(v)||v.includes(text)));
+      const item=cleanItem({...o.element,...(who?{who}:{})},{keepSpaces:true});if(!item){dropped.push('추가할 수 없는 요소');return;}
       slide.items.push(item);if(item.lp&&item.lp!==STILL)fresh.get(at.slide).push({at:slide.items.length-1,n,part:''});
       say(at.slide,n,'요소 추가',[itemName(item)],o.why);return;
     }
@@ -389,7 +391,7 @@ export function applyEdits(slides, ops, ctx, { limits = EDIT_LIMITS, skip = null
     if(removed.get(at.slide)?.has(at.item))return;
     const slide = open(at.slide), item = slide.items[at.item];
     if(o.op==='photo'){
-      if(item.t!=='image'||item.lock||!o.url)return;
+      if(item.t!=='image'||item.qr||item.lock||!o.url)return;
       const clean=cleanItem({...item,url:o.url,alt:o.alt},{keepSpaces:true});if(!clean)return;
       slide.items[at.item]=clean;say(at.slide,n,'사진 교체',[o.alt||'첨부 사진'],o.why);
     }else if(o.op==='remove'){

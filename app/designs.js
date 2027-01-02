@@ -82,6 +82,7 @@ export function exportSize(sizeId, aspect) {
 
 /** 가로 ÷ 세로가 A4 종이인가(세로 · 가로). 인쇄할 때 여백 없이 원래 크기로 뽑는다. */
 export const isPaper = (aspect) => [210 / 297, 297 / 210].some((a) => Math.abs(a - aspect) < 0.002);   // PDF · PPT 의 A4 는 비율이 조금씩 다르다
+export { CARD_RATIOS, cardPaper } from '../src/document.js';
 export const ratioOf = (id) => {
   const preset = RATIOS.find((r) => r.id === id);
   if (preset) return preset;
@@ -175,7 +176,7 @@ export function unusedVideos(files, designId, used, more = []) {
 }
 
 // Visual fields remain compatible with model.js; nested extension data is explicitly validated.
-const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'deco', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
+const ITEM_FIELDS = ['t', 'x', 'y', 'w', 'h', 'rot', 'op', 'lock', 'g', 'an', 'aw', 'awGroup', 'em', 'lp', 'ex', 'sp', 'dl', 'fx', 'fy', 'text', 'size', 'color', 'font', 'bold', 'italic', 'under', 'align', 'valign', 'lh', 'nowrap', 'hangingPunct', 'long', 'typeface', 'bgc', 'ch', 'shape', 'r', 'line', 'lc', 'hollow', 'art', 'yt', 'start', 'end', 'auto', 'full', 'cc', 'loop', 'url', 'path', 'mask', 'alt', 'deco', 'qr', 'qc', 'stroke', 'shadow', 'lk', 'lkem', 'lkloop', 'from', 'to', 'head', 'dash', 'curve', 'elbow', 'fromSide', 'toSide', 'bend', 'turn', 'startShape', 'endShape', 'label', 'labelAt', 'avoid', 'labelSize', 'labelStyle', 'labelFont', 'fromPos', 'toPos', 'who'];   // 연결선의 자리(pts · vh)는 저장하지 않는다: 읽을 때 잇는 두 조각에서 다시 계산한다
 const cleanSlide = (d, index, documentId) => {
   if (!d || typeof d !== 'object' || Array.isArray(d)) fail('INVALID_PAGE', `slides.${index}`, d);
   const pageId = d.id ?? legacyId('p', `${documentId}:page:${index}`);
@@ -278,7 +279,7 @@ export function deckPhotos(slides) {
   const out = [];
   for (const d of Array.isArray(slides) ? slides : []) {
     for (const it of Array.isArray(d?.items) ? d.items : []) {
-      if (it && it.t === 'image' && isPhotoData(it.url) && !out.includes(it.url)) out.push(it.url);
+      if (it && it.t === 'image' && !it.qr && isPhotoData(it.url) && !out.includes(it.url)) out.push(it.url);      // QR 코드는 올린 파일이 아니다
     }
   }
   return out;

@@ -18,6 +18,30 @@ export function cleanNotes(value) {
 export const slideNotes = slide => { const notes = cleanNotes(slide?.notes); return notes ? { notes } : {}; };
 /** 발표할 때 건너뛰는(숨긴) 장이면 { hidden: true }, 아니면 {} (그 장은 지우지 않고 편집·저장·PPTX 에는 남는다). */
 export const slideHidden = slide => (slide?.hidden === true ? { hidden: true } : {});
+/**
+ * 장에 든 학생의 글(이름, 번호와 함께 넣은 상 이름처럼 명단에서 온 글): 명단으로 채운 글상자와 칸(who), 자리표의 이름 칸(seat)에 지금 적힌 것.
+ * 표시는 장이 아니라 조각과 칸에 있어서 지우기, 실행 취소, 복사와 붙여넣기를 그대로 따라간다. 명단 자체는 어디에도 적지 않는다.
+ */
+export function nameTexts(slide) {
+  const items = Array.isArray(slide?.items) ? slide.items : [], out = [];
+  for (const it of items) {
+    if (it?.t === 'text' && it.who === true) out.push(it.text);
+    else if (it?.t === 'table' && Array.isArray(it.cells)) for (const c of it.cells) if (c?.who === true || c?.seat) out.push(c.text);
+  }
+  return out.map((text) => String(text || '').trim()).filter(Boolean);
+}
+/** 지금 학생 이름이 든 장인가(나누기 전에 알리는 데 쓴다) */
+export const hasNames = slide => nameTexts(slide).length > 0;
+/** 글(text)에 from 의 이름이 아직 남아 있는가. 이름을 고쳐 쓰는 중('김나래' → '김나라')이면 남은 것으로 본다. */
+export function nameLeft(text, from) {
+  const all = String(from || '').normalize('NFC').replace(/\d+\s*(?:학년|반|번|모둠|조|호)(?![\uac00-\ud7a3])/g, ' ').replace(/(?<!\p{L})([\uac00-\ud7a3]) +(?=[\uac00-\ud7a3](?!\p{L}))/gu, '$1'), list = all.match(/\p{L}{2,}/gu) || [all.replace(/\s+/g, '')], now = String(text || '').normalize('NFC');
+  // 성만 바꾸거나 지운 것도 남은 것이다: 이름 속의 이어진 두 글자 가운데 하나라도 있는지 본다
+  const part = (w) => (/[A-Za-z]/.test(w) ? now.includes(w.slice(0, 4)) : [...w].some((_, i, all) => i && now.includes(all[i - 1] + all[i])));
+  return list.some((w) => w && (part(w) || now.replace(/\s+/g, '').includes(w)));
+}
+/** QR 코드에 담은 글(주소). 사진 조각의 qr 칸에 적어 두어 다시 고칠 수 있다. */
+export const QR_LIMIT = 500;
+export const cleanQrText = value => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, QR_LIMIT) : '');
 /** 리허설로 잰 그 장의 머무는 시간(초, 1~3600 의 정수). 자동 넘기기와 영상 만들기가 쓴다. 없거나 틀리면 {}. */
 export const DUR_LIMIT = 3600;
 export const slideDur = slide => (Number.isInteger(slide?.dur) && slide.dur >= 1 && slide.dur <= DUR_LIMIT ? { dur: slide.dur } : {});
@@ -206,3 +230,11 @@ export function validateReferences(record) {
 
 /** 학교 로고로 넣은 그림의 설명. 이 설명으로 로고를 알아본다(app/school-logo.js). */
 export const LOGO_ALT = '우리 학교 로고';
+
+/** 이름표와 카드 틀의 크기. 비율을 mm 그대로 적어 두어, 찍을 때 그 크기로 뽑는다(app/docs-more/cards.js). */
+export const CARD_RATIOS = Object.freeze(['90:55', '95:65', '180:62', '90:130']);
+/** 이 모양이 카드 틀이면 그 크기(mm) { id, w, h }, 아니면 null. */
+export const cardPaper = (aspect) => {
+  for (const id of CARD_RATIOS) { const [w, h] = id.split(':').map(Number); if (Math.abs(w / h - aspect) < 0.002) return { id, w, h }; }
+  return null;
+};

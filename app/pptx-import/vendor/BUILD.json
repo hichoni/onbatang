@@ -16,7 +16,7 @@
   },
   "previewScriptSha256": "oj1EFOnRJ8XnHdfI2aJjGulsUnJWZPo8D2UJFTOt1rg=",
   "sources": {
-    "app/designs.js": "4c2a92dcbc27f374ea3ad7fccdb3ee74ea3d1dce0705d00c4b58dd4ab2fc3f01",
+    "app/designs.js": "a452578bebb50fc4da343cffa6c76114630bc38bab9ebfd9a14534d24f48739e",
     "app/fonts.js": "cffd1a63fe33c6f238c04f484052df1aa5f1759f1d1bf8641ab709df71e0b258",
     "app/import-document.js": "c44c87c8bc22e18725e705a8887c79c14bd14bada41084ce33e71d6badd128e6",
     "app/pptx-import/bullets.js": "7f19b7f374bf31645195ad97c24569e1840c6517af46cd8782d245f70a32634b",
@@ -26,15 +26,15 @@
     "app/pptx-import/preview-punctuation.js": "8ff4f855942dde60b6302e775e5a06b58b411e34b015c129088157533934c90e",
     "app/pptx-import/worker.js": "e4ea8c3a9237c1e1b2fc8dc93f57389cbb2f7966134252b8078ab44ef01dc14c",
     "app/zip.js": "c7c09e5385bab4e403509ab734acb182d15ff017c469e731b05a5d1f3eead18e",
-    "package-lock.json": "6d279217a20ff6ee99a4423ad475e81f2ed5942d1e18044b43c87594e90bf295",
+    "package-lock.json": "0237bd69dbb5bef9b8626283112e80a0cffae4ef1684c26ea3d36a5792d54ff2",
     "src/activity.js": "6b28d0b6302ebe0cdfbc80a4a324f3184e873e5edc7c963eb997d3d089c66737",
     "src/chart.js": "33c7163d3b93ca5ab6c0096b1b65170f18e869a05e037febb698660867aceb53",
     "src/cinema-layout.js": "8515317fdbfc512977a4975ea6b31ab49943498e39ab7be272ec52c096cebdeb",
     "src/cinematic-landscapes.js": "fb745121f44e1dc1bc8eeb28740e533d065f97461bde0869b4ed7fd3a20e8f80",
     "src/classroom-accents.js": "41b27fa7ca336ef4c700c00c606b0bc9983d352299ce62362305c1212ffb9aa8",
     "src/clue-card.js": "b298780516482ead7cc49da2293dba41882cb9ee62be7fd8a174fb4a5e95d824",
-    "src/crop.js": "ec9159574565f560476ede8f5292609ab74eae42d130fe0bf59a1ad8844ac1fb",
-    "src/document.js": "dce933a24aa0cb909c3c9830d70a9cbfaf73fb029d69f47e69014f2bd15e4416",
+    "src/crop.js": "af0c9e78cd251d9312f9aca8a1908401cba46b5298879a42bc0aefb07c9b9a12",
+    "src/document.js": "5255148889ecfac51dac9bd094a3159e618742b09c1046649faf364fb8b3ef16",
     "src/dom.js": "381c1e39c6b79f846820e6dd8a9e214e0afda803c65fbb6c5272cd36326ac5b6",
     "src/effect-assets.js": "b28e8d38a5f9099e2c96a91b82bfe9932827afbcef1449447819521f1c6e9d28",
     "src/effect-scenes.js": "76f21f554798156965a8e795a2c4251c9ed0b4b811ad96a5ae3c08b2c548080a",
@@ -54,7 +54,7 @@
     "src/runs.js": "22b07d3ed775fe24dfd20f1678ce369e45fc6e36792daa6e7d4b997474d6a65f",
     "src/slide-flow.js": "a7f05e261e8d2ef65d8d4c3b8b083c611fe69e30630d58be1e766d997867dd51",
     "src/story.js": "2a9fb77ead67458d92f7c62b3c88c99f2d8cef628e5367cbd47a3b5bf1b9f719",
-    "src/table.js": "90e2a0ba95da0b4e1cde18a5444a92f50e472580f7ece4995f4ac8686fc23700",
+    "src/table.js": "ce65b56760f084fbcb682e9fd5d5088ccac7bbccfe8c016b75102b13ce4bc4a1",
     "src/wall.js": "46920896e6ffe1eba7a6f738fadab4e0cfbefe3e1199e59a2e9aaea1435d9521",
     "src/web.js": "6c952f026eff70a354b472ca1804feac5cb50a520584b01dbbedad0984f50a3c",
     "tools/build-pptx-import.mjs": "54e7e3e87ecf933018338d5d77ecb8eec7318ce8fd95ff1c0c3096ecadcb0b5b"
@@ -113,8 +113,8 @@
       "sha256": "a681e9d183c72b4af4856935893805eb48c08f0f5a3f260203db7444c20fb98a"
     },
     "pptx-worker.js": {
-      "bytes": 294032,
-      "sha256": "8cb3d8c20df8878f1ef3b6a690c7f3afe94654e28d1420ea11b532465b35e236"
+      "bytes": 294215,
+      "sha256": "c647052391af08d5dca936f9fa0f3b48411afc781f972ea221e3cd8819a5c8c1"
     },
     "preview-frame.html": {
       "bytes": 1244005,

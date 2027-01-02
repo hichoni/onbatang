@@ -6,9 +6,9 @@ export function cleanCrop(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || !['x','y','w','h'].every(k => typeof value[k] === 'number' && Number.isFinite(value[k]))
     || Object.keys(value).some(k => !['x','y','w','h'].includes(k))
-    || value.x < 0 || value.y < 0 || value.w < .01 || value.h < .01
+    || value.x < -.000001 || value.y < -.000001 || value.w < .01 || value.h < .01
     || value.x + value.w > 1.000001 || value.y + value.h > 1.000001) throw new Error('INVALID_IMAGE_CROP');
-  const out = Object.fromEntries(['x','y','w','h'].map(k => [k,round(value[k])]));
+  const out = Object.fromEntries(['x','y','w','h'].map(k => [k,Math.max(0,round(value[k]))]));      // 셈의 끝자리에서 0 보다 아주 조금 작아진 값은 0 이다
   out.w=Math.min(out.w,round(1-out.x));out.h=Math.min(out.h,round(1-out.y));
   return out.x===0 && out.y===0 && out.w===1 && out.h===1 ? null : out;
 }

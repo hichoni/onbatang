@@ -126,3 +126,9 @@ The approved B Onbatang symbol, custom wordmark contours and application brandin
    도구: tools/build-mathjax.mjs · 버전/크기/SHA-256: src/mathjax/BUILD.json. 파일은 고치지 않고 그대로 옮겼습니다.
    - MathJax 3.2.2(es5/tex-svg-full.js: TeX 입력 · SVG 출력 · mhchem 등 TeX 확장 · MathJax TeX 글꼴 모양) — MathJax Consortium — Apache License 2.0
      https://github.com/mathjax/MathJax · 전문: src/mathjax/LICENSE.txt
+
+9. QR 코드 만들기 · qrcode-generator — src/vendor/qrcode.js
+   QR 코드 창에서 주소를 칸 무늬로 바꿉니다(브라우저 안에서, QR 코드를 처음 만들 때만 받습니다). 라이선스 파일의 위치를 적은 첫 줄 말고는 고치지 않았습니다.
+   - qrcode-generator — Copyright (c) 2009 Kazuhiko Arase — MIT License
+     https://github.com/kazuhikoarase/qrcode-generator · 전문: src/vendor/qrcode-LICENSE.txt
+   "QR Code"는 DENSO WAVE INCORPORATED의 등록 상표입니다.

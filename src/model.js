@@ -17,7 +17,7 @@ import { SHAPE_ASSETS, SHAPE_GROUPS, shapeAsset } from './shapes.js';
 import { isArtId, artColorable, artAspect, artPack, artName } from './art.js';
 import { isYouTubeId, ytStart, ytTime, YT_CC } from './youtube.js';
 import { ENTER_IDS, COMBO_IDS, TRANSITION_IDS, EMPHASIS_IDS, IDLE_IDS, EXIT_IDS, SPEED_IDS, DELAY_MAX, STILL } from './motion.js';
-import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, slideTopic, slideDur, slideVoice, cleanAlt, cleanRoom, ROOM_TEXT, ALT_LIMIT, SLIDE_LIMITS } from './document.js';
+import { metadata, newId, fail, validatePageInput, isSlideItem, itemTextLimit, pageLimits, slideNotes, slideHidden, cleanQrText, cardPaper, slideTopic, slideDur, slideVoice, cleanAlt, cleanRoom, ROOM_TEXT, ALT_LIMIT, SLIDE_LIMITS } from './document.js';
 export { cleanAlt, ALT_LIMIT };
 import { cleanActivity } from './activity.js';
 import { cleanCrop } from './crop.js';
@@ -365,6 +365,7 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       t: 'text', ...base, ...(long ? { long: true } : {}), w: measure(base,it.w, widthMin(base), 100, 80), text,
       size: num(it.size, textMin(base), TEXT_SIZE.max, 7, pptxItem(base) ? 10000 : 1000),
       ...cleanRoom(it),
+      ...(it.who === true && text.trim() ? {who:true} : {}),      // 명단에서 넣은 글(document.js nameTexts)
       ...(typeof it.hangingPunct === 'boolean' ? {hangingPunct:it.hangingPunct} : {}),
       // 줄 간격(글자 크기의 배수). 가져온 PPT 의 값도, 도구 막대의 줄 간격 단계도 이것이다. 정하지 않으면 기본(1.3).
       ...(given(it.lh) ? {lh:measure(base,it.lh,0.5,4,1.25)} : {}),
@@ -517,6 +518,8 @@ export function cleanItem(item, { keepSpaces = false } = {}) {
       ...(cleanAlt(it.alt) ? {alt: cleanAlt(it.alt)} : {}),
       // 틀에 딸려 온 그림: 틀을 바꾸면 함께 바뀐다(내가 올린 사진은 남는다). 'cut' 은 바탕이 투명한 오려 낸 그림이라 사진 자리로 쓰지 않는다.
       ...(it.deco === true || it.deco === 'cut' ? {deco: it.deco} : {}),
+      // QR 코드: 담은 주소와 색. 그림은 여느 사진과 같고, 이 값이 있으면 주소를 다시 고칠 수 있다(src/qr.js).
+      ...(cleanQrText(it.qr) ? {qr: cleanQrText(it.qr), ...(/^#[0-9a-f]{6}$/i.test(it.qc || '') ? {qc: it.qc.toLowerCase()} : {})} : {}),
     };
   }
   return null;
@@ -898,7 +901,7 @@ export function itemLabel(it) {
   if (it.t === 'math') return mathLabel(it.tex);
   if (it.t === 'table') return tableSummary(it).slice(0, 60);
   if (it.t === 'link') return `연결선${it.head === 'none' ? '' : ' (화살표)'}${it.label ? ` "${it.label}"` : ''}`;
-  return '사진';
+  return it.qr ? 'QR 코드' : '사진';
 }
 
 /** 크기를 한 숫자로(크기 막대용): 글상자는 글자 크기, 나머지는 너비. */
@@ -990,6 +993,21 @@ export function alignBoxes(boxes, where) {
     x: where === 'left' ? left + b.hw : where === 'right' ? right - b.hw : where === 'center' ? (left + right) / 2 : b.x,
     y: where === 'top' ? top + b.hh : where === 'bottom' ? bottom - b.hh : where === 'middle' ? (top + bottom) / 2 : b.y,
   }));
+}
+
+/**
+ * 새 조각을 놓을 빈 자리: 장의 오른쪽 아래에서 가까운 차례로 훑어, 이미 놓인 것(taken: [{ x0, y0, x1, y1 }])과 겹치지 않는 가운데를 찾는다.
+ * w · h 는 놓을 것의 크기, gx · gy 는 장 끝에서 띄울 만큼. 모두 카드 너비·높이를 100 으로 본 값. 빈 곳이 없으면 null.
+ */
+export function freeSpot(taken, { w, h, gx = 0, gy = 0 }) {
+  const walk = (from, to, step) => { const out = []; for (let v = from; v > to + 1e-6; v -= step) out.push(v); return [...out, to]; };
+  const xs = walk(100 - gx - w / 2, Math.min(gx, 50 - w / 2) + w / 2, w / 4), ys = walk(100 - gy - h / 2, Math.min(gy, 50 - h / 2) + h / 2, h / 4);
+  let best = null;
+  for (const [k, y] of ys.entries()) for (const [m, x] of xs.entries()) {
+    if (best && k + m >= best.far) continue;
+    if (!taken.some((b) => b.x1 > x - w / 2 && b.x0 < x + w / 2 && b.y1 > y - h / 2 && b.y0 < y + h / 2)) best = { x, y, far: k + m };
+  }
+  return best && { x: best.x, y: best.y };
 }
 
 /**
@@ -1240,6 +1258,28 @@ const layoutRaw = (layout) => {
   const raw = typeof layout?.items === 'function' ? layout.items(config.aspect) : layout?.items;
   return Array.isArray(raw) ? raw : [];
 };
+// 틀마다의 글(빈 글은 빼고). 틀이 수백 개라 같은 모양의 장에서는 한 번만 모은다.
+let guideTexts = { of: null };
+function layoutTexts() {
+  const of = layoutList(), { aspect } = config;
+  if (guideTexts.of !== of || guideTexts.n !== of.length || guideTexts.aspect !== aspect) {
+    const all = of.map((l) => layoutRaw(l).filter((it) => it?.t === 'text' && it.text));
+    guideTexts = { of, n: of.length, aspect, rows: all.map((row) => row.map((it) => String(it.text))), names: all.flat().filter(samplePlace),
+      same: of.map((l) => { const [w, h] = String(l?.ratio || '').split(':').map(Number); return w > 0 && h > 0 && Math.abs(w / h - aspect) < .01; }) };
+  }
+  return guideTexts.rows;
+}
+const samplePlace = (it) => String(it.text).trim().endsWith(SAMPLE_NAME) && String(it.text).trim().length < 16;      // "3학년 2반  김나래" 처럼 이어 쓴 글도
+/** 이름표와 상장의 이름 자리에 쓴 이름. 상장처럼 "장" 이나 "상" 으로 끝나는 이름도 자리를 보고 안다. 없으면 ''. */
+function typedName(texts) {
+  layoutTexts();
+  const near = (a, b) => Math.abs(a.x - b.x) < .01 && Math.abs(a.y - b.y) < .01;
+  for (const it of texts) {
+    const name = String(it.text).trim().replace(/^\d{1,2}학년\s*\d{1,2}반\s*/, '');
+    if (name && name.length < 13 && !/[\n\d]/.test(name) && name !== SAMPLE_NAME && guideTexts.names.some((spot) => near(spot, it))) return name;
+  }
+  return '';
+}
 /** 한 글자씩 내려 쓴 세로 제목인가 */
 const upright = (text) => /^\S(?:\s*\n\s*\S){2,}$/.test(text.trim());
 /** 템플릿의 요소들(정리된 새 목록). 모르는 id 면 빈 목록. 도형의 높이는 너비 단위로 적혀 있어 카드 비율에 맞춘다. */
@@ -1267,22 +1307,41 @@ export function joinedPlace(pieces) {
  *   긴 설명(40자 넘게)뿐이거나 큰 숫자에 작은 설명만 딸린 쪽에는 제목 자리가 없다.
  * - 새 틀의 제목이 두 줄로 나뉜 두 조각이면(주제 표지: 첫 줄 · 색을 넣은 둘째 줄) 쓴 제목은 첫 조각에 넣고 둘째 조각은 뺀다.
  *   가장 큰 글이 멀리 떨어져 여럿이면(전 · 후를 견주는 장) 어느 것이 제목인지 알 수 없어 옮기지 않는다.
+ * - 이름표와 상장처럼 보기 이름(SAMPLE_NAME)이 있는 틀에는 사람 이름만 그 이름 자리로 옮긴다. "상장" 이나 학년 반 자리에 이름이 들어가지 않게.
  * 쓴 글의 크기가 같으면 위에 있는 글이 제목이다. 돌려주는 것: { items, title }(옮긴 것이 없으면 title 은 '').
  */
-export function carryTitle(from, to, placeholders = placeholderTexts()) {
+export const SAMPLE_NAME = '김나래';
+const personName = (text) => /^[\uac00-\ud7a3]{2,4}$/.test(text) && !/[장상증표]$/.test(text);
+export function carryTitle(from, to, placeholders = placeholderTexts(from)) {
   const words = (it) => String(it?.text || '').trim();
   const texts = (list) => (Array.isArray(list) ? list : []).filter((it) => it?.t === 'text');
   const biggest = (list) => { const size = Math.max(...list.map(firstSize)); return list.filter((it) => firstSize(it) === size).sort((a, b) => a.y - b.y); };
   const none = { items: to, title: '' };
   const known = new Set(placeholders.map((text) => String(text).trim()));
+  // 세 글자까지의 글("김나래", "상장", "12번")은 여러 틀에 흔해서, 같은 틀의 다른 안내 글이 이 장에 남아 있을 때만 안내 글로 본다
+  const tiny = new Set(texts(from).map(words).filter((text) => text.length > 1 && text.length < 4)), here = new Set(texts(from).map(words).filter((text) => known.has(text)));
+  if (tiny.size && here.size) {
+    // 남은 안내 글이 가장 많이 맞는 틀이 지금 장의 틀이다
+    const rows = layoutTexts().map((row) => { const own = new Set(row.map((text) => text.trim())); return { own, n: [...here].filter((text) => own.has(text)).length }; }), most = Math.max(...rows.map((row) => row.n));
+    for (const row of rows) if (most && row.n === most) for (const text of tiny) if (row.own.has(text)) known.add(text);
+  }
   const written = texts(from).filter((it) => words(it).length >= 2 && !known.has(words(it)));
   // 큰 숫자("190일", "5.19")와 날짜는 아무리 커도 제목 자리가 아니다. 남는 글이 없고 짧은 낱말이 하나뿐이면("운동회") 그것이 제목이다
   const figure = (it) => /^\d[\d.,:]*[^\s\d]{0,3}(?:\s원)?$|^\d{4}년\s|^\d{1,2}월\s\d{1,2}일/.test(words(it)), short = (it) => /^[\uac00-\ud7a3]{2,3}$/.test(words(it));
   let places = texts(to).filter((it) => words(it).length > 3 && !figure(it));
   if (!places.length) { places = texts(to).filter(short); if (places.length > 1) return none; }
+  // 낱말 카드에서는 "나비" 처럼 짧은 낱말 하나가 다른 글보다 두 배 넘게 크면 그것이 제목이다
+  const lead = places.length && cardPaper(config.aspect) ? biggest(texts(to).filter((it) => !figure(it))) : [];
+  if (lead.length === 1 && short(lead[0]) && firstSize(lead[0]) >= firstSize(biggest(places)[0]) * 2) places = lead;
   if (!written.length || !places.length) return none;
-  const title = words(biggest(written)[0]);
+  const title = words(biggest(written)[0]), who = (text) => (written.some((it) => it.who && words(it).includes(text)) ? { who: true } : {});
   if (title.length > 40 || title.split('\n').length > 3) return none;
+  const named = texts(to).filter(samplePlace);
+  if (named.length) {
+    const name = typedName(written) || (personName(title) && !texts(from).some(samplePlace) ? title : '');      // 보기 이름이 그대로 있으면 이름은 아직 쓰지 않은 것이다
+    if (name) { const { runs, ...kept } = named[0]; return { items: to.map((it) => (it === named[0] ? { ...kept, text: it.text.replace(SAMPLE_NAME, name), ...who(name) } : it)), title: name }; }
+    if (biggest(texts(to).filter((it) => !figure(it))).some((it) => words(it).replace(/\s/g, '').length < 4)) return none;
+  }
   // 나뉜 제목: 한 줄짜리 조각들이 바로 아래로 이어진다(글자 크기의 0.5~1.6배). 옆에 나란한 글은 제목 둘이다. 글자 크기는 카드 너비, y 는 카드 높이에 견준 값이다.
   const aspect = config.aspect > 0 ? config.aspect : 1;
   const stacked = (list) => list.every((it, i) => { const gap = i ? (it.y - list[i - 1].y) / aspect / it.size : 1; return !/\n/.test(words(it)) && gap >= .5 && gap <= 1.6; });
@@ -1303,14 +1362,20 @@ export function carryTitle(from, to, placeholders = placeholderTexts()) {
   if (upright(words(slot))) return none;
   // 글 일부에만 입힌 꾸밈(runs)은 틀의 안내 글에 맞춘 것이라 뺀다
   const { runs, ...kept } = slot;
-  return { items: to.filter((it) => !rest.includes(it)).map((it) => (it === slot ? { ...kept, ...joinedPlace(pieces), text: title } : it)), title };
+  return { items: to.filter((it) => !rest.includes(it)).map((it) => (it === slot ? { ...kept, ...joinedPlace(pieces), text: title, ...who(title) } : it)), title };
 }
-/** 넣을 때 놓이는 안내 글들(템플릿·텍스트 종류·새 글상자). 숫자 한 글자 같은 것은 뺀다. "그대로 두었어요" 하고 알려 줄 때 쓴다. */
-export function placeholderTexts() {
+/**
+ * 넣을 때 놓이는 안내 글들(템플릿·텍스트 종류·새 글상자). 숫자 한 글자 같은 것은 뺀다. "그대로 두었어요" 하고 알려 줄 때 쓴다.
+ * from(장의 조각들)을 주면 종이의 크기가 정해진 틀(가정통신문, 이름표)의 글은 그 틀의 글이 이 장에 둘 이상(장의 크기가 다르면 절반 넘게) 그대로 남아 있을 때만 안내 글이다:
+ * 발표에서 쓴 "우리 반 약속" 은 쓴 글이고, 가정통신문으로 시작해 장의 모양만 바꾼 글은 안내 글이다.
+ */
+export function placeholderTexts(from = null) {
+  const now = from && new Set((Array.isArray(from) ? from : []).filter((it) => it?.t === 'text').map((it) => String(it.text || '').trim())), list = layoutList(), rows = layoutTexts();
+  const used = (i, row) => !now || !list[i]?.paper || row.filter((text) => now.has(text.trim())).length >= Math.max(Math.min(2, row.length), guideTexts.same[i] ? 0 : row.length / 2);
   return [...new Set([
     '글을 써요',
     ...TEXT_PRESETS.map((p) => p.text),
-    ...layoutList().flatMap((l) => layoutRaw(l).filter((it) => it && it.t === 'text' && String(it.text || '').length > 3).map((it) => it.text)),
+    ...rows.flatMap((row, i) => (used(i, row) ? row.filter((text) => text.length > 3) : [])),
   ])];
 }
 /**

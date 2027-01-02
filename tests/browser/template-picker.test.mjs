@@ -54,6 +54,19 @@ async function setup(t, viewport = {width: 1366, height: 800}, name = '가을 �
   await page.locator('[data-template-picker]').waitFor();
   return {page, errors};
 }
+test('장의 모양이 달라 없는 틀을 찾으면, 어디에서 시작하는지 알려 준다', options, async t => {
+  const {page, errors} = await setup(t);
+  const search = page.locator('.fe-template-search').first(), result = page.locator('.fe-note[role="status"]').first();
+  await search.fill('사물함');
+  assert.match(await result.textContent(), /사물함 이름표.*모양이 달라.*첫 화면의 “학교 문서”/);
+  await search.fill('없는낱말입니다');
+  assert.match(await result.textContent(), /^맞는 틀이 없어요/);
+  await search.fill('사물함');
+  await page.locator('[data-template-picker]').click();
+  const dialog = page.locator('dialog.fe-template-picker'); await dialog.waitFor();
+  await dialog.getByText('모양이 달라', {exact: false}).waitFor();
+  assert.deepEqual(errors, []);
+});
 const stageWords = page => page.locator('.cv-canvas .fe-stage').evaluate(node => node.innerText.replace(/\s+/g, ' ').trim());
 
 test('“크게 보기” opens a large window: kinds with counts, one tile per set, and the chosen template with my title', options, async t => {

@@ -25,7 +25,8 @@ const box = (color, more = {}) => ({ t: 'shape', shape: 'rect', x: 50, y: 50, w:
 const light = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 255000; };
 const far = (a, b) => Math.max(...[1, 3, 5].map((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16))));
 /** 색과 글꼴 말고는 그대로인지 견줄 때 쓰는, 색과 글꼴을 뺀 모습. */
-const bones = (value) => JSON.stringify(value, (key, v) => (['color', 'bgc', 'stroke', 'c', 'lc', 'hbg', 'colors', 'font', 'typeface', 'labelFont', 'bg', 'palette'].includes(key) ? undefined : v));
+// 글자 일부에 입힌 색(runs)은 바꾼 뒤 옆과 같은 색이 되면 합쳐지므로, 색만 있는 것은 비교하지 않는다
+const bones = (value) => JSON.stringify(value, (key, v) => (key === 'runs' ? v.filter((r) => Object.keys(r).some((k) => !['s', 'e', 'c'].includes(k))) : ['color', 'bgc', 'stroke', 'c', 'lc', 'hbg', 'colors', 'font', 'typeface', 'labelFont', 'bg', 'palette'].includes(key) ? undefined : v)).replaceAll(',"runs":[]', '');
 
 test('contrast follows the usual scale', () => {
   assert.equal(Math.round(contrast('#000000', '#ffffff')), 21);
