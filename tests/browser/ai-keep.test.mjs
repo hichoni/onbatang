@@ -106,9 +106,12 @@ const polishAndDrop = async page => { await helper(page, 'edit'); await page.loc
 const dropShown = async page => { await page.bringToFront(); await helper(page, 'compose'); const button = page.locator('[data-compose-drop]'); await button.click(); await button.click(); await shows(page, 0); await page.locator('.onba-compose').getByText('만든 결과를 버렸어요.').waitFor(); };
 /** '내 그림'으로 나간다 / 같은 창에서 다시 들어온다. */
 const leave = async page => { await page.bringToFront(); await page.locator('.cv-back').click(); await page.locator('.cv-home-title').waitFor(); await page.waitForTimeout(300); };
-const back = async page => { await page.locator(`.cv-item[data-id="${ID}"] button, .cv-item[data-id="${ID}"] a`).first().click(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); await helper(page, 'compose'); };
+const enter = async page => { await page.locator(`.cv-item[data-id="${ID}"] button, .cv-item[data-id="${ID}"] a`).first().click(); await page.getByRole('button', {name: '발표', exact: true}).waitFor(); };
+const back = async page => { await enter(page); await helper(page, 'compose'); };
 /** 저장할 자리가 없게 한다(AI 초안과 작업 기록은 적힌다). window.full 을 켜고 끈다. */
 const limit = page => page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...args) { if (window.full && this.name !== 'drafts') throw new DOMException('자리가 없다', 'QuotaExceededError'); return put.apply(this, args); }; });
+/** 저장할 자리가 없게 한다. window.full 이 'drafts' 이면 받은 발표가 든 초안만, 'rows' 이면 초안을 아예, 'designs' 이면 자료만, 'all' 이면 둘 다 적지 못한다. */
+const choke = page => page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...args) { const q = put.apply(this, args); if (this.name === 'drafts' ? window.full === 'drafts' && args[0]?.proposal || ['rows', 'all'].includes(window.full) && args[0] && 'prompt' in args[0] : ['designs', 'all'].includes(window.full)) this.transaction.abort(); return q; }; });
 /** '모핑 · 카메라'에서 첫 장과 둘째 장 사이의 이동 시간을 바꾼다. during: 창을 열어 둔 사이에 할 일. */
 const morph = async (page, during, ms = '2400') => {
   await page.bringToFront(); await openTool(page, 'motion'); await page.locator('[data-slide-flow]').click();
@@ -493,6 +496,75 @@ test('다른 창이 그림의 모양만 바꿨어도, 모핑을 저장하고 되
   await a.bringToFront(); await a.waitForTimeout(1500); await morph(a); assert.equal(await a.evaluate(ratio), was);
   await press(a, 'Control+z'); await until2(async () => await travel(a) === 0);
   await a.locator('[data-compose-apply]').click(); await until(a, async () => (await saved()).slides.length === 5);
+  assert.deepEqual(errors, []);
+});
+
+for (const [act, name, left] of [['leave', '나가도', [2]], ['drop', '그 발표를 버려도', []], ['apply', '그 발표를 넣어도', []], ['unsaved', '그 발표를 넣고 자료를 저장하지 못해도', [2]], ['again', '한 번 더 부탁해도', [4]]]) test(`새로 받은 발표를 초안에 적지 못했다가 ${name}, 그것으로 바꾼 앞의 발표가 다시 나오지 않는다`, options, async t => {
+  const {open, errors} = await lab(t), page = await open(), warning = page.locator('.onba-compose [role="alert"]'), full = value => page.evaluate(value => { window.full = value; }, value);
+  await choke(page); await compose(page, 3); await until2(async () => (await kept(page)).length === 1);
+  await full('drafts'); await askAgain(page, 2); await warning.waitFor(); assert.deepEqual(await kept(page), [3], '새 발표는 아직 적지 못했다');
+  if (act === 'again') await askAgain(page, 4);
+  if (act !== 'apply') await full(act === 'unsaved' ? 'designs' : '');      // 넣을 때는 자리가 아직 없다: 자리가 나면 자료를 저장할 때 밀린 것을 적으면서 정리된다
+  if (act === 'leave') await leave(page);
+  if (act === 'drop') await dropShown(page);
+  if (act === 'apply') { await page.locator('[data-compose-apply]').click(); await until(page, async () => (await saved()).slides.length === 3); }
+  if (act === 'unsaved') { await page.locator('[data-compose-apply]').click(); await page.locator('[data-compose-done]').getByText('아직 저장하지 못했어요.').waitFor(); }
+  if (act === 'again') await page.getByRole('textbox', {name: '만들 발표'}).fill('별자리를 소개해 줘');
+  await page.waitForTimeout(600); assert.deepEqual(await kept(page), left);
+  assert.deepEqual(errors, []);
+});
+
+for (const [act, name] of [['drop', '이 창에서 버려도'], ['other', '다른 창에서 버려도'], ['reload', '새로 고쳐도']]) test(`새로 받은 발표를 나중에 적은 다음 ${name}, 앞의 발표를 쥐고 있던 창이 되살린 것은 지우지 않는다`, options, async t => {
+  const {open, errors} = await lab(t), a = await open(), full = value => a.evaluate(value => { window.full = value; }, value);
+  await choke(a); await compose(a, 3); const b = await open(); await shows(b, 3);
+  await full('drafts'); await askAgain(a, 2); await a.locator('.onba-compose [role="alert"]').waitFor();
+  await full(''); await write(a, '고친 글'); await until2(async () => (await kept(a)).includes(2)); assert.deepEqual(await kept(a), [2]);
+  await leave(b); assert.deepEqual(await kept(a), [2, 3], 'b 가 쥐고 있던 것을 되살렸다');
+  if (act === 'drop') await dropShown(a);
+  if (act === 'other') { const c = await open(); await shows(c, 2); await dropShown(c); await shows(a, 0); }
+  if (act === 'reload') { await a.bringToFront(); await a.reload(); await a.getByText('2장 모두 받았어요.').waitFor(); }
+  await a.waitForTimeout(500); assert.deepEqual(await kept(a), act === 'reload' ? [2, 3] : [3]);
+  assert.deepEqual(errors, []);
+});
+
+test('적지 못한 발표를 버리는데 초안을 고쳐 적지도 못했으면, 자리가 난 뒤에 앞의 발표를 뺀다', options, async t => {
+  const {open, errors} = await lab(t), page = await open(), warning = page.locator('.onba-compose [role="alert"]'), full = value => page.evaluate(value => { window.full = value; }, value);
+  await choke(page); await compose(page, 3); await until2(async () => (await kept(page)).length === 1);
+  await full('drafts'); await askAgain(page, 2); await warning.waitFor(); await full('rows'); await dropShown(page);
+  assert.deepEqual(await kept(page), [3], '아직 빼지 못했다');
+  await full(''); await page.getByRole('textbox', {name: '만들 발표'}).fill('별자리를 소개해 줘');
+  await warning.waitFor({state: 'hidden'}); assert.deepEqual([(await draftRecord(page)).prompt, await kept(page)], ['별자리를 소개해 줘', []]);
+  assert.deepEqual(errors, []);
+});
+
+test('적지 못한 발표를 다른 창이 대신 적고 버렸으면, 그사이 되살린 앞의 발표를 지우지 않는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(); await choke(a); await compose(a, 3); const c = await open(); await shows(c, 3);
+  await a.evaluate(() => { window.full = 'drafts'; }); await askAgain(a, 2); await a.locator('.onba-compose [role="alert"]').waitFor(); await a.evaluate(() => { window.full = ''; });
+  const b = await open(); await shows(b, 2); await until2(async () => (await kept(a)).join() === '2');
+  await leave(c); assert.deepEqual(await kept(a), [2, 3], 'c 가 쥐고 있던 것을 되살렸다');
+  await dropShown(b); await shows(a, 0); await a.waitForTimeout(500); assert.deepEqual(await kept(a), [3]);
+  assert.deepEqual(errors, []);
+});
+
+test('적지 못한 발표를 넣고 나중에 저장해도, 그사이 다른 창이 되살린 앞의 발표를 지우지 않는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open({deaf: true}), full = value => a.evaluate(value => { window.full = value; }, value); await choke(a); await compose(a, 3); const c = await open(); await shows(c, 3);
+  await full('drafts'); await askAgain(a, 2); await a.locator('.onba-compose [role="alert"]').waitFor();
+  await full('designs'); await a.locator('[data-compose-apply]').click(); await a.locator('[data-compose-done]').getByText('아직 저장하지 못했어요.').waitFor(); await until2(async () => (await kept(a)).join() === '2');
+  await leave(c); assert.deepEqual(await kept(a), [2, 3]); await enter(c); await shows(c, 2);      // 받아 둔 결과가 있으면 도우미가 저절로 열린다: 여는 단추를 누르면 도로 닫힌다
+  await dropShown(c); assert.deepEqual(await kept(a), [3]);
+  await a.bringToFront(); await full(''); await a.locator('[data-save-again]').click(); await until(a, async () => (await saved()).slides.length === 3); await a.waitForTimeout(500);
+  assert.deepEqual(await kept(a), [3]);
+  assert.deepEqual(errors, []);
+});
+
+test('적지도 저장하지도 못한 채 넣은 발표를 다른 창이 적고 버렸으면, 나중에 저장해도 되살린 앞의 발표를 지우지 않는다', options, async t => {
+  const {open, errors} = await lab(t), a = await open(), full = value => a.evaluate(value => { window.full = value; }, value); await choke(a); await compose(a, 3); const c = await open(); await shows(c, 3);
+  await full('all'); await askAgain(a, 2); await a.locator('.onba-compose [role="alert"]').waitFor();
+  await a.locator('[data-compose-apply]').click(); await a.locator('[data-compose-done]').getByText('아직 저장하지 못했어요.').waitFor(); assert.deepEqual(await kept(a), [3]);
+  const b = await open(); await shows(b, 2); await until2(async () => (await kept(a)).join() === '2');
+  await leave(c); assert.deepEqual(await kept(a), [2, 3]); await dropShown(b); await b.waitForTimeout(300); assert.deepEqual(await kept(a), [3]);
+  await a.bringToFront(); await full(''); await a.locator('[data-save-again]').click(); await until(a, async () => (await saved()).slides.length === 3); await a.waitForTimeout(500);
+  assert.deepEqual(await kept(a), [3]);
   assert.deepEqual(errors, []);
 });
 

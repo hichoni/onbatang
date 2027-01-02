@@ -63,7 +63,8 @@ const showFollow={
   saved:id=>{window.follow.asked.push(id);return mode==='saved';},
   open:async ctx=>{window.follow.opened.push({designId:ctx.designId,title:ctx.title,quiet:ctx.quiet,buttonClass:ctx.buttonClass,records:typeof ctx.records,root:ctx.root.classList.contains('cv-show')});window.follow.ctx=ctx;
     await wait('follow');window.follow.visible=!ctx.quiet;
-    return {update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;window.follow.visible=true;},hide:()=>{window.follow.hidden++;window.follow.visible=false;},close:arg=>{window.follow.closed.push(arg||null);window.follow.visible=false;},holding:()=>window.follow.holding===true};},
+    // preparing=1: 호스트가 보기 링크를 준비하는 중이다(ready() 가 false). window.follow.ready 를 바꾸고 ctx.onChange() 로 알린다.
+    return {...(query.get('preparing')?{ready:()=>window.follow.ready===true}:{}),update:()=>{window.follow.updates++;},show:()=>{window.follow.shown++;window.follow.visible=true;},hide:()=>{window.follow.hidden++;window.follow.visible=false;},close:arg=>{window.follow.closed.push(arg||null);window.follow.visible=false;},holding:()=>window.follow.holding===true};},
 };
 const showRemote={open:async()=>{window.remote.opened++;await wait('remote');window.remote.visible=true;
   return {update(){},show(){window.remote.visible=true;},hide:()=>{window.remote.hidden++;window.remote.visible=false;},close(){window.remote.visible=false;}};}};
@@ -368,5 +369,22 @@ test('a waiting background film and a question panel: the show and the player la
   await page.locator('.cv-show').focus();
   await told(() => page.locator('.cv-show-bar').getByRole('button', {name: '다음 장', exact: true}).click());
   await same({id: 'pfollowclue1', still: false, steps: 0, panel: [0, 1]});
+  assert.deepEqual(errors, []);
+});
+
+// 호스트가 보기 링크를 준비하는 동안(조종기의 ready() 가 false) 단추는 "함께 보기 준비 중"이고, 준비되면 "함께 보기 QR"이 된다.
+test('the button says it is preparing until the host says the QR is ready', options, async t => {
+  const {page, errors, button} = await open(t, '?mode=follow&preparing=1');
+  await button.click();
+  await page.waitForFunction(() => window.follow.opened.length === 1);
+  await page.waitForFunction(() => document.querySelector('[data-show-follow]').textContent.trim() === '함께 보기 준비 중');
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+  assert.equal(typeof await page.evaluate(() => typeof window.follow.ctx.onChange), 'string');
+  assert.equal(await page.evaluate(() => typeof window.follow.ctx.onChange), 'function');
+  await page.evaluate(() => { window.follow.ready = true; window.follow.ctx.onChange(); });
+  assert.equal((await button.textContent()).trim(), '함께 보기 QR');
+  // 끝난 뒤에 늦게 온 알림은 단추를 바꾸지 않는다.
+  await page.evaluate(() => { window.follow.ctx.onEnd(); window.follow.ctx.onChange(); });
+  assert.equal((await button.textContent()).trim(), '함께 보기');
   assert.deepEqual(errors, []);
 });
